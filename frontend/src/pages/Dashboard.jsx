@@ -2,6 +2,83 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 
+function ContractSearch() {
+  const [vendor, setVendor] = useState('')
+  const [month, setMonth] = useState('')
+  const [results, setResults] = useState(null)
+  const [vendors, setVendors] = useState([])
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  async function search(e) {
+    e?.preventDefault()
+    if (!vendor && !month) return
+    setBusy(true)
+    setError(null)
+    try {
+      const params = new URLSearchParams()
+      if (vendor) params.set('q', vendor)
+      if (month) params.set('expiry_month', month)
+      const res = await api.get(`/contracts?${params}`)
+      setResults(res)
+      setVendors(vendor ? await api.get(`/vendors?q=${encodeURIComponent(vendor)}`) : [])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="card">
+      <h3>Search contracts</h3>
+      <form className="toolbar" onSubmit={search}>
+        <input placeholder="Vendor name…" value={vendor} onChange={(e) => setVendor(e.target.value)} style={{ minWidth: 220 }} />
+        <label style={{ margin: 0, whiteSpace: 'nowrap' }}>Expiring in month:</label>
+        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        <button disabled={busy || (!vendor && !month)}>Search</button>
+        {results && (
+          <button type="button" className="secondary" onClick={() => { setResults(null); setVendors([]); setVendor(''); setMonth('') }}>
+            Clear
+          </button>
+        )}
+      </form>
+      {error && <div className="error">{error}</div>}
+      {results && (
+        <>
+          {vendors.length > 0 && (
+            <p>
+              Matching vendors:{' '}
+              {vendors.slice(0, 8).map((v, i) => (
+                <span key={v.id}>{i > 0 && ' · '}<Link to={`/vendors/${v.id}`}>{v.name}</Link></span>
+              ))}
+            </p>
+          )}
+          <p className="hint">{results.total} contract(s) found{month ? ` expiring in ${month}` : ''}</p>
+          <table className="grid">
+            <thead>
+              <tr><th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>End date</th><th>Value</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {results.items.map((c) => (
+                <tr key={c.sr_no}>
+                  <td><Link to={`/contracts/${c.sr_no}`}>{c.sr_no}</Link></td>
+                  <td>{c.vendor_name}</td>
+                  <td>{c.contract_service}</td>
+                  <td>{c.department_name || '—'}</td>
+                  <td>{c.end_date || '—'}</td>
+                  <td>{c.contract_value != null ? `${c.currency} ${c.contract_value.toLocaleString('en-IN')}` : '—'}</td>
+                  <td><span className={`badge ${c.status}`}>{c.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -18,6 +95,7 @@ export default function Dashboard() {
   return (
     <div>
       <h2>Dashboard</h2>
+      <ContractSearch />
       <div className="statgrid">
         <div className="stat">
           <div className="num">{data.pending_validation}</div>

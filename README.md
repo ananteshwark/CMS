@@ -108,8 +108,14 @@ Database schema/ERD: [`docs/ERD.md`](docs/ERD.md).
   Slack/WhatsApp/Teams.
 - **Audit**: every field change is recorded (old → new → who → when); destructive
   actions are soft-deletes only.
-- **Claude API key** is read from `ANTHROPIC_API_KEY` server-side only and is
-  never exposed to the frontend.
+- **Dashboard search**: search contracts from the main page by vendor name
+  (matches the vendor master and raw extracted names) and/or by expiry month.
+- **Multiple watched folders**: Admin Settings accepts one folder per line;
+  each is monitored recursively and changes apply live (no restart needed).
+- **Claude API key**: read from `ANTHROPIC_API_KEY` server-side, or configured
+  in Admin Settings (stored write-only — the API returns a mask, never the
+  key, and it is never exposed to the frontend). Model, SMTP host/port/
+  credentials and dry-run mode are also admin-configurable at runtime.
 
 ## Tests
 

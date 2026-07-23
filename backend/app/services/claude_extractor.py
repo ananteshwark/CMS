@@ -73,8 +73,25 @@ class ExtractionError(Exception):
     pass
 
 
-def _client() -> anthropic.Anthropic:
-    # API key resolved from ANTHROPIC_API_KEY by the SDK; never sent to the frontend.
+def _runtime_config() -> tuple[str | None, str]:
+    """Admin-configured API key/model from the DB, falling back to env config."""
+    from ..database import SessionLocal
+    from .settings_store import get_setting
+
+    db = SessionLocal()
+    try:
+        api_key = get_setting(db, "anthropic_api_key") or None
+        model = get_setting(db, "claude_model") or settings.CLAUDE_MODEL
+        return api_key, model
+    finally:
+        db.close()
+
+
+def _client(api_key: str | None) -> anthropic.Anthropic:
+    # Key from admin settings (server-side only) or the ANTHROPIC_API_KEY env
+    # var via the SDK; never sent to the frontend.
+    if api_key:
+        return anthropic.Anthropic(api_key=api_key)
     return anthropic.Anthropic()
 
 
@@ -84,13 +101,14 @@ def extract_contract_data(document_text: str, prompt_template: str) -> dict:
     Raises ExtractionError after EXTRACTION_MAX_RETRIES failed attempts.
     """
     prompt = prompt_template.replace("{document_text}", document_text[:400_000])
-    client = _client()
+    api_key, model = _runtime_config()
+    client = _client(api_key)
     last_error: Exception | None = None
 
     for attempt in range(settings.EXTRACTION_MAX_RETRIES):
         try:
             with client.messages.stream(
-                model=settings.CLAUDE_MODEL,
+                model=model,
                 max_tokens=settings.CLAUDE_MAX_TOKENS,
                 output_config={
                     "format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA}

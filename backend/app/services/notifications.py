@@ -16,26 +16,47 @@ class NotificationChannel:
         raise NotImplementedError
 
 
+def _smtp_config() -> dict:
+    """Admin-configured SMTP settings from the DB, falling back to env config."""
+    from ..database import SessionLocal
+    from .settings_store import get_setting
+
+    db = SessionLocal()
+    try:
+        return {
+            "host": get_setting(db, "smtp_host") or settings.SMTP_HOST,
+            "port": int(get_setting(db, "smtp_port") or settings.SMTP_PORT),
+            "user": get_setting(db, "smtp_user"),
+            "password": get_setting(db, "smtp_password"),
+            "from": get_setting(db, "smtp_from") or settings.SMTP_FROM,
+            "tls": get_setting(db, "smtp_tls") == "true",
+            "dry_run": get_setting(db, "email_dry_run") == "true",
+        }
+    finally:
+        db.close()
+
+
 class EmailChannel(NotificationChannel):
     name = "email"
 
     def send(self, to: list[str], subject: str, body: str, cc: list[str] | None = None) -> None:
         cc = cc or []
-        if settings.EMAIL_DRY_RUN:
+        cfg = _smtp_config()
+        if cfg["dry_run"]:
             log.info("[EMAIL DRY RUN] to=%s cc=%s subject=%r", to, cc, subject)
             return
         msg = MIMEText(body, "html")
         msg["Subject"] = subject
-        msg["From"] = settings.SMTP_FROM
+        msg["From"] = cfg["from"]
         msg["To"] = ", ".join(to)
         if cc:
             msg["Cc"] = ", ".join(cc)
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30) as server:
-            if settings.SMTP_TLS:
+        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=30) as server:
+            if cfg["tls"]:
                 server.starttls()
-            if settings.SMTP_USER:
-                server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            server.sendmail(settings.SMTP_FROM, to + cc, msg.as_string())
+            if cfg["user"]:
+                server.login(cfg["user"], cfg["password"])
+            server.sendmail(cfg["from"], to + cc, msg.as_string())
 
 
 CHANNELS: dict[str, NotificationChannel] = {

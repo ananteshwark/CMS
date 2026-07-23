@@ -1,11 +1,20 @@
-"""DB-backed runtime settings (admin-editable), overriding env defaults."""
+"""DB-backed runtime settings (admin-editable), overriding env defaults.
+
+Secret values (API key, SMTP password) are write-only through the API: GET
+returns a mask and PUT ignores the mask sentinel, so secrets never round-trip
+to the frontend.
+"""
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import AppSetting
 
+MASK = "********"
+SECRET_KEYS = {"anthropic_api_key", "smtp_password"}
+
 DEFAULTS = {
-    "watch_root": settings.WATCH_ROOT,
+    # One folder per line; every folder is watched recursively
+    "watch_roots": settings.WATCH_ROOT,
     "watch_enabled": str(settings.WATCH_ENABLED).lower(),
     "file_stability_seconds": str(settings.FILE_STABILITY_SECONDS),
     "supported_extensions": ",".join(settings.SUPPORTED_EXTENSIONS),
@@ -13,6 +22,17 @@ DEFAULTS = {
     "confidence_threshold": str(settings.CONFIDENCE_THRESHOLD),
     # When a department's rule mapping changes: 'existing_and_new' | 'new_only'
     "rule_change_scope": "existing_and_new",
+    # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"
+    "anthropic_api_key": "",
+    "claude_model": settings.CLAUDE_MODEL,
+    # Email / SMTP
+    "smtp_host": settings.SMTP_HOST,
+    "smtp_port": str(settings.SMTP_PORT),
+    "smtp_user": settings.SMTP_USER,
+    "smtp_password": "",
+    "smtp_from": settings.SMTP_FROM,
+    "smtp_tls": str(settings.SMTP_TLS).lower(),
+    "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
 }
 
 
@@ -31,8 +51,16 @@ def set_setting(db: Session, key: str, value: str) -> None:
         row.value = value
 
 
-def all_settings(db: Session) -> dict:
+def all_settings(db: Session, mask_secrets: bool = True) -> dict:
     result = dict(DEFAULTS)
     for row in db.query(AppSetting).all():
         result[row.key] = row.value
+    if mask_secrets:
+        for key in SECRET_KEYS:
+            result[key] = MASK if result.get(key) else ""
     return result
+
+
+def get_watch_roots(db: Session) -> list[str]:
+    raw = get_setting(db, "watch_roots")
+    return [line.strip() for line in raw.replace(",", "\n").splitlines() if line.strip()]

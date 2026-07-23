@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -157,6 +157,7 @@ def list_contracts(
     department_id: int | None = None,
     vendor_id: int | None = None,
     q: str | None = None,
+    expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -174,12 +175,21 @@ def list_contracts(
         query = query.filter(Contract.vendor_id == vendor_id)
     if q:
         like = f"%{q}%"
-        query = query.filter(
+        query = query.outerjoin(Vendor, Contract.vendor_id == Vendor.id).filter(
             Contract.vendor_name_raw.ilike(like)
+            | Vendor.name.ilike(like)
             | Contract.po_number.ilike(like)
             | Contract.contract_service.ilike(like)
             | Contract.signing_entity.ilike(like)
         )
+    if expiry_month:
+        try:
+            year, month = map(int, expiry_month.split("-"))
+            month_start = date(year, month, 1)
+            month_end = date(year + (month == 12), month % 12 + 1, 1)
+        except (ValueError, TypeError):
+            raise HTTPException(400, "expiry_month must be in YYYY-MM format")
+        query = query.filter(Contract.end_date >= month_start, Contract.end_date < month_end)
     total = query.count()
     rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()
     return {"total": total, "items": [contract_out(c) for c in rows]}

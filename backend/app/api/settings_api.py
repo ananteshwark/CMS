@@ -6,7 +6,7 @@ from ..auth import require_admin, require_viewer
 from ..database import get_db
 from ..models import EmailTemplate, PromptTemplate, User
 from ..schemas import EmailTemplateIn, PromptIn, SettingsUpdate
-from ..services.settings_store import DEFAULTS, all_settings, set_setting
+from ..services.settings_store import DEFAULTS, MASK, SECRET_KEYS, all_settings, set_setting
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -15,6 +15,7 @@ _ALLOWED_KEYS = set(DEFAULTS.keys())
 
 @router.get("")
 def get_settings(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    # Secrets (API key, SMTP password) are masked — write-only via PUT
     return all_settings(db)
 
 
@@ -23,18 +24,22 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
     unknown = set(payload.values) - _ALLOWED_KEYS
     if unknown:
         raise HTTPException(400, f"Unknown settings: {', '.join(sorted(unknown))}")
-    old = all_settings(db)
+    old = all_settings(db, mask_secrets=False)
     for key, value in payload.values.items():
+        if key in SECRET_KEYS and value == MASK:
+            continue  # unchanged masked secret — keep the stored value
         set_setting(db, key, value)
         if old.get(key) != value:
-            log_action(db, "settings", 0, "UPDATE", user_id=user.id,
-                       field=key, old_value=old.get(key), new_value=value)
+            is_secret = key in SECRET_KEYS
+            log_action(db, "settings", 0, "UPDATE", user_id=user.id, field=key,
+                       old_value=MASK if is_secret and old.get(key) else old.get(key),
+                       new_value=MASK if is_secret and value else value)
     db.commit()
 
     # Apply live: restart watcher / reschedule reminder job as needed
     from ..runtime import watcher_instance
     if watcher_instance is not None and (
-        {"watch_root", "supported_extensions", "file_stability_seconds", "watch_enabled"}
+        {"watch_roots", "supported_extensions", "file_stability_seconds", "watch_enabled"}
         & set(payload.values)
     ):
         watcher_instance.restart()

@@ -73,8 +73,9 @@ export default function SettingsPage() {
 
       <div className="card">
         <h3>Folder monitoring</h3>
-        <label>Watched root folder (all subfolders monitored recursively)</label>
-        <input value={values.watch_root} onChange={set('watch_root')} />
+        <label>Watched folders — one per line, each monitored recursively (new subfolders included)</label>
+        <textarea rows={3} value={values.watch_roots} onChange={set('watch_roots')}
+          placeholder={'/data/contracts\n/mnt/shared/legal-agreements'} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
             <label>Watching enabled</label>
@@ -89,6 +90,49 @@ export default function SettingsPage() {
           <div>
             <label>File stability wait (seconds)</label>
             <input value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Claude API</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
+            <input type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
+              placeholder="sk-ant-…" autoComplete="new-password" />
+            <p className="hint">Stored server-side only and never returned to the browser. Clear the field to fall back to the environment variable.</p>
+          </div>
+          <div>
+            <label>Extraction model</label>
+            <input value={values.claude_model} onChange={set('claude_model')} placeholder="claude-opus-4-8" />
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Email (SMTP)</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div><label>SMTP host</label><input value={values.smtp_host} onChange={set('smtp_host')} /></div>
+          <div><label>SMTP port</label><input value={values.smtp_port} onChange={set('smtp_port')} /></div>
+          <div><label>From address</label><input value={values.smtp_from} onChange={set('smtp_from')} /></div>
+          <div><label>SMTP user</label><input value={values.smtp_user} onChange={set('smtp_user')} /></div>
+          <div>
+            <label>SMTP password {values.smtp_password ? '(configured)' : ''}</label>
+            <input type="password" value={values.smtp_password} onChange={set('smtp_password')} autoComplete="new-password" />
+          </div>
+          <div>
+            <label>TLS</label>
+            <select value={values.smtp_tls} onChange={set('smtp_tls')}>
+              <option value="false">Off</option><option value="true">STARTTLS</option>
+            </select>
+          </div>
+          <div>
+            <label>Delivery mode</label>
+            <select value={values.email_dry_run} onChange={set('email_dry_run')}>
+              <option value="true">Dry run (log only)</option>
+              <option value="false">Send emails</option>
+            </select>
           </div>
         </div>
       </div>
