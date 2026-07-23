@@ -82,6 +82,8 @@ docker compose up --build     # Postgres + backend on :8000
 | 7 — Dashboard & reports | `backend/app/api/dashboard_api.py`, `reports_api.py` |
 
 Database schema/ERD: [`docs/ERD.md`](docs/ERD.md).
+Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ## Key behaviors
 
