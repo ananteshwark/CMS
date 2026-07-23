@@ -1,0 +1,130 @@
+# Contract Management System (CMS)
+
+A full-stack application that automates contract intake from a watched folder,
+extracts contract data with the **Anthropic Claude API**, routes records through a
+**human validation workflow**, detects **duplicates** (file-level and fuzzy
+record-level), maintains **vendor-wise contract history**, and sends configurable
+**expiry reminders** governed by department-level rules.
+
+## Stack
+
+| Layer      | Technology |
+|------------|------------|
+| Backend    | Python 3.11+, FastAPI, SQLAlchemy 2 |
+| Database   | PostgreSQL (SQLite for local dev) |
+| Scheduling | APScheduler (daily reminder run, Asia/Kolkata) |
+| Watching   | `watchdog` (recursive folder monitoring + startup reconciliation) |
+| Extraction | Anthropic Claude API (structured JSON outputs), pypdf / python-docx / pytesseract OCR |
+| Frontend   | React 18 + Vite + React Router |
+| Auth       | JWT (PBKDF2-hashed passwords), role-based: Admin / Validator / Viewer |
+
+## Quick start
+
+### 1. Backend
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+cp ../.env.example .env          # edit: set ANTHROPIC_API_KEY, JWT_SECRET, DATABASE_URL
+python -m scripts.seed            # creates admin/validator/viewer users + demo data
+uvicorn app.main:app --reload --port 8000
+```
+
+Seeded logins:
+
+| Role      | Email                  | Password      |
+|-----------|------------------------|---------------|
+| Admin     | admin@example.com      | admin12345    |
+| Validator | validator@example.com  | validator123  |
+| Viewer    | viewer@example.com     | viewer12345   |
+
+For OCR of scanned PDFs/images install the system packages `tesseract-ocr` and
+`poppler-utils` (already included in the Docker image).
+
+### 2. Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev            # http://localhost:5173 (proxies /api to :8000)
+```
+
+### 3. Drop a contract in the watched folder
+
+Copy a PDF/DOCX/JPG/PNG into `backend/watched/` (or the folder configured in
+Admin Settings). The pipeline runs automatically:
+
+```
+detect file → wait for stable size → SHA-256 dedupe → queue → text extract (OCR
+if scanned) → Claude structured extraction → PENDING_VALIDATION → human validates
+→ duplicate detection → VALIDATED → reminder scheduler
+```
+
+### Docker
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...
+docker compose up --build     # Postgres + backend on :8000
+```
+
+## Module map
+
+| Module | Where |
+|--------|-------|
+| 1 — Folder monitoring & ingestion | `backend/app/services/watcher.py`, Ingestion Log screen |
+| 2 — Claude extraction | `backend/app/services/claude_extractor.py`, versioned prompt in `app/prompts/` + Admin Settings |
+| 3 — Human validation | `backend/app/api/contracts_api.py`, Validation Queue / Validation screens |
+| 4 — Duplicate detection | `backend/app/services/duplicates.py`, Duplicate Review screen |
+| 5 — Vendor history | `backend/app/api/vendors_api.py`, Vendor Master / History screens |
+| 6 — Expiry reminders | `backend/app/services/reminders.py` + `scheduler.py`, Reminder Rules screen |
+| 7 — Dashboard & reports | `backend/app/api/dashboard_api.py`, `reports_api.py` |
+
+Database schema/ERD: [`docs/ERD.md`](docs/ERD.md).
+
+## Key behaviors
+
+- **File-level duplicates**: identical SHA-256 → logged as `DUPLICATE` with a link
+  to the original ingestion record; extraction skipped.
+- **Record-level duplicates** (on Save & Validate): fuzzy vendor match
+  (token-set ratio ≥ 90, ignoring Pvt Ltd/LLP/Inc suffixes) + same PO number, OR
+  same vendor + signing entity + overlapping dates + same service. Candidates are
+  shown in a compare view and are never silently discarded — they land in the
+  Duplicate Review screen where a validator confirms **Duplicate** (link+archive),
+  **Renewal/Amendment** (linked into the contract thread), or **Not a duplicate**.
+- **Derived dates**: if tenure is stated but end date is not, `end_date =
+  start_date + tenure` (inclusive) and the field is flagged *derived* (violet
+  highlight); vice versa for start dates.
+- **Low-confidence highlighting**: fields below the configurable threshold
+  (default 0.8) get an amber highlight on the validation screen.
+- **Reminder rules**: offsets (e.g. 90/60/30/15/7/1 days before expiry),
+  optional "then every N days until expiry", optional "every N days after expiry
+  until acknowledged", optional escalation CC after N ignored reminders.
+  Rules are mapped per department; contracts can override the rule, the offsets,
+  and the recipients. Marking a contract Renewed/Terminated stops reminders.
+- **Notifications**: email via SMTP (set `EMAIL_DRY_RUN=false` to actually send);
+  the channel layer (`app/services/notifications.py`) is pluggable for
+  Slack/WhatsApp/Teams.
+- **Audit**: every field change is recorded (old → new → who → when); destructive
+  actions are soft-deletes only.
+- **Claude API key** is read from `ANTHROPIC_API_KEY` server-side only and is
+  never exposed to the frontend.
+
+## Tests
+
+```bash
+cd backend
+python -m pytest tests/ -v
+```
+
+Covers duplicate detection (vendor normalization, both fuzzy rules, date
+overlap), date derivation (parsing, tenure arithmetic), and reminder-offset
+calculations (explicit offsets, periodicity, post-expiry, plus an end-to-end
+run of the daily check against an in-memory DB).
+
+## API
+
+Interactive docs at `http://localhost:8000/docs` (OpenAPI). All endpoints are
+under `/api` and JWT-protected; role checks: Admin (configuration), Validator
+(queue + edits), Viewer (read-only).

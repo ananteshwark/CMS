@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../api'
+
+export default function SettingsPage() {
+  const [values, setValues] = useState(null)
+  const [prompts, setPrompts] = useState([])
+  const [newPrompt, setNewPrompt] = useState('')
+  const [emailTemplates, setEmailTemplates] = useState([])
+  const [users, setUsers] = useState([])
+  const [departments, setDepartments] = useState([])
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'VALIDATOR' })
+  const [newDept, setNewDept] = useState({ name: '', default_recipient_email: '' })
+  const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
+
+  const load = useCallback(() => {
+    api.get('/settings').then(setValues).catch((e) => setError(e.message))
+    api.get('/settings/prompts').then((p) => {
+      setPrompts(p)
+      const active = p.find((x) => x.is_active)
+      if (active) setNewPrompt(active.content)
+    }).catch(() => {})
+    api.get('/settings/email-templates').then(setEmailTemplates).catch(() => {})
+    api.get('/auth/users').then(setUsers).catch(() => {})
+    api.get('/departments').then(setDepartments).catch(() => {})
+  }, [])
+
+  useEffect(load, [load])
+
+  async function saveSettings() {
+    try {
+      setValues(await api.put('/settings', { values }))
+      setMessage('Settings saved — watcher/scheduler updated live')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function savePromptVersion() {
+    try {
+      await api.post('/settings/prompts', { content: newPrompt, activate: true })
+      setMessage('New prompt version created and activated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createUser() {
+    try {
+      await api.post('/auth/users', newUser)
+      setNewUser({ email: '', name: '', password: '', role: 'VALIDATOR' })
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createDept() {
+    try {
+      await api.post('/departments', {
+        name: newDept.name,
+        default_recipient_email: newDept.default_recipient_email || null,
+      })
+      setNewDept({ name: '', default_recipient_email: '' })
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  if (!values) return <p>Loading…</p>
+
+  const set = (key) => (e) => setValues({ ...values, [key]: e.target.value })
+
+  return (
+    <div>
+      <h2>Admin Settings</h2>
+      {error && <div className="error">{error}</div>}
+      {message && <div className="success">{message}</div>}
+
+      <div className="card">
+        <h3>Folder monitoring</h3>
+        <label>Watched root folder (all subfolders monitored recursively)</label>
+        <input value={values.watch_root} onChange={set('watch_root')} />
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Watching enabled</label>
+            <select value={values.watch_enabled} onChange={set('watch_enabled')}>
+              <option value="true">Enabled</option><option value="false">Disabled</option>
+            </select>
+          </div>
+          <div>
+            <label>File-type filters (extensions)</label>
+            <input value={values.supported_extensions} onChange={set('supported_extensions')} />
+          </div>
+          <div>
+            <label>File stability wait (seconds)</label>
+            <input value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Validation &amp; reminders</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Low-confidence highlight threshold (0–1)</label>
+            <input value={values.confidence_threshold} onChange={set('confidence_threshold')} />
+          </div>
+          <div>
+            <label>Daily reminder run time (HH:MM, Asia/Kolkata)</label>
+            <input value={values.reminder_run_time} onChange={set('reminder_run_time')} />
+          </div>
+          <div>
+            <label>Rule mapping changes apply to</label>
+            <select value={values.rule_change_scope} onChange={set('rule_change_scope')}>
+              <option value="existing_and_new">Existing and new contracts</option>
+              <option value="new_only">New contracts only</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ marginTop: 12 }}><button onClick={saveSettings}>Save settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Claude extraction prompt (versioned)</h3>
+        <p className="hint">
+          Current versions: {prompts.map((p) => `v${p.version}${p.is_active ? ' (active)' : ''}`).join(', ') || 'none'}.
+          Saving creates a new version and activates it. Use {'{document_text}'} as the placeholder.
+        </p>
+        <textarea rows={12} value={newPrompt} onChange={(e) => setNewPrompt(e.target.value)} style={{ fontFamily: 'monospace' }} />
+        <div style={{ marginTop: 10 }}><button onClick={savePromptVersion}>Save as new version</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Reminder email template</h3>
+        <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage('Template saved'); load() }} onError={setError} />
+      </div>
+
+      <div className="split">
+        <div className="pane card">
+          <h3>Departments (master list)</h3>
+          <table className="grid">
+            <thead><tr><th>Name</th><th>Default recipient</th></tr></thead>
+            <tbody>
+              {departments.map((d) => (
+                <tr key={d.id}><td>{d.name}</td><td>{d.default_recipient_email || '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="toolbar" style={{ marginTop: 10 }}>
+            <input placeholder="Department name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} />
+            <input placeholder="Default recipient email" value={newDept.default_recipient_email} onChange={(e) => setNewDept({ ...newDept, default_recipient_email: e.target.value })} />
+            <button disabled={!newDept.name} onClick={createDept}>Add</button>
+          </div>
+        </div>
+
+        <div className="pane card">
+          <h3>Users &amp; roles</h3>
+          <table className="grid">
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td><span className="badge VALIDATED">{u.role}</span></td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 10 }}>
+            <div className="toolbar">
+              <input placeholder="Name" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} />
+              <input placeholder="Email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
+            </div>
+            <div className="toolbar">
+              <input placeholder="Password" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+              <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+                <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
+              </select>
+              <button disabled={!newUser.email || !newUser.password} onClick={createUser}>Add user</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EmailTemplateEditor({ templates, onSaved, onError }) {
+  const existing = templates.find((t) => t.name === 'expiry_reminder')
+  const [subject, setSubject] = useState(existing?.subject || '[CMS] Contract with {vendor} expires in {days_remaining} day(s)')
+  const [body, setBody] = useState(existing?.body || '')
+
+  useEffect(() => {
+    if (existing) { setSubject(existing.subject); setBody(existing.body) }
+  }, [existing])
+
+  async function save() {
+    try {
+      await api.put('/settings/email-templates/expiry_reminder', { subject, body })
+      onSaved()
+    } catch (e) { onError(e.message) }
+  }
+
+  return (
+    <div>
+      <p className="hint">
+        Placeholders: {'{vendor} {signing_entity} {department} {contract_service} {po_number} {contract_value} {currency} {end_date} {days_remaining} {contract_url} {document_link}'}
+      </p>
+      <label>Subject</label>
+      <input value={subject} onChange={(e) => setSubject(e.target.value)} />
+      <label>Body (HTML)</label>
+      <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: 'monospace' }} />
+      <div style={{ marginTop: 10 }}><button onClick={save}>Save template</button></div>
+    </div>
+  )
+}

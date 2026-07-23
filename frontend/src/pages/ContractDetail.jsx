@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { api } from '../api'
+import { useAuth } from '../auth'
+
+export default function ContractDetail() {
+  const { srNo } = useParams()
+  const { canValidate } = useAuth()
+  const [c, setC] = useState(null)
+  const [audit, setAudit] = useState([])
+  const [reminderLog, setReminderLog] = useState([])
+  const [rules, setRules] = useState([])
+  const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
+  const [recipients, setRecipients] = useState([])
+  const [editingRecipients, setEditingRecipients] = useState(false)
+  const [override, setOverride] = useState({ reminder_rule_id: '', custom_offsets: '' })
+
+  const load = useCallback(() => {
+    api.get(`/contracts/${srNo}`).then((data) => {
+      setC(data)
+      setRecipients(data.recipients || [])
+      setOverride({
+        reminder_rule_id: data.reminder_rule_id || '',
+        custom_offsets: (data.custom_offsets || []).join(', '),
+      })
+    }).catch((e) => setError(e.message))
+    api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
+    api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
+    api.get('/rules').then(setRules).catch(() => {})
+  }, [srNo])
+
+  useEffect(load, [load])
+
+  async function setLifecycle(status) {
+    try {
+      await api.post(`/contracts/${srNo}/lifecycle`, { status })
+      setMessage(`Marked ${status}. Pending reminders ${status === 'RENEWED' || status === 'TERMINATED' ? 'stopped' : 'resumed'}.`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function saveRecipients() {
+    try {
+      await api.put(`/contracts/${srNo}/recipients`, { recipients })
+      setEditingRecipients(false)
+      setMessage('Recipients updated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function saveOverride() {
+    try {
+      await api.put(`/contracts/${srNo}/reminder-override`, {
+        reminder_rule_id: override.reminder_rule_id ? Number(override.reminder_rule_id) : null,
+        custom_offsets: override.custom_offsets
+          ? override.custom_offsets.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n))
+          : null,
+      })
+      setMessage('Reminder override saved (recorded in audit trail)')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  if (error && !c) return <div className="error">{error}</div>
+  if (!c) return <p>Loading…</p>
+
+  const F = ({ label, value }) => (
+    <tr><th style={{ width: 220 }}>{label}</th><td>{value ?? '—'}</td></tr>
+  )
+
+  return (
+    <div>
+      <h2>
+        Contract #{c.sr_no}{' '}
+        <span className={`badge ${c.status}`}>{c.status}</span>{' '}
+        <span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span>
+      </h2>
+      {error && <div className="error">{error}</div>}
+      {message && <div className="success">{message}</div>}
+
+      <div className="toolbar">
+        {c.status === 'PENDING_VALIDATION' && canValidate && (
+          <Link className="btn" to={`/validation/${c.sr_no}`}>Open in validation screen</Link>
+        )}
+        {canValidate && c.status === 'VALIDATED' && (
+          <>
+            <button onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
+            <button className="danger" onClick={() => setLifecycle('TERMINATED')}>Mark Terminated</button>
+            <button className="secondary" onClick={() => api.post(`/contracts/${srNo}/acknowledge-reminders`).then(load)}>
+              Acknowledge reminders
+            </button>
+          </>
+        )}
+        <span className="spacer" />
+        <a className="btn secondary" href={api.fileUrl(`/contracts/${srNo}/file`)} target="_blank" rel="noreferrer">Open document</a>
+      </div>
+
+      <div className="split">
+        <div className="pane card">
+          <h3>Register fields</h3>
+          <table className="grid">
+            <tbody>
+              <F label="Signing entity" value={c.signing_entity} />
+              <F label="Vendor" value={c.vendor_id ? <Link to={`/vendors/${c.vendor_id}`}>{c.vendor_name}</Link> : c.vendor_name} />
+              <F label="Vendor address" value={c.vendor_address} />
+              <F label="Start date" value={c.start_date} />
+              <F label="End date" value={c.end_date} />
+              <F label="Tenure" value={c.contract_tenure} />
+              <F label="Department" value={c.department_name} />
+              <F label="PO number" value={c.po_number} />
+              <F label="Value" value={c.contract_value != null ? `${c.currency} ${c.contract_value.toLocaleString('en-IN')}` : null} />
+              <F label="IKS signing authority" value={c.iks_signing_authority} />
+              <F label="Vendor signing authority" value={c.vendor_signing_authority} />
+              <F label="Contract service" value={c.contract_service} />
+              <F label="Service summary" value={c.service_summary} />
+              <F label="Renewal of" value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
+              <F label="Thread" value={c.thread_id} />
+              {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="pane">
+          <div className="card">
+            <h3>Reminder recipients</h3>
+            {!editingRecipients ? (
+              <>
+                <ul>
+                  {(c.recipients || []).map((r) => (
+                    <li key={r.id}>{r.name} &lt;{r.email}&gt; {r.is_primary && <strong>(primary)</strong>}</li>
+                  ))}
+                  {(c.recipients || []).length === 0 && <li className="hint">Using department default recipient</li>}
+                </ul>
+                {canValidate && <button className="secondary" onClick={() => setEditingRecipients(true)}>Edit recipients</button>}
+              </>
+            ) : (
+              <>
+                {recipients.map((r, i) => (
+                  <div key={i} className="toolbar">
+                    <input placeholder="Name" value={r.name} onChange={(e) => {
+                      const next = [...recipients]; next[i] = { ...r, name: e.target.value }; setRecipients(next)
+                    }} />
+                    <input placeholder="Email" value={r.email} onChange={(e) => {
+                      const next = [...recipients]; next[i] = { ...r, email: e.target.value }; setRecipients(next)
+                    }} />
+                    <label style={{ margin: 0, whiteSpace: 'nowrap' }}>
+                      <input type="radio" style={{ width: 'auto' }} checked={r.is_primary}
+                        onChange={() => setRecipients(recipients.map((x, j) => ({ ...x, is_primary: i === j })))} /> primary
+                    </label>
+                    <button className="danger" onClick={() => setRecipients(recipients.filter((_, j) => j !== i))}>×</button>
+                  </div>
+                ))}
+                <div className="toolbar">
+                  <button className="secondary" onClick={() => setRecipients([...recipients, { name: '', email: '', is_primary: recipients.length === 0 }])}>+ Add</button>
+                  <button onClick={saveRecipients}>Save</button>
+                  <button className="secondary" onClick={() => { setEditingRecipients(false); setRecipients(c.recipients || []) }}>Cancel</button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Reminder rule override</h3>
+            <label>Rule (blank = department default)</label>
+            <select value={override.reminder_rule_id} onChange={(e) => setOverride({ ...override, reminder_rule_id: e.target.value })} disabled={!canValidate}>
+              <option value="">— department default —</option>
+              {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            <label>Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
+            <input value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
+            {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>Save override</button></div>}
+          </div>
+
+          <div className="card">
+            <h3>Reminder log</h3>
+            <table className="grid">
+              <thead><tr><th>Sent</th><th>Recipient</th><th>Days to expiry</th><th>Status</th></tr></thead>
+              <tbody>
+                {reminderLog.map((r) => (
+                  <tr key={r.id}>
+                    <td>{new Date(r.sent_at).toLocaleString()}</td>
+                    <td>{r.recipient}{r.escalated && <span className="badge warn"> escalated</span>}</td>
+                    <td>{r.days_to_expiry}</td>
+                    <td><span className={`badge ${r.delivery_status}`}>{r.delivery_status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Audit trail</h3>
+        <table className="grid">
+          <thead><tr><th>When</th><th>Action</th><th>Field</th><th>Old value</th><th>New value</th><th>Who</th></tr></thead>
+          <tbody>
+            {audit.map((a) => (
+              <tr key={a.id}>
+                <td>{new Date(a.created_at).toLocaleString()}</td>
+                <td>{a.action}</td>
+                <td>{a.field || '—'}</td>
+                <td>{a.old_value ?? '∅'}</td>
+                <td>{a.new_value ?? '∅'}</td>
+                <td>{a.user || 'system'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}

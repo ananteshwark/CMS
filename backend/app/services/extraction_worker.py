@@ -1,0 +1,146 @@
+"""Background extraction worker: pulls queued ingestion files, extracts text,
+calls Claude, and creates PENDING_VALIDATION contract records."""
+import logging
+import queue
+import threading
+
+from ..database import SessionLocal
+from ..models import (
+    Contract,
+    ContractStatus,
+    IngestionFile,
+    IngestionStatus,
+    PromptTemplate,
+    utcnow,
+)
+from .claude_extractor import ExtractionError, extract_contract_data
+from .dates import derive_dates, parse_date
+from .text_extraction import TextExtractionError, extract_text
+
+log = logging.getLogger(__name__)
+
+extraction_queue: "queue.Queue[int]" = queue.Queue()
+
+
+def get_active_prompt(db) -> PromptTemplate | None:
+    return (
+        db.query(PromptTemplate)
+        .filter(PromptTemplate.is_active.is_(True))
+        .order_by(PromptTemplate.version.desc())
+        .first()
+    )
+
+
+def process_file(ingestion_id: int) -> None:
+    db = SessionLocal()
+    try:
+        record = db.get(IngestionFile, ingestion_id)
+        if record is None or record.status not in (
+            IngestionStatus.QUEUED,
+            IngestionStatus.FAILED,
+        ):
+            return
+        record.status = IngestionStatus.EXTRACTING
+        record.error = None
+        db.commit()
+
+        try:
+            text = extract_text(record.path)
+        except (TextExtractionError, OSError) as exc:
+            record.status = IngestionStatus.FAILED
+            record.error = f"Text extraction failed: {exc}"
+            db.commit()
+            return
+
+        prompt = get_active_prompt(db)
+        if prompt is None:
+            record.status = IngestionStatus.FAILED
+            record.error = "No active extraction prompt template configured"
+            db.commit()
+            return
+
+        try:
+            result = extract_contract_data(text, prompt.content)
+        except ExtractionError as exc:
+            record.status = IngestionStatus.FAILED
+            record.error = str(exc)
+            db.commit()
+            return
+
+        record.status = IngestionStatus.EXTRACTED
+        db.commit()
+
+        data = result["data"]
+        start = parse_date(data.get("start_date"))
+        end = parse_date(data.get("end_date"))
+        start, end, derived = derive_dates(start, end, data.get("contract_tenure"))
+
+        contract = Contract(
+            signing_entity=data.get("signing_entity"),
+            vendor_name_raw=data.get("vendor"),
+            vendor_address=data.get("vendor_address"),
+            start_date=start,
+            end_date=end,
+            contract_tenure=data.get("contract_tenure"),
+            po_number=data.get("po_number"),
+            contract_value=data.get("contract_value"),
+            currency=data.get("currency") or "INR",
+            iks_signing_authority=data.get("iks_signing_authority"),
+            vendor_signing_authority=data.get("vendor_signing_authority"),
+            contract_service=data.get("contract_service"),
+            service_summary=data.get("service_summary"),
+            contract_link=record.path,  # auto-filled by the system, never extracted
+            status=ContractStatus.PENDING_VALIDATION,
+            raw_extracted=data,
+            confidence=result["confidence"],
+            derived_fields=derived,
+            extraction_model=result.get("model"),
+            prompt_version=prompt.version,
+            ingestion_file_id=record.id,
+        )
+        db.add(contract)
+        db.flush()
+        record.contract_id = contract.sr_no
+        record.status = IngestionStatus.PENDING_VALIDATION
+        record.processed_at = utcnow()
+        db.commit()
+        log.info("Extracted %s -> contract sr_no=%s", record.filename, contract.sr_no)
+    except Exception:
+        log.exception("Unexpected error processing ingestion %s", ingestion_id)
+        db.rollback()
+        record = db.get(IngestionFile, ingestion_id)
+        if record is not None:
+            record.status = IngestionStatus.FAILED
+            record.error = "Internal error during extraction (see server logs)"
+            db.commit()
+    finally:
+        db.close()
+
+
+def _worker_loop():
+    while True:
+        ingestion_id = extraction_queue.get()
+        if ingestion_id is None:  # shutdown sentinel
+            break
+        process_file(ingestion_id)
+        extraction_queue.task_done()
+
+
+def start_worker() -> threading.Thread:
+    thread = threading.Thread(target=_worker_loop, daemon=True, name="extraction-worker")
+    thread.start()
+    # Re-queue anything left mid-flight from a previous run
+    db = SessionLocal()
+    try:
+        for record in (
+            db.query(IngestionFile)
+            .filter(IngestionFile.status.in_([IngestionStatus.QUEUED, IngestionStatus.EXTRACTING]))
+            .all()
+        ):
+            if record.status == IngestionStatus.EXTRACTING:
+                record.status = IngestionStatus.QUEUED
+            extraction_queue.put(record.id)
+        db.commit()
+    finally:
+        db.close()
+    return thread

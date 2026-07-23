@@ -1,0 +1,360 @@
+"""Database models for the Contract Management System.
+
+All timestamps are stored in UTC. Soft deletes only (deleted_at).
+"""
+import enum
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Enums
+# ---------------------------------------------------------------------------
+
+class UserRole(str, enum.Enum):
+    ADMIN = "ADMIN"
+    VALIDATOR = "VALIDATOR"
+    VIEWER = "VIEWER"
+
+
+class IngestionStatus(str, enum.Enum):
+    QUEUED = "QUEUED"
+    EXTRACTING = "EXTRACTING"
+    EXTRACTED = "EXTRACTED"
+    PENDING_VALIDATION = "PENDING_VALIDATION"
+    VALIDATED = "VALIDATED"
+    DUPLICATE = "DUPLICATE"
+    FAILED = "FAILED"
+
+
+class ContractStatus(str, enum.Enum):
+    PENDING_VALIDATION = "PENDING_VALIDATION"
+    VALIDATED = "VALIDATED"
+    REJECTED = "REJECTED"
+    ARCHIVED = "ARCHIVED"
+
+
+class LifecycleStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    EXPIRED = "EXPIRED"
+    RENEWED = "RENEWED"
+    TERMINATED = "TERMINATED"
+
+
+class DuplicateResolution(str, enum.Enum):
+    PENDING = "PENDING"
+    CONFIRMED_DUPLICATE = "CONFIRMED_DUPLICATE"
+    RENEWAL = "RENEWAL"
+    NOT_DUPLICATE = "NOT_DUPLICATE"
+
+
+# ---------------------------------------------------------------------------
+# Users, departments, vendors
+# ---------------------------------------------------------------------------
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    hashed_password: Mapped[str] = mapped_column(String(512))
+    role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.VIEWER)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Department(Base):
+    __tablename__ = "departments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    # Default reminder recipients for contracts of this department
+    default_recipient_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    default_recipient_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Vendor(Base):
+    __tablename__ = "vendors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(500))
+    normalized_name: Mapped[str] = mapped_column(String(500), index=True)
+    addresses: Mapped[list | None] = mapped_column(JSON, default=list)
+    contacts: Mapped[list | None] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    aliases: Mapped[list["VendorAlias"]] = relationship(back_populates="vendor")
+    contracts: Mapped[list["Contract"]] = relationship(back_populates="vendor")
+
+
+class VendorAlias(Base):
+    __tablename__ = "vendor_aliases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    alias: Mapped[str] = mapped_column(String(500))
+    normalized_alias: Mapped[str] = mapped_column(String(500), index=True)
+
+    vendor: Mapped[Vendor] = relationship(back_populates="aliases")
+
+
+# ---------------------------------------------------------------------------
+# Ingestion
+# ---------------------------------------------------------------------------
+
+class IngestionFile(Base):
+    __tablename__ = "ingestion_files"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    path: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(String(512))
+    subfolder: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[IngestionStatus] = mapped_column(
+        Enum(IngestionStatus), default=IngestionStatus.QUEUED, index=True
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Points at the original ingestion record when this file is a hash duplicate
+    duplicate_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ingestion_files.id"), nullable=True
+    )
+    contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Contracts
+# ---------------------------------------------------------------------------
+
+class Contract(Base):
+    __tablename__ = "contracts"
+
+    # sr_no is the system-generated register serial number / primary key
+    sr_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    signing_entity: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True, index=True)
+    vendor_name_raw: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    vendor_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    start_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
+    contract_tenure: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("departments.id"), nullable=True, index=True
+    )
+    po_number: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    contract_value: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    iks_signing_authority: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    vendor_signing_authority: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    contract_service: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    service_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_link: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    status: Mapped[ContractStatus] = mapped_column(
+        Enum(ContractStatus), default=ContractStatus.PENDING_VALIDATION, index=True
+    )
+    lifecycle_status: Mapped[LifecycleStatus] = mapped_column(
+        Enum(LifecycleStatus), default=LifecycleStatus.ACTIVE
+    )
+
+    # Extraction artefacts
+    raw_extracted: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    confidence: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    derived_fields: Mapped[list | None] = mapped_column(JSON, default=list)
+    extraction_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # Validation
+    validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Renewal chain: renewals point at the contract they renew; thread_id groups the chain
+    renews_contract_id: Mapped[int | None] = mapped_column(
+        ForeignKey("contracts.sr_no"), nullable=True
+    )
+    thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+
+    # Reminder overrides (rule defaults come from the department mapping)
+    reminder_rule_id: Mapped[int | None] = mapped_column(
+        ForeignKey("reminder_rules.id"), nullable=True
+    )
+    custom_offsets: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    reminders_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    ingestion_file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ingestion_files.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    vendor: Mapped[Vendor | None] = relationship(back_populates="contracts")
+    department: Mapped[Department | None] = relationship()
+    recipients: Mapped[list["ContractRecipient"]] = relationship(back_populates="contract")
+
+
+class ContractRecipient(Base):
+    __tablename__ = "contract_recipients"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(255))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    contract: Mapped[Contract] = relationship(back_populates="recipients")
+
+
+# ---------------------------------------------------------------------------
+# Duplicate detection
+# ---------------------------------------------------------------------------
+
+class DuplicateCandidate(Base):
+    __tablename__ = "duplicate_candidates"
+    __table_args__ = (UniqueConstraint("contract_id", "matched_contract_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    matched_contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"))
+    reason: Mapped[str] = mapped_column(Text)
+    score: Mapped[float] = mapped_column(Float, default=0)
+    resolution: Mapped[DuplicateResolution] = mapped_column(
+        Enum(DuplicateResolution), default=DuplicateResolution.PENDING, index=True
+    )
+    resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Reminder rules
+# ---------------------------------------------------------------------------
+
+class ReminderRule(Base):
+    __tablename__ = "reminder_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    # e.g. [90, 60, 30, 15, 7, 1] — days before expiry
+    offsets: Mapped[list] = mapped_column(JSON, default=list)
+    # After the first offset fires, repeat every N days until expiry (null = off)
+    periodicity_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Continue every N days after expiry until acknowledged/renewed (null = off)
+    post_expiry_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # After N reminders with no acknowledgement, CC the escalation contact
+    escalation_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    escalation_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    channels: Mapped[list] = mapped_column(JSON, default=lambda: ["email"])
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RuleDepartmentMap(Base):
+    __tablename__ = "rule_department_map"
+    __table_args__ = (UniqueConstraint("department_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule_id: Mapped[int] = mapped_column(ForeignKey("reminder_rules.id"), index=True)
+    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReminderLog(Base):
+    __tablename__ = "reminder_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("reminder_rules.id"), nullable=True)
+    recipient: Mapped[str] = mapped_column(String(255))
+    channel: Mapped[str] = mapped_column(String(50), default="email")
+    days_to_expiry: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    delivery_status: Mapped[str] = mapped_column(String(50), default="SENT")
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Audit trail, templates, settings
+# ---------------------------------------------------------------------------
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(100), index=True)
+    entity_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(100))
+    field: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PromptTemplate(Base):
+    __tablename__ = "prompt_templates"
+    __table_args__ = (UniqueConstraint("name", "version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), default="contract_extraction")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    content: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EmailTemplate(Base):
+    __tablename__ = "email_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    subject: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

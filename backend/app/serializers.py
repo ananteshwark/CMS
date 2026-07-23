@@ -1,0 +1,106 @@
+"""Manual serializers for API responses."""
+from .models import Contract, DuplicateCandidate, IngestionFile, User, Vendor
+
+
+def user_out(u: User) -> dict:
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role.value, "is_active": u.is_active}
+
+
+def ingestion_out(f: IngestionFile) -> dict:
+    return {
+        "id": f.id,
+        "filename": f.filename,
+        "path": f.path,
+        "subfolder": f.subfolder,
+        "sha256": f.sha256,
+        "size_bytes": f.size_bytes,
+        "status": f.status.value,
+        "error": f.error,
+        "duplicate_of_id": f.duplicate_of_id,
+        "contract_id": f.contract_id,
+        "detected_at": f.detected_at.isoformat() if f.detected_at else None,
+        "processed_at": f.processed_at.isoformat() if f.processed_at else None,
+    }
+
+
+def vendor_out(v: Vendor, contract_count: int | None = None) -> dict:
+    out = {
+        "id": v.id,
+        "name": v.name,
+        "normalized_name": v.normalized_name,
+        "addresses": v.addresses or [],
+        "contacts": v.contacts or [],
+        "aliases": [a.alias for a in v.aliases],
+    }
+    if contract_count is not None:
+        out["contract_count"] = contract_count
+    return out
+
+
+def contract_out(c: Contract, detail: bool = False) -> dict:
+    out = {
+        "sr_no": c.sr_no,
+        "signing_entity": c.signing_entity,
+        "vendor_id": c.vendor_id,
+        "vendor_name": c.vendor.name if c.vendor else c.vendor_name_raw,
+        "vendor_address": c.vendor_address,
+        "start_date": c.start_date.isoformat() if c.start_date else None,
+        "end_date": c.end_date.isoformat() if c.end_date else None,
+        "contract_tenure": c.contract_tenure,
+        "department_id": c.department_id,
+        "department_name": c.department.name if c.department else None,
+        "po_number": c.po_number,
+        "contract_value": float(c.contract_value) if c.contract_value is not None else None,
+        "currency": c.currency,
+        "iks_signing_authority": c.iks_signing_authority,
+        "vendor_signing_authority": c.vendor_signing_authority,
+        "contract_service": c.contract_service,
+        "service_summary": c.service_summary,
+        "contract_link": c.contract_link,
+        "status": c.status.value,
+        "lifecycle_status": c.lifecycle_status.value,
+        "derived_fields": c.derived_fields or [],
+        "confidence": c.confidence or {},
+        "renews_contract_id": c.renews_contract_id,
+        "thread_id": c.thread_id,
+        "created_at": c.created_at.isoformat() if c.created_at else None,
+    }
+    if detail:
+        out.update({
+            "raw_extracted": c.raw_extracted,
+            "extraction_model": c.extraction_model,
+            "prompt_version": c.prompt_version,
+            "validated_by_id": c.validated_by_id,
+            "validated_at": c.validated_at.isoformat() if c.validated_at else None,
+            "rejection_reason": c.rejection_reason,
+            "reminder_rule_id": c.reminder_rule_id,
+            "custom_offsets": c.custom_offsets,
+            "reminders_acknowledged": c.reminders_acknowledged,
+            "ingestion_file_id": c.ingestion_file_id,
+            "recipients": [
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "email": r.email,
+                    "is_primary": r.is_primary,
+                    "user_id": r.user_id,
+                }
+                for r in c.recipients
+                if r.deleted_at is None
+            ],
+        })
+    return out
+
+
+def duplicate_out(d: DuplicateCandidate, contract: Contract | None, matched: Contract | None) -> dict:
+    return {
+        "id": d.id,
+        "contract_id": d.contract_id,
+        "matched_contract_id": d.matched_contract_id,
+        "reason": d.reason,
+        "score": d.score,
+        "resolution": d.resolution.value,
+        "created_at": d.created_at.isoformat() if d.created_at else None,
+        "contract": contract_out(contract) if contract else None,
+        "matched_contract": contract_out(matched) if matched else None,
+    }

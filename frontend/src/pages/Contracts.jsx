@@ -1,0 +1,66 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api } from '../api'
+
+export default function Contracts() {
+  const [data, setData] = useState({ total: 0, items: [] })
+  const [departments, setDepartments] = useState([])
+  const [status, setStatus] = useState('')
+  const [deptId, setDeptId] = useState('')
+  const [q, setQ] = useState('')
+  const [error, setError] = useState(null)
+
+  useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const params = new URLSearchParams()
+      if (status) params.set('status', status)
+      if (deptId) params.set('department_id', deptId)
+      if (q) params.set('q', q)
+      api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [status, deptId, q])
+
+  return (
+    <div>
+      <h2>Contracts</h2>
+      <div className="toolbar">
+        <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">All statuses</option>
+          {['PENDING_VALIDATION', 'VALIDATED', 'REJECTED', 'ARCHIVED'].map((s) => <option key={s}>{s}</option>)}
+        </select>
+        <select value={deptId} onChange={(e) => setDeptId(e.target.value)}>
+          <option value="">All departments</option>
+          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+        <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="hint">{data.total} contract(s)</span>
+      </div>
+      {error && <div className="error">{error}</div>}
+      <table className="grid">
+        <thead>
+          <tr><th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>PO</th>
+            <th>Start</th><th>End</th><th>Value</th><th>Status</th><th>Lifecycle</th></tr>
+        </thead>
+        <tbody>
+          {data.items.map((c) => (
+            <tr key={c.sr_no}>
+              <td><Link to={`/contracts/${c.sr_no}`}>{c.sr_no}</Link></td>
+              <td>{c.vendor_name}</td>
+              <td>{c.contract_service}</td>
+              <td>{c.department_name || '—'}</td>
+              <td>{c.po_number || '—'}</td>
+              <td>{c.start_date}</td>
+              <td>{c.end_date}</td>
+              <td>{c.contract_value != null ? c.contract_value.toLocaleString('en-IN') : '—'}</td>
+              <td><span className={`badge ${c.status}`}>{c.status}</span></td>
+              <td><span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+*.db
+backend/watched/
+node_modules/
+frontend/dist/
+.pytest_cache/
+.vscode/
+.idea/

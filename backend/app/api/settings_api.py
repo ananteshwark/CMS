@@ -1,0 +1,117 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..audit import log_action
+from ..auth import require_admin, require_viewer
+from ..database import get_db
+from ..models import EmailTemplate, PromptTemplate, User
+from ..schemas import EmailTemplateIn, PromptIn, SettingsUpdate
+from ..services.settings_store import DEFAULTS, all_settings, set_setting
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+
+_ALLOWED_KEYS = set(DEFAULTS.keys())
+
+
+@router.get("")
+def get_settings(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return all_settings(db)
+
+
+@router.put("")
+def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    unknown = set(payload.values) - _ALLOWED_KEYS
+    if unknown:
+        raise HTTPException(400, f"Unknown settings: {', '.join(sorted(unknown))}")
+    old = all_settings(db)
+    for key, value in payload.values.items():
+        set_setting(db, key, value)
+        if old.get(key) != value:
+            log_action(db, "settings", 0, "UPDATE", user_id=user.id,
+                       field=key, old_value=old.get(key), new_value=value)
+    db.commit()
+
+    # Apply live: restart watcher / reschedule reminder job as needed
+    from ..runtime import watcher_instance
+    if watcher_instance is not None and (
+        {"watch_root", "supported_extensions", "file_stability_seconds", "watch_enabled"}
+        & set(payload.values)
+    ):
+        watcher_instance.restart()
+    if "reminder_run_time" in payload.values:
+        from ..services.scheduler import reschedule
+        reschedule()
+    return all_settings(db)
+
+
+# ---------------------------------------------------------------------------
+# Claude extraction prompt templates (versioned, editable)
+# ---------------------------------------------------------------------------
+
+@router.get("/prompts")
+def list_prompts(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    rows = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).all()
+    return [
+        {"id": p.id, "name": p.name, "version": p.version, "is_active": p.is_active,
+         "content": p.content, "created_at": p.created_at.isoformat()}
+        for p in rows
+    ]
+
+
+@router.post("/prompts")
+def create_prompt_version(payload: PromptIn, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    latest = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).first()
+    version = (latest.version + 1) if latest else 1
+    prompt = PromptTemplate(
+        name="contract_extraction", version=version, content=payload.content,
+        is_active=payload.activate,
+    )
+    if payload.activate:
+        db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+    db.add(prompt)
+    db.flush()
+    log_action(db, "prompt_template", prompt.id, "CREATE", user_id=user.id,
+               new_value=f"version {version}")
+    db.commit()
+    return {"id": prompt.id, "version": prompt.version, "is_active": prompt.is_active}
+
+
+@router.post("/prompts/{prompt_id}/activate")
+def activate_prompt(prompt_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    prompt = db.get(PromptTemplate, prompt_id)
+    if prompt is None:
+        raise HTTPException(404, "Prompt version not found")
+    db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+    prompt.is_active = True
+    log_action(db, "prompt_template", prompt.id, "ACTIVATE", user_id=user.id)
+    db.commit()
+    return {"id": prompt.id, "version": prompt.version, "is_active": True}
+
+
+# ---------------------------------------------------------------------------
+# Reminder email templates (admin-editable, placeholder-based)
+# ---------------------------------------------------------------------------
+
+@router.get("/email-templates")
+def list_email_templates(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return [
+        {"id": t.id, "name": t.name, "subject": t.subject, "body": t.body}
+        for t in db.query(EmailTemplate).all()
+    ]
+
+
+@router.put("/email-templates/{name}")
+def upsert_email_template(
+    name: str, payload: EmailTemplateIn, db: Session = Depends(get_db), user: User = Depends(require_admin)
+):
+    template = db.query(EmailTemplate).filter(EmailTemplate.name == name).first()
+    if template is None:
+        template = EmailTemplate(name=name, subject=payload.subject, body=payload.body)
+        db.add(template)
+    else:
+        template.subject = payload.subject
+        template.body = payload.body
+    db.flush()
+    log_action(db, "email_template", template.id, "UPSERT", user_id=user.id, field=name)
+    db.commit()
+    return {"id": template.id, "name": template.name}
