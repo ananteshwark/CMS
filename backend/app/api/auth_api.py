@@ -6,8 +6,15 @@ import secrets
 from ..auth import create_token, get_current_user, hash_password, require_admin, verify_password
 from ..audit import log_action
 from ..database import get_db
-from ..models import User, UserRole
-from ..schemas import GoogleLoginRequest, LoginRequest, UserCreate
+from ..models import User, UserRole, utcnow
+from ..schemas import (
+    ChangePassword,
+    GoogleLoginRequest,
+    LoginRequest,
+    PasswordReset,
+    UserCreate,
+    UserUpdate,
+)
 from ..serializers import user_out
 from ..services.google_auth import GoogleAuthError, decide_google_access, verify_google_id_token
 from ..services.settings_store import get_setting
@@ -82,6 +89,17 @@ def me(user: User = Depends(get_current_user)):
     return user_out(user)
 
 
+@router.post("/change-password")
+def change_password(payload: ChangePassword, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Self-service password change (verifies the current password)."""
+    if not verify_password(payload.current_password, user.hashed_password):
+        raise HTTPException(401, "Current password is incorrect")
+    user.hashed_password = hash_password(payload.new_password)
+    log_action(db, "user", user.id, "CHANGE_PASSWORD", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/users")
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return [user_out(u) for u in db.query(User).filter(User.deleted_at.is_(None)).all()]
@@ -106,3 +124,74 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), admin: User 
     log_action(db, "user", user.id, "CREATE", user_id=admin.id, new_value=payload.email)
     db.commit()
     return user_out(user)
+
+
+def _other_active_admins(db: Session, exclude_id: int) -> int:
+    return (
+        db.query(User)
+        .filter(User.role == UserRole.ADMIN, User.is_active.is_(True), User.deleted_at.is_(None))
+        .filter(User.id != exclude_id)
+        .count()
+    )
+
+
+def _get_user(db: Session, user_id: int) -> User:
+    user = db.get(User, user_id)
+    if user is None or user.deleted_at is not None:
+        raise HTTPException(404, "User not found")
+    return user
+
+
+@router.patch("/users/{user_id}")
+def update_user(
+    user_id: int, payload: UserUpdate, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
+    user = _get_user(db, user_id)
+    # Guard against removing the last admin (by demotion or deactivation)
+    demoting = payload.role is not None and payload.role != UserRole.ADMIN.value
+    deactivating = payload.is_active is False
+    if user.role == UserRole.ADMIN and (demoting or deactivating) and _other_active_admins(db, user.id) == 0:
+        raise HTTPException(400, "Cannot demote or deactivate the last active administrator")
+
+    if payload.name is not None:
+        user.name = payload.name
+    if payload.role is not None:
+        try:
+            new_role = UserRole(payload.role)
+        except ValueError:
+            raise HTTPException(400, f"Invalid role: {payload.role}")
+        if new_role != user.role:
+            log_action(db, "user", user.id, "ROLE_CHANGE", user_id=admin.id,
+                       field="role", old_value=user.role.value, new_value=new_role.value)
+            user.role = new_role
+    if payload.is_active is not None and payload.is_active != user.is_active:
+        log_action(db, "user", user.id, "ACTIVATE" if payload.is_active else "DEACTIVATE", user_id=admin.id,
+                   field="is_active", old_value=user.is_active, new_value=payload.is_active)
+        user.is_active = payload.is_active
+    db.commit()
+    return user_out(user)
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_password(
+    user_id: int, payload: PasswordReset, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
+    user = _get_user(db, user_id)
+    user.hashed_password = hash_password(payload.new_password)
+    log_action(db, "user", user.id, "RESET_PASSWORD", user_id=admin.id)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    user = _get_user(db, user_id)
+    if user.id == admin.id:
+        raise HTTPException(400, "You cannot delete your own account")
+    if user.role == UserRole.ADMIN and _other_active_admins(db, user.id) == 0:
+        raise HTTPException(400, "Cannot delete the last active administrator")
+    user.deleted_at = utcnow()
+    user.is_active = False
+    log_action(db, "user", user.id, "SOFT_DELETE", user_id=admin.id, old_value=user.email)
+    db.commit()
+    return {"ok": True}

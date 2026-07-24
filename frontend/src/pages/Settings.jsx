@@ -10,6 +10,9 @@ export default function SettingsPage() {
   const [departments, setDepartments] = useState([])
   const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'VALIDATOR' })
   const [newDept, setNewDept] = useState({ name: '', default_recipient_email: '' })
+  const [resetFor, setResetFor] = useState(null)   // user object being password-reset
+  const [resetPw, setResetPw] = useState('')
+  const [emailTestTo, setEmailTestTo] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -55,6 +58,41 @@ export default function SettingsPage() {
       await api.post('/auth/users', newUser)
       setNewUser({ email: '', name: '', password: '', role: 'VALIDATOR' })
       load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function updateUser(id, patch) {
+    setError(null)
+    try {
+      await api.patch(`/auth/users/${id}`, patch)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteUser(u) {
+    if (!confirm(`Remove user ${u.email}? This soft-deletes the account.`)) return
+    setError(null)
+    try {
+      await api.del(`/auth/users/${u.id}`)
+      setMessage(`User ${u.email} removed`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function submitReset() {
+    setError(null)
+    try {
+      await api.post(`/auth/users/${resetFor.id}/reset-password`, { new_password: resetPw })
+      setResetFor(null); setResetPw('')
+      setMessage('Password reset')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function sendTestEmail() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/email-test', { to: emailTestTo })
+      setMessage(res.detail || 'Test email sent')
     } catch (e) { setError(e.message) }
   }
 
@@ -231,6 +269,12 @@ export default function SettingsPage() {
             </select>
           </div>
         </div>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save email settings</button>
+          <span className="spacer" />
+          <input placeholder="test@recipient.com" value={emailTestTo} onChange={(e) => setEmailTestTo(e.target.value)} style={{ minWidth: 220 }} />
+          <button className="secondary" disabled={!emailTestTo} onClick={sendTestEmail}>Send test email</button>
+        </div>
       </div>
 
       <div className="card">
@@ -291,10 +335,32 @@ export default function SettingsPage() {
         <div className="pane card">
           <h3>Users &amp; roles</h3>
           <table className="grid">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {users.map((u) => (
-                <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td><span className="badge VALIDATED">{u.role}</span></td></tr>
+                <tr key={u.id}>
+                  <td>{u.name}</td>
+                  <td>{u.email}</td>
+                  <td>
+                    <select value={u.role} onChange={(e) => updateUser(u.id, { role: e.target.value })}>
+                      <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
+                    </select>
+                  </td>
+                  <td>
+                    <span className={`badge ${u.is_active ? 'VALIDATED' : 'REJECTED'}`}>
+                      {u.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="toolbar" style={{ margin: 0 }}>
+                      <button className="secondary" onClick={() => updateUser(u.id, { is_active: !u.is_active })}>
+                        {u.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button className="secondary" onClick={() => { setResetFor(u); setResetPw('') }}>Reset password</button>
+                      <button className="danger" onClick={() => deleteUser(u)}>Remove</button>
+                    </div>
+                  </td>
+                </tr>
               ))}
             </tbody>
           </table>
@@ -304,15 +370,29 @@ export default function SettingsPage() {
               <input placeholder="Email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
             </div>
             <div className="toolbar">
-              <input placeholder="Password" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+              <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
               <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
                 <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
               </select>
-              <button disabled={!newUser.email || !newUser.password} onClick={createUser}>Add user</button>
+              <button disabled={!newUser.email || newUser.password.length < 8} onClick={createUser}>Add user</button>
             </div>
           </div>
         </div>
       </div>
+
+      {resetFor && (
+        <div className="modal-backdrop">
+          <div className="modal" style={{ maxWidth: 420 }}>
+            <h3>Reset password — {resetFor.email}</h3>
+            <label>New password (min 8 characters)</label>
+            <input type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button disabled={resetPw.length < 8} onClick={submitReset}>Set password</button>
+              <button className="secondary" onClick={() => setResetFor(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

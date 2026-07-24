@@ -12,6 +12,7 @@ from .config import settings
 from .database import Base, SessionLocal, engine
 from .models import PromptTemplate
 from .api import (
+    audit_api,
     auth_api,
     contracts_api,
     dashboard_api,
@@ -96,6 +97,7 @@ for router in (
     dashboard_api.router,
     reports_api.router,
     settings_api.router,
+    audit_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

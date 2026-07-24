@@ -85,12 +85,18 @@ export default function ContractDetail() {
         )}
         {canValidate && c.status === 'VALIDATED' && (
           <>
+            <Link className="btn secondary" to={`/validation/${c.sr_no}`}>Edit fields</Link>
             <button onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
             <button className="danger" onClick={() => setLifecycle('TERMINATED')}>Mark Terminated</button>
             <button className="secondary" onClick={() => api.post(`/contracts/${srNo}/acknowledge-reminders`).then(load)}>
               Acknowledge reminders
             </button>
           </>
+        )}
+        {canValidate && (c.status === 'REJECTED' || c.status === 'ARCHIVED') && (
+          <button onClick={() => api.post(`/contracts/${srNo}/restore`).then(() => { setMessage('Contract restored to the validation queue'); load() }).catch((e) => setError(e.message))}>
+            Restore to validation queue
+          </button>
         )}
         <span className="spacer" />
         <a className="btn secondary" href={api.fileUrl(`/contracts/${srNo}/file`)} target="_blank" rel="noreferrer">Open document</a>

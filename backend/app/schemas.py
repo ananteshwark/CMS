@@ -20,6 +20,25 @@ class UserCreate(BaseModel):
     role: str = "VIEWER"
 
 
+class UserUpdate(BaseModel):
+    name: str | None = None
+    role: str | None = None
+    is_active: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    new_password: str = Field(min_length=8)
+
+
+class ChangePassword(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8)
+
+
+class EmailTestRequest(BaseModel):
+    to: EmailStr
+
+
 class DepartmentIn(BaseModel):
     name: str
     default_recipient_email: EmailStr | None = None

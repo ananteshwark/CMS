@@ -356,6 +356,25 @@ def reject_contract(
     return contract_out(contract, detail=True)
 
 
+@router.post("/{sr_no}/restore")
+def restore_contract(
+    sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Bring a rejected or archived contract back into the validation queue."""
+    contract = _get_contract(db, sr_no)
+    if contract.status not in (ContractStatus.REJECTED, ContractStatus.ARCHIVED):
+        raise HTTPException(400, "Only rejected or archived contracts can be restored")
+    log_action(
+        db, "contract", contract.sr_no, "RESTORE", user_id=user.id,
+        field="status", old_value=contract.status.value,
+        new_value=ContractStatus.PENDING_VALIDATION.value,
+    )
+    contract.status = ContractStatus.PENDING_VALIDATION
+    contract.rejection_reason = None
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
 @router.post("/{sr_no}/lifecycle")
 def set_lifecycle(
     sr_no: int,

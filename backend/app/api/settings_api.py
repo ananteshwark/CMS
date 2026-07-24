@@ -5,8 +5,8 @@ from ..audit import log_action
 from ..auth import require_admin, require_viewer
 from ..database import get_db
 from ..models import EmailTemplate, PromptTemplate, User
-from ..schemas import EmailTemplateIn, PromptIn, SettingsUpdate
-from ..services.settings_store import DEFAULTS, MASK, SECRET_KEYS, all_settings, set_setting
+from ..schemas import EmailTemplateIn, EmailTestRequest, PromptIn, SettingsUpdate
+from ..services.settings_store import DEFAULTS, MASK, SECRET_KEYS, all_settings, get_setting, set_setting
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -53,6 +53,28 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
         from ..services.scheduler import reschedule
         reschedule()
     return all_settings(db)
+
+
+@router.post("/email-test")
+def email_test(payload: EmailTestRequest, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Send a test email using the current SMTP settings (respects dry-run)."""
+    from ..services.notifications import get_channel
+
+    channel = get_channel("email")
+    if channel is None:
+        raise HTTPException(400, "Email channel is not available")
+    try:
+        channel.send(
+            [str(payload.to)],
+            "[CMS] Test email",
+            "<p>This is a test email from the Contract Management System. "
+            "If you received it, your SMTP settings are working.</p>",
+        )
+    except Exception as exc:
+        raise HTTPException(400, f"Send failed: {exc}")
+    dry_run = get_setting(db, "email_dry_run") == "true"
+    return {"ok": True, "dry_run": dry_run,
+            "detail": "Dry-run mode is on — the email was logged, not sent." if dry_run else "Test email sent."}
 
 
 @router.post("/gdrive/poll-now")

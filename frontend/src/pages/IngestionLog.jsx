@@ -9,21 +9,27 @@ export default function IngestionLog() {
   const { canValidate } = useAuth()
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
+  const [page, setPage] = useState(0)
   const [data, setData] = useState({ total: 0, items: [] })
   const [error, setError] = useState(null)
+  const PAGE = 50
 
   const load = useCallback(() => {
-    const params = new URLSearchParams()
+    const params = new URLSearchParams({ limit: PAGE, offset: page * PAGE })
     if (status) params.set('status', status)
     if (q) params.set('q', q)
     api.get(`/ingestion?${params}`).then(setData).catch((e) => setError(e.message))
-  }, [status, q])
+  }, [status, q, page])
+
+  useEffect(() => { setPage(0) }, [status, q])
 
   useEffect(() => {
     load()
     const timer = setInterval(load, 10000)
     return () => clearInterval(timer)
   }, [load])
+
+  const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
   async function retry(id) {
     try {
@@ -75,6 +81,11 @@ export default function IngestionLog() {
           ))}
         </tbody>
       </table>
+      <div className="toolbar" style={{ marginTop: 12 }}>
+        <button className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>← Prev</button>
+        <span className="hint">Page {page + 1} of {maxPage + 1}</span>
+        <button className="secondary" disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)}>Next →</button>
+      </div>
     </div>
   )
 }

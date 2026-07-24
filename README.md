@@ -121,7 +121,17 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Google ID token server-side; existing users are matched by email, and unknown
   emails are only created when auto-provision is on and a domain is set.
 - **Audit**: every field change is recorded (old → new → who → when); destructive
-  actions are soft-deletes only.
+  actions are soft-deletes only. Admins get an organization-wide **Audit Log**
+  screen (filter by entity type/action, paginated) alongside the per-contract
+  and per-vendor audit views.
+- **User management**: admins can create users and change roles, activate/
+  deactivate, reset passwords, and soft-delete accounts — with guards that
+  prevent removing or demoting the last active administrator; every user can
+  change their own password from the sidebar.
+- **Operability**: send a **test email** from Admin Settings to verify SMTP
+  (respects dry-run); **restore** a mistakenly rejected/archived contract back
+  into the validation queue; Contracts, Ingestion Log and Audit screens are
+  paginated to handle 10,000+ records.
 - **Dashboard search**: search contracts from the main page by vendor name
   (matches the vendor master and raw extracted names) and/or by expiry month.
 - **Multiple watched folders**: Admin Settings accepts one folder per line;

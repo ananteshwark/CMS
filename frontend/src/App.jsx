@@ -13,6 +13,7 @@ import Contracts from './pages/Contracts'
 import ContractDetail from './pages/ContractDetail'
 import Rules from './pages/Rules'
 import Reports from './pages/Reports'
+import Audit from './pages/Audit'
 import SettingsPage from './pages/Settings'
 
 export default function App() {
@@ -38,6 +39,7 @@ export default function App() {
         <Route path="/contracts/:srNo" element={<ContractDetail />} />
         <Route path="/rules" element={<Rules />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/audit" element={<Audit />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>

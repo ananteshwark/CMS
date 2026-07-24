@@ -3,7 +3,14 @@ from .models import Contract, DuplicateCandidate, IngestionFile, User, Vendor
 
 
 def user_out(u: User) -> dict:
-    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role.value, "is_active": u.is_active}
+    return {
+        "id": u.id,
+        "email": u.email,
+        "name": u.name,
+        "role": u.role.value,
+        "is_active": u.is_active,
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+    }
 
 
 def ingestion_out(f: IngestionFile) -> dict:

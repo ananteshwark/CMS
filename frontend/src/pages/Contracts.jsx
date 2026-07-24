@@ -8,20 +8,25 @@ export default function Contracts() {
   const [status, setStatus] = useState('')
   const [deptId, setDeptId] = useState('')
   const [q, setQ] = useState('')
+  const [page, setPage] = useState(0)
   const [error, setError] = useState(null)
+  const PAGE = 50
 
   useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
+  useEffect(() => { setPage(0) }, [status, deptId, q])
 
   useEffect(() => {
     const t = setTimeout(() => {
-      const params = new URLSearchParams()
+      const params = new URLSearchParams({ limit: PAGE, offset: page * PAGE })
       if (status) params.set('status', status)
       if (deptId) params.set('department_id', deptId)
       if (q) params.set('q', q)
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, q])
+  }, [status, deptId, q, page])
+
+  const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
   return (
     <div>
@@ -61,6 +66,11 @@ export default function Contracts() {
           ))}
         </tbody>
       </table>
+      <div className="toolbar" style={{ marginTop: 12 }}>
+        <button className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>← Prev</button>
+        <span className="hint">Page {page + 1} of {maxPage + 1}</span>
+        <button className="secondary" disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)}>Next →</button>
+      </div>
     </div>
   )
 }
