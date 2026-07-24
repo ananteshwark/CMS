@@ -103,6 +103,7 @@ def process_file(ingestion_id: int) -> None:
             contract_link=record.path,  # auto-filled by the system, never extracted
             status=ContractStatus.PENDING_VALIDATION,
             raw_extracted=data,
+            extracted_text=text[:200_000],  # for full-text search
             confidence=result["confidence"],
             derived_fields=derived,
             extraction_model=result.get("model"),

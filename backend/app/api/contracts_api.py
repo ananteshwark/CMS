@@ -174,6 +174,7 @@ def list_contracts(
     department_id: int | None = None,
     vendor_id: int | None = None,
     q: str | None = None,
+    in_text: bool = False,  # also match the full extracted document text
     expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
     limit: int = 200,
     offset: int = 0,
@@ -192,13 +193,16 @@ def list_contracts(
         query = query.filter(Contract.vendor_id == vendor_id)
     if q:
         like = f"%{q}%"
-        query = query.outerjoin(Vendor, Contract.vendor_id == Vendor.id).filter(
+        clauses = (
             Contract.vendor_name_raw.ilike(like)
             | Vendor.name.ilike(like)
             | Contract.po_number.ilike(like)
             | Contract.contract_service.ilike(like)
             | Contract.signing_entity.ilike(like)
         )
+        if in_text:
+            clauses = clauses | Contract.extracted_text.ilike(like)
+        query = query.outerjoin(Vendor, Contract.vendor_id == Vendor.id).filter(clauses)
     if expiry_month:
         try:
             year, month = map(int, expiry_month.split("-"))

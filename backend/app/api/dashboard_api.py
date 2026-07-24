@@ -59,6 +59,22 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
         .all()
     )
 
+    # Expiries per month for the next 12 months (for the trend chart)
+    month_keys: list[str] = []
+    y, mo = today.year, today.month
+    for _ in range(12):
+        month_keys.append(f"{y:04d}-{mo:02d}")
+        mo += 1
+        if mo > 12:
+            mo = 1
+            y += 1
+    month_counts = {k: 0 for k in month_keys}
+    for c in active.filter(Contract.end_date.isnot(None)).filter(Contract.end_date >= today).all():
+        key = c.end_date.strftime("%Y-%m")
+        if key in month_counts:
+            month_counts[key] += 1
+    expiry_by_month = [{"month": k, "count": month_counts[k]} for k in month_keys]
+
     recent_ingestion = (
         db.query(IngestionFile).order_by(IngestionFile.detected_at.desc()).limit(15).all()
     )
@@ -84,6 +100,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
             {"name": name, "contract_count": count, "total_value": float(value)}
             for name, count, value in dept_stats
         ],
+        "expiry_by_month": expiry_by_month,
         "recent_ingestion": [ingestion_out(f) for f in recent_ingestion],
         "failed_extractions": [ingestion_out(f) for f in failed],
     }

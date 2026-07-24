@@ -10,6 +10,7 @@ from ..database import get_db
 from ..models import Contract, ContractStatus, Department, User, Vendor
 from ..serializers import contract_out, vendor_out
 from ..services.excel_export import contracts_to_register_xlsx
+from ..services.text_search import make_snippet
 
 router = APIRouter(tags=["reports"])
 
@@ -106,7 +107,21 @@ def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(requi
         .limit(25)
         .all()
     )
+    # Full-text matches in the extracted document body, with a snippet
+    contract_ids = {c.sr_no for c in contracts}
+    text_hits = (
+        _base_query(db)
+        .filter(Contract.extracted_text.ilike(like))
+        .filter(Contract.sr_no.notin_(contract_ids) if contract_ids else True)
+        .limit(15)
+        .all()
+    )
+    text_matches = [
+        {**contract_out(c), "snippet": make_snippet(c.extracted_text, q)}
+        for c in text_hits
+    ]
     return {
         "vendors": [vendor_out(v) for v in vendors],
         "contracts": [contract_out(c) for c in contracts],
+        "text_matches": text_matches,
     }

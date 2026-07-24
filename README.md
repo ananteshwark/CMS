@@ -123,6 +123,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Document attachments**: attach additional documents (amendments, annexures,
   signed copies) to a contract beyond the primary document — list, download,
   soft-delete.
+- **Full-text search**: the extracted/OCR'd document body is stored and
+  searchable — global search returns document-text matches with a highlighted
+  snippet, and the Contracts list has an "in document text" toggle.
+- **Dashboard charts**: dependency-free bar charts for the 12-month expiry
+  trend, contracts-by-department, and contract-value-by-department, alongside
+  the existing stat tiles and expiry tables.
 - **Bulk actions in the validation queue**: select many pending contracts and
   bulk-assign a department, bulk-reject, or bulk-validate (only rows with all
   mandatory fields validate; the rest are reported as skipped).

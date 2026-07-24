@@ -211,6 +211,8 @@ class Contract(Base):
 
     # Extraction artefacts
     raw_extracted: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Full extracted/OCR document text, for full-text search
+    extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     confidence: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     derived_fields: Mapped[list | None] = mapped_column(JSON, default=list)
     extraction_model: Mapped[str | None] = mapped_column(String(100), nullable=True)

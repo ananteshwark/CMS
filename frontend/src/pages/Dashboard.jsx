@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import BarChart from '../components/BarChart'
+
+const inr = (v) => v.toLocaleString('en-IN')
 
 function ContractSearch() {
   const [vendor, setVendor] = useState('')
@@ -106,6 +109,32 @@ export default function Dashboard() {
         <div className="stat"><div className="num">{data.expiring['60'].count}</div><div className="label">Expiring in 60 days</div></div>
         <div className="stat"><div className="num">{data.expiring['90'].count}</div><div className="label">Expiring in 90 days</div></div>
         <div className="stat"><div className="num">{data.failed_extractions.length}</div><div className="label"><Link to="/ingestion">Failed extractions</Link></div></div>
+      </div>
+
+      <div className="split">
+        <div className="pane card">
+          <h3>Expirations over the next 12 months</h3>
+          <BarChart
+            data={(data.expiry_by_month || []).map((m) => ({
+              label: new Date(`${m.month}-01`).toLocaleString('default', { month: 'short', year: '2-digit' }),
+              value: m.count,
+            }))}
+          />
+        </div>
+        <div className="pane card">
+          <h3>Contracts by department</h3>
+          <BarChart
+            data={(data.departments || []).map((d) => ({ label: d.name, value: d.contract_count }))}
+          />
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Contract value by department</h3>
+        <BarChart
+          data={(data.departments || []).map((d) => ({ label: d.name, value: d.total_value }))}
+          format={inr}
+        />
       </div>
 
       <div className="card">

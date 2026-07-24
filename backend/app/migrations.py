@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 _ADD_COLUMNS = [
     ("ingestion_files", "source", "VARCHAR(20) DEFAULT 'LOCAL'"),
     ("ingestion_files", "external_id", "VARCHAR(255)"),
+    ("contracts", "extracted_text", "TEXT"),
 ]
 
 

@@ -322,6 +322,43 @@ class TestLoginLockout:
         assert "Retry-After" in r.headers
 
 
+class TestFullTextSearch:
+    def _seed_with_text(self, text):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="TextVendor", contract_service="svc",
+                     status=ContractStatus.VALIDATED, raw_extracted={}, confidence={},
+                     extracted_text=text)
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+        return sr
+
+    def test_global_search_returns_text_matches_with_snippet(self, client, admin_headers):
+        token = f"zorptoken{uuid.uuid4().hex[:6]}"
+        self._seed_with_text(f"This agreement contains a special {token} clause deep inside the body.")
+        r = client.get(f"/api/search?q={token}", headers=admin_headers)
+        assert r.status_code == 200
+        matches = r.json()["text_matches"]
+        assert len(matches) >= 1
+        assert any(token in (m["snippet"] or "") for m in matches)
+
+    def test_contract_list_in_text_flag(self, client, admin_headers):
+        token = f"bodyterm{uuid.uuid4().hex[:6]}"
+        self._seed_with_text(f"Nothing structured, but the word {token} appears in the document text only.")
+        # without in_text, the token isn't in any structured field -> no hit
+        assert client.get(f"/api/contracts?q={token}", headers=admin_headers).json()["total"] == 0
+        # with in_text, it matches the document body
+        assert client.get(f"/api/contracts?q={token}&in_text=true", headers=admin_headers).json()["total"] == 1
+
+
+class TestDashboardCharts:
+    def test_expiry_by_month_present(self, client, admin_headers):
+        d = client.get("/api/dashboard", headers=admin_headers).json()
+        assert "expiry_by_month" in d
+        assert len(d["expiry_by_month"]) == 12
+        assert all("month" in m and "count" in m for m in d["expiry_by_month"])
+
+
 class TestHealth:
     def test_liveness(self, client):
         assert client.get("/api/health").json()["status"] == "ok"

@@ -99,3 +99,11 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .compare { display: grid; grid-template-columns: 160px 1fr 1fr; gap: 4px 12px; font-size: 13px; }
 .compare .head { font-weight: 700; }
 .compare .diff { background: #fff3cd; }
+
+.barchart { display: flex; flex-direction: column; gap: 6px; }
+.barrow { display: grid; grid-template-columns: 150px 1fr 70px; align-items: center; gap: 10px; }
+.barlabel { font-size: 12px; color: #43536b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bartrack { background: #eef2f6; border-radius: 4px; height: 16px; overflow: hidden; }
+.barfill { height: 100%; background: linear-gradient(90deg, #2f6fb0, #4da3ff); border-radius: 4px; min-width: 2px; }
+.barvalue { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; color: #1e2630; }
+.snippet { background: #f7fafc; border-left: 3px solid #4da3ff; padding: 6px 10px; font-size: 12px; color: #43536b; margin-top: 4px; border-radius: 4px; }

@@ -10,12 +10,13 @@ export default function Contracts() {
   const [status, setStatus] = useState('')
   const [deptId, setDeptId] = useState('')
   const [q, setQ] = useState('')
+  const [inText, setInText] = useState(false)
   const [page, setPage] = useState(0)
   const [error, setError] = useState(null)
   const PAGE = 50
 
   useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
-  useEffect(() => { setPage(0) }, [status, deptId, q])
+  useEffect(() => { setPage(0) }, [status, deptId, q, inText])
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -23,10 +24,11 @@ export default function Contracts() {
       if (status) params.set('status', status)
       if (deptId) params.set('department_id', deptId)
       if (q) params.set('q', q)
+      if (inText) params.set('in_text', 'true')
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, q, page])
+  }, [status, deptId, q, inText, page])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
@@ -43,6 +45,9 @@ export default function Contracts() {
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> in document text
+        </label>
         <span className="hint">{data.total} contract(s)</span>
         <span className="spacer" />
         {canValidate && <Link className="btn secondary" to="/contracts/import">Import</Link>}

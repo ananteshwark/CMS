@@ -49,6 +49,17 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            {(search.text_matches || []).length > 0 && (
+              <>
+                <h4>In document text ({search.text_matches.length})</h4>
+                {search.text_matches.map((c) => (
+                  <div key={c.sr_no} style={{ marginBottom: 8 }}>
+                    <Link to={`/contracts/${c.sr_no}`}>#{c.sr_no} — {c.vendor_name || 'contract'}</Link>
+                    {c.snippet && <div className="snippet">{c.snippet}</div>}
+                  </div>
+                ))}
+              </>
+            )}
           </>
         )}
       </div>
