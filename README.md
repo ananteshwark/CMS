@@ -108,9 +108,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   still placed in the vendor field, it swaps the two parties (and their signing
   authorities), flags both fields for validator review, and records an audit
   entry — a belt-and-suspenders correction on top of the prompt.
-- **Vendor merge**: select multiple vendors in the Vendor Master and merge them
-  into one survivor — contracts are re-pointed, names/aliases/addresses/contacts
-  are folded in, and the absorbed vendors are archived (audited).
+- **Vendor merge (reversible)**: select multiple vendors in the Vendor Master
+  and merge them into one survivor — contracts are re-pointed, names/aliases/
+  addresses/contacts are folded in, and the absorbed vendors are archived
+  (audited). Every merge is logged and can be **undone** from the "Recent
+  merges" panel, which restores the source vendors, re-points their contracts
+  back, and strips the aliases/addresses/contacts that were folded in.
 - **Manual contract entry**: create a contract by hand (e.g. a paper contract)
   with an optional document upload; it enters the normal validation workflow.
 - **Bulk actions in the validation queue**: select many pending contracts and

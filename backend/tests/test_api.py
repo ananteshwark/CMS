@@ -168,6 +168,49 @@ class TestVendorMerge:
         r = client.post("/api/vendors/999999/merge", headers=admin_headers, json={"source_ids": [1]})
         assert r.status_code == 404
 
+    def test_merge_is_reversible(self, client, admin_headers):
+        target = client.post("/api/vendors", headers=admin_headers,
+                             json={"name": f"Keep-{uuid.uuid4().hex[:6]} Pvt Ltd", "addresses": ["HQ"]}).json()
+        source = client.post("/api/vendors", headers=admin_headers,
+                             json={"name": f"Fold-{uuid.uuid4().hex[:6]} LLP", "aliases": ["FoldAlias"],
+                                   "addresses": ["Branch St"]}).json()
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_id=source["id"], contract_service="svc",
+                     status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
+        db.add(c); db.commit(); csr = c.sr_no; db.close()
+
+        # merge, capturing the batch id
+        res = client.post(f"/api/vendors/{target['id']}/merge", headers=admin_headers,
+                          json={"source_ids": [source["id"]]}).json()
+        batch = res["batch_id"]
+        assert batch
+
+        # the merge shows up as reversible
+        merges = client.get("/api/vendors/merges?active_only=true", headers=admin_headers).json()
+        assert any(m["batch_id"] == batch for m in merges)
+
+        # undo it
+        r = client.post(f"/api/vendors/merges/{batch}/undo", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["count"] == 1
+
+        # contract is back on the source vendor
+        moved = client.get(f"/api/contracts/{csr}", headers=admin_headers).json()
+        assert moved["vendor_id"] == source["id"]
+        # source vendor is active again
+        vendors = client.get("/api/vendors", headers=admin_headers).json()
+        assert source["id"] in [v["id"] for v in vendors]
+        # the folded alias/address were removed from the survivor
+        tgt = client.get(f"/api/vendors/{target['id']}/history", headers=admin_headers).json()["vendor"]
+        assert "FoldAlias" not in tgt["aliases"]
+        assert "Branch St" not in (tgt["addresses"] or [])
+        # merge no longer in the active list; undoing again is a 404
+        merges = client.get("/api/vendors/merges?active_only=true", headers=admin_headers).json()
+        assert not any(m["batch_id"] == batch for m in merges)
+        assert client.post(f"/api/vendors/merges/{batch}/undo", headers=admin_headers).status_code == 404
+
 
 class TestManualContract:
     def test_create_and_validate(self, client, admin_headers):

@@ -13,6 +13,7 @@ export default function Vendors() {
   const [form, setForm] = useState({ name: '', aliases: '', addresses: '' })
   const [selected, setSelected] = useState([])          // vendor ids checked for merge
   const [mergeTarget, setMergeTarget] = useState(null)  // survivor id while merge modal open
+  const [merges, setMerges] = useState(null)            // recent merges panel (null = hidden)
 
   const load = useCallback(() => {
     api.get(`/vendors${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setRows).catch((e) => setError(e.message))
@@ -48,13 +49,31 @@ export default function Vendors() {
     const sources = selected.filter((id) => id !== mergeTarget)
     try {
       const res = await api.post(`/vendors/${mergeTarget}/merge`, { source_ids: sources })
-      setMessage(`Merged ${res.absorbed.length} vendor(s) into ${res.target.name}; ${res.contracts_moved} contract(s) moved.`)
+      setMessage(`Merged ${res.absorbed.length} vendor(s) into ${res.target.name}; ${res.contracts_moved} contract(s) moved. This can be undone from “Recent merges”.`)
       setSelected([])
       setMergeTarget(null)
       load()
     } catch (e) {
       setError(e.message)
     }
+  }
+
+  async function openMerges() {
+    setError(null)
+    try {
+      setMerges(await api.get('/vendors/merges?active_only=true'))
+    } catch (e) { setError(e.message) }
+  }
+
+  async function undoMerge(batch) {
+    if (!confirm('Undo this merge? The absorbed vendors are restored and their contracts re-pointed back.')) return
+    setError(null)
+    try {
+      const res = await api.post(`/vendors/merges/${batch.batch_id}/undo`)
+      setMessage(`Restored ${res.count} vendor(s): ${res.restored.join(', ')}`)
+      setMerges(await api.get('/vendors/merges?active_only=true'))
+      load()
+    } catch (e) { setError(e.message) }
   }
 
   const selectedVendors = rows.filter((v) => selected.includes(v.id))
@@ -68,6 +87,7 @@ export default function Vendors() {
         {canValidate && selected.length >= 2 && (
           <button onClick={() => setMergeTarget(selected[0])}>Merge {selected.length} vendors…</button>
         )}
+        {canValidate && <button className="secondary" onClick={openMerges}>Recent merges</button>}
         {canValidate && <button onClick={() => setCreating(true)}>+ New vendor</button>}
       </div>
       {error && <div className="error">{error}</div>}
@@ -108,6 +128,36 @@ export default function Vendors() {
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={!form.name} onClick={create}>Create</button>
               <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {merges && (
+        <div className="modal-backdrop">
+          <div className="modal" style={{ maxWidth: 640 }}>
+            <h3>Recent merges</h3>
+            <p className="hint">Undoing a merge restores the absorbed vendors and re-points their contracts back.</p>
+            {merges.length === 0 && <p>No reversible merges.</p>}
+            {merges.length > 0 && (
+              <table className="grid">
+                <thead><tr><th>When</th><th>Survivor</th><th>Absorbed</th><th>Contracts</th><th>By</th><th></th></tr></thead>
+                <tbody>
+                  {merges.map((m) => (
+                    <tr key={m.batch_id}>
+                      <td>{new Date(m.merged_at).toLocaleString()}</td>
+                      <td><Link to={`/vendors/${m.target_id}`}>{m.target_name}</Link></td>
+                      <td>{m.sources.map((s) => s.name).join(', ')}</td>
+                      <td>{m.contracts_moved}</td>
+                      <td>{m.merged_by || 'system'}</td>
+                      <td><button className="danger" onClick={() => undoMerge(m)}>Undo</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button className="secondary" onClick={() => setMerges(null)}>Close</button>
             </div>
           </div>
         </div>

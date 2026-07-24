@@ -124,6 +124,25 @@ class VendorAlias(Base):
     vendor: Mapped[Vendor] = relationship(back_populates="aliases")
 
 
+class VendorMergeLog(Base):
+    """One row per source vendor absorbed in a merge, capturing everything needed
+    to reverse it. Rows sharing a batch_id came from a single merge call."""
+    __tablename__ = "vendor_merge_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    batch_id: Mapped[str] = mapped_column(String(32), index=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    moved_contract_ids: Mapped[list] = mapped_column(JSON, default=list)
+    added_alias_ids: Mapped[list] = mapped_column(JSON, default=list)
+    added_addresses: Mapped[list] = mapped_column(JSON, default=list)
+    added_contacts: Mapped[list] = mapped_column(JSON, default=list)
+    merged_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    merged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    undone_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
 # ---------------------------------------------------------------------------
 # Ingestion
 # ---------------------------------------------------------------------------

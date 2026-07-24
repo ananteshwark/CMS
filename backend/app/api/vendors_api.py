@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
-from ..models import AuditLog, Contract, User, Vendor, VendorAlias, utcnow
+import uuid
+
+from ..models import AuditLog, Contract, User, Vendor, VendorAlias, VendorMergeLog, utcnow
 from ..schemas import VendorIn, VendorMerge
 from ..serializers import contract_out, vendor_out
 from ..services.dates import days_to_expiry
@@ -93,6 +95,7 @@ def merge_vendors(
     if target is None or target.deleted_at is not None:
         raise HTTPException(404, "Target vendor not found")
 
+    batch_id = uuid.uuid4().hex
     moved = 0
     absorbed: list[str] = []
     existing_aliases = {a.normalized_alias for a in target.aliases} | {target.normalized_name}
@@ -103,26 +106,38 @@ def merge_vendors(
         if source is None or source.deleted_at is not None:
             continue
 
+        moved_ids: list[int] = []
         for contract in db.query(Contract).filter(Contract.vendor_id == source_id).all():
             contract.vendor_id = target_id
+            moved_ids.append(contract.sr_no)
             moved += 1
 
         # The source name and its aliases become aliases of the survivor
+        added_alias_ids: list[int] = []
         for alias_name in [source.name] + [a.alias for a in source.aliases]:
             na = normalize_vendor_name(alias_name)
             if na and na not in existing_aliases:
-                db.add(VendorAlias(vendor_id=target_id, alias=alias_name, normalized_alias=na))
+                alias = VendorAlias(vendor_id=target_id, alias=alias_name, normalized_alias=na)
+                db.add(alias)
+                db.flush()
+                added_alias_ids.append(alias.id)
                 existing_aliases.add(na)
 
-        target.addresses = list(dict.fromkeys((target.addresses or []) + (source.addresses or [])))
-        merged_contacts = list(target.contacts or [])
-        for c in source.contacts or []:
-            if c not in merged_contacts:
-                merged_contacts.append(c)
-        target.contacts = merged_contacts
+        current_addrs = target.addresses or []
+        added_addresses = [a for a in (source.addresses or []) if a not in current_addrs]
+        target.addresses = current_addrs + added_addresses
+        current_contacts = target.contacts or []
+        added_contacts = [c for c in (source.contacts or []) if c not in current_contacts]
+        target.contacts = current_contacts + added_contacts
 
         source.deleted_at = utcnow()
         absorbed.append(source.name)
+        db.add(VendorMergeLog(
+            batch_id=batch_id, target_id=target_id, source_id=source.id,
+            moved_contract_ids=moved_ids, added_alias_ids=added_alias_ids,
+            added_addresses=added_addresses, added_contacts=added_contacts,
+            merged_by_id=user.id,
+        ))
         log_action(db, "vendor", source.id, "MERGE_INTO", user_id=user.id,
                    new_value=f"Merged into vendor #{target_id} ({target.name})")
         log_action(db, "vendor", target_id, "MERGE_FROM", user_id=user.id,
@@ -130,7 +145,90 @@ def merge_vendors(
 
     db.commit()
     db.refresh(target)
-    return {"target": vendor_out(target), "contracts_moved": moved, "absorbed": absorbed}
+    return {"target": vendor_out(target), "contracts_moved": moved,
+            "absorbed": absorbed, "batch_id": batch_id}
+
+
+@router.get("/merges")
+def list_merges(
+    active_only: bool = True, limit: int = 50, db: Session = Depends(get_db), _: User = Depends(require_viewer)
+):
+    """Recent merges grouped by batch, most recent first (for undo)."""
+    query = db.query(VendorMergeLog).order_by(VendorMergeLog.merged_at.desc())
+    if active_only:
+        query = query.filter(VendorMergeLog.undone_at.is_(None))
+    rows = query.limit(min(limit, 200) * 10).all()
+
+    vendor_names = {v.id: v.name for v in db.query(Vendor).all()}
+    users = {u.id: u.name for u in db.query(User).all()}
+    batches: dict[str, dict] = {}
+    for r in rows:
+        b = batches.setdefault(r.batch_id, {
+            "batch_id": r.batch_id,
+            "target_id": r.target_id,
+            "target_name": vendor_names.get(r.target_id, f"#{r.target_id}"),
+            "merged_at": r.merged_at.isoformat() if r.merged_at else None,
+            "merged_by": users.get(r.merged_by_id),
+            "undone": r.undone_at is not None,
+            "sources": [],
+            "contracts_moved": 0,
+        })
+        b["sources"].append({"id": r.source_id, "name": vendor_names.get(r.source_id, f"#{r.source_id}")})
+        b["contracts_moved"] += len(r.moved_contract_ids or [])
+    result = list(batches.values())[: min(limit, 200)]
+    return result
+
+
+@router.post("/merges/{batch_id}/undo")
+def undo_merge(
+    batch_id: str, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Reverse a merge: restore the source vendors, re-point their contracts back,
+    and remove the aliases/addresses/contacts that were folded into the survivor."""
+    logs = (
+        db.query(VendorMergeLog)
+        .filter(VendorMergeLog.batch_id == batch_id, VendorMergeLog.undone_at.is_(None))
+        .all()
+    )
+    if not logs:
+        raise HTTPException(404, "No reversible merge found for this batch")
+
+    restored: list[str] = []
+    for row in logs:
+        source = db.get(Vendor, row.source_id)
+        target = db.get(Vendor, row.target_id)
+        if source is not None:
+            source.deleted_at = None  # bring the source vendor back
+            restored.append(source.name)
+
+        # Re-point contracts that still point at the survivor
+        for sr in row.moved_contract_ids or []:
+            contract = db.get(Contract, sr)
+            if contract is not None and contract.vendor_id == row.target_id:
+                contract.vendor_id = row.source_id
+
+        # Remove the aliases that were added to the survivor by this merge
+        for alias_id in row.added_alias_ids or []:
+            alias = db.get(VendorAlias, alias_id)
+            if alias is not None and alias.vendor_id == row.target_id:
+                db.delete(alias)
+
+        # Remove the addresses/contacts folded into the survivor
+        if target is not None:
+            if row.added_addresses:
+                target.addresses = [a for a in (target.addresses or []) if a not in row.added_addresses]
+            if row.added_contacts:
+                target.contacts = [c for c in (target.contacts or []) if c not in row.added_contacts]
+
+        row.undone_at = utcnow()
+        row.undone_by_id = user.id
+        log_action(db, "vendor", row.source_id, "MERGE_UNDO", user_id=user.id,
+                   new_value=f"Un-merged from vendor #{row.target_id}")
+        log_action(db, "vendor", row.target_id, "MERGE_UNDO", user_id=user.id,
+                   new_value=f"Restored vendor #{row.source_id}")
+
+    db.commit()
+    return {"restored": restored, "count": len(logs)}
 
 
 def _vendor_history(db: Session, vendor: Vendor) -> dict:
