@@ -1,26 +1,56 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useAuth } from '../auth'
 
 export default function ValidationQueue() {
+  const { canValidate } = useAuth()
   const [rows, setRows] = useState([])
   const [departments, setDepartments] = useState([])
   const [sort, setSort] = useState('detected_at')
   const [order, setOrder] = useState('desc')
   const [deptId, setDeptId] = useState('')
   const [vendor, setVendor] = useState('')
+  const [selected, setSelected] = useState([])
+  const [bulkDept, setBulkDept] = useState('')
   const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
   }, [])
 
-  useEffect(() => {
+  const load = useCallback(() => {
     const params = new URLSearchParams({ sort, order })
     if (deptId) params.set('department_id', deptId)
     if (vendor) params.set('vendor', vendor)
-    api.get(`/contracts/validation-queue?${params}`).then(setRows).catch((e) => setError(e.message))
+    api.get(`/contracts/validation-queue?${params}`).then((r) => {
+      setRows(r)
+      setSelected((sel) => sel.filter((id) => r.some((c) => c.sr_no === id)))
+    }).catch((e) => setError(e.message))
   }, [sort, order, deptId, vendor])
+
+  useEffect(load, [load])
+
+  function toggle(sr) {
+    setSelected((s) => (s.includes(sr) ? s.filter((x) => x !== sr) : [...s, sr]))
+  }
+  const allSelected = rows.length > 0 && selected.length === rows.length
+  function toggleAll() {
+    setSelected(allSelected ? [] : rows.map((c) => c.sr_no))
+  }
+
+  async function runBulk(action, extra = {}) {
+    setError(null); setMessage(null)
+    try {
+      const res = await api.post('/contracts/bulk', { sr_nos: selected, action, ...extra })
+      let msg = `${res.updated_count} contract(s) updated`
+      if (res.skipped.length) msg += `; ${res.skipped.length} skipped (${res.skipped.slice(0, 3).map((s) => `#${s.sr_no}: ${s.reason}`).join('; ')}${res.skipped.length > 3 ? '…' : ''})`
+      setMessage(msg)
+      setSelected([])
+      load()
+    } catch (e) { setError(e.message) }
+  }
 
   return (
     <div>
@@ -44,14 +74,44 @@ export default function ValidationQueue() {
         <span className="hint">{rows.length} pending</span>
       </div>
       {error && <div className="error">{error}</div>}
+      {message && <div className="success">{message}</div>}
+
+      {canValidate && selected.length > 0 && (
+        <div className="card" style={{ padding: '10px 14px' }}>
+          <div className="toolbar" style={{ margin: 0 }}>
+            <strong>{selected.length} selected</strong>
+            <span className="spacer" />
+            <select value={bulkDept} onChange={(e) => setBulkDept(e.target.value)}>
+              <option value="">Assign department…</option>
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+            <button disabled={!bulkDept} onClick={() => runBulk('assign_department', { department_id: Number(bulkDept) })}>Assign</button>
+            <button onClick={() => runBulk('validate')}>Validate complete</button>
+            <button className="danger" onClick={() => {
+              const reason = prompt('Reason for rejecting the selected contracts?')
+              if (reason) runBulk('reject', { reason })
+            }}>Reject</button>
+          </div>
+          <p className="hint" style={{ margin: '6px 0 0' }}>
+            “Validate complete” validates only rows with all mandatory fields; the rest are reported as skipped.
+          </p>
+        </div>
+      )}
+
       <table className="grid">
         <thead>
-          <tr><th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>Start</th><th>End</th>
-            <th>Min confidence</th><th>Completeness</th><th></th></tr>
+          <tr>
+            {canValidate && <th><input type="checkbox" style={{ width: 'auto' }} checked={allSelected} onChange={toggleAll} /></th>}
+            <th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>Start</th><th>End</th>
+            <th>Min confidence</th><th>Completeness</th><th></th>
+          </tr>
         </thead>
         <tbody>
           {rows.map((c) => (
             <tr key={c.sr_no}>
+              {canValidate && (
+                <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(c.sr_no)} onChange={() => toggle(c.sr_no)} /></td>
+              )}
               <td>{c.sr_no}</td>
               <td>{c.vendor_name}</td>
               <td>{c.contract_service}</td>

@@ -71,9 +71,20 @@ def process_file(ingestion_id: int) -> None:
         db.commit()
 
         data = result["data"]
+
+        # Deterministic guard: never record a known organization entity as the vendor
+        from .org_entities import apply_org_entity_guard
+        from .settings_store import get_setting
+
+        data, org_corrected = apply_org_entity_guard(data, get_setting(db, "organization_entities"))
+
         start = parse_date(data.get("start_date"))
         end = parse_date(data.get("end_date"))
         start, end, derived = derive_dates(start, end, data.get("contract_tenure"))
+        if org_corrected:
+            # Flag both parties for validator review (highlighted like derived fields;
+            # field names match the validation form: vendor_name_raw, signing_entity)
+            derived = sorted(set(derived) | {"signing_entity", "vendor_name_raw"})
 
         contract = Contract(
             signing_entity=data.get("signing_entity"),
@@ -100,6 +111,13 @@ def process_file(ingestion_id: int) -> None:
         )
         db.add(contract)
         db.flush()
+        if org_corrected:
+            from ..audit import log_action
+
+            log_action(
+                db, "contract", contract.sr_no, "AUTO_CORRECT_ORG_ENTITY", user_id=None,
+                new_value="Swapped vendor/signing entity: an organization entity was extracted as the vendor",
+            )
         record.contract_id = contract.sr_no
         record.status = IngestionStatus.PENDING_VALIDATION
         record.processed_at = utcnow()

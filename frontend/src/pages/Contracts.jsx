@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useAuth } from '../auth'
 
 export default function Contracts() {
+  const { canValidate } = useAuth()
   const [data, setData] = useState({ total: 0, items: [] })
   const [departments, setDepartments] = useState([])
   const [status, setStatus] = useState('')
@@ -42,6 +44,8 @@ export default function Contracts() {
         </select>
         <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="hint">{data.total} contract(s)</span>
+        <span className="spacer" />
+        {canValidate && <Link className="btn" to="/contracts/new">+ New contract</Link>}
       </div>
       {error && <div className="error">{error}</div>}
       <table className="grid">

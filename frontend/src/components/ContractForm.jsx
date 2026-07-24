@@ -37,7 +37,11 @@ function Field({ contract, field, label, children, threshold }) {
         {typeof conf === 'number' && conf < threshold && (
           <span className="hint warn"> · low confidence ({(conf * 100).toFixed(0)}%)</span>
         )}
-        {derived && <span className="hint derived"> · derived from tenure</span>}
+        {derived && (
+          <span className="hint derived">
+            {' · '}{field === 'start_date' || field === 'end_date' ? 'auto-derived from tenure' : 'auto-adjusted'} — please review
+          </span>
+        )}
       </label>
       {children}
     </div>

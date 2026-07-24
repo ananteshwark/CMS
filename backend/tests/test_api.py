@@ -131,3 +131,114 @@ class TestEmailTest:
         r = client.post("/api/settings/email-test", headers=admin_headers, json={"to": "someone@example.com"})
         assert r.status_code == 200, r.text
         assert r.json()["dry_run"] is True
+
+
+class TestVendorMerge:
+    def test_merge_repoints_contracts_and_folds_aliases(self, client, admin_headers):
+        # two vendors, each with a contract
+        target = client.post("/api/vendors", headers=admin_headers,
+                             json={"name": "Acme Technologies Pvt Ltd", "aliases": ["Acme"]}).json()
+        source = client.post("/api/vendors", headers=admin_headers,
+                             json={"name": "ACME Tech LLP", "aliases": ["ACME Tech"], "addresses": ["1 St"]}).json()
+
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_id=source["id"], contract_service="svc",
+                     status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
+        db.add(c); db.commit(); csr = c.sr_no; db.close()
+
+        r = client.post(f"/api/vendors/{target['id']}/merge", headers=admin_headers,
+                        json={"source_ids": [source["id"]]})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["contracts_moved"] == 1
+        assert "ACME Tech LLP" in body["absorbed"]
+
+        # the moved contract now points at the target vendor
+        moved = client.get(f"/api/contracts/{csr}", headers=admin_headers).json()
+        assert moved["vendor_id"] == target["id"]
+        # source is gone from the vendor list, its name became a target alias
+        vendors = client.get("/api/vendors", headers=admin_headers).json()
+        assert source["id"] not in [v["id"] for v in vendors]
+        tgt = next(v for v in vendors if v["id"] == target["id"])
+        assert any("ACME Tech LLP" == a or "ACME Tech" == a for a in tgt["aliases"])
+
+    def test_cannot_merge_into_missing_target(self, client, admin_headers):
+        r = client.post("/api/vendors/999999/merge", headers=admin_headers, json={"source_ids": [1]})
+        assert r.status_code == 404
+
+
+class TestManualContract:
+    def test_create_and_validate(self, client, admin_headers):
+        dept = client.post("/api/departments", headers=admin_headers, json={"name": f"Dept-{uuid.uuid4().hex[:6]}"}).json()
+        r = client.post("/api/contracts", headers=admin_headers, json={
+            "signing_entity": "TruBridge", "new_vendor_name": "Manual Vendor Co",
+            "start_date": "2025-01-01", "end_date": "2025-12-31",
+            "department_id": dept["id"], "contract_service": "Manual service",
+        })
+        assert r.status_code == 200, r.text
+        c = r.json()
+        assert c["status"] == "PENDING_VALIDATION"
+        assert c["extraction_model"] == "manual-entry"
+        assert c["vendor_name"] == "Manual Vendor Co"
+        # it validates (all mandatory fields present)
+        sr = c["sr_no"]
+        v = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+        assert v.status_code == 200 and v.json()["status"] == "VALIDATED"
+
+    def test_upload_document(self, client, admin_headers):
+        c = client.post("/api/contracts", headers=admin_headers,
+                        json={"signing_entity": "Arai", "contract_service": "x"}).json()
+        sr = c["sr_no"]
+        files = {"file": ("contract.pdf", b"%PDF-1.4 test", "application/pdf")}
+        r = client.post(f"/api/contracts/{sr}/upload", headers=admin_headers, files=files)
+        assert r.status_code == 200, r.text
+        assert r.json()["contract_link"].endswith("contract.pdf")
+
+
+class TestBulkActions:
+    def _seed(self, n, status="PENDING_VALIDATION"):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        srs = []
+        for _ in range(n):
+            c = Contract(vendor_name_raw="BulkVendor", contract_service="svc",
+                         status=ContractStatus(status), raw_extracted={}, confidence={})
+            db.add(c); db.flush(); srs.append(c.sr_no)
+        db.commit(); db.close()
+        return srs
+
+    def test_bulk_assign_department(self, client, admin_headers):
+        srs = self._seed(3)
+        dept = client.post("/api/departments", headers=admin_headers, json={"name": f"Bulk-{uuid.uuid4().hex[:6]}"}).json()
+        r = client.post("/api/contracts/bulk", headers=admin_headers,
+                        json={"sr_nos": srs, "action": "assign_department", "department_id": dept["id"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["updated_count"] == 3
+        got = client.get(f"/api/contracts/{srs[0]}", headers=admin_headers).json()
+        assert got["department_id"] == dept["id"]
+
+    def test_bulk_reject(self, client, admin_headers):
+        srs = self._seed(2)
+        r = client.post("/api/contracts/bulk", headers=admin_headers,
+                        json={"sr_nos": srs, "action": "reject", "reason": "bulk cleanup"})
+        assert r.status_code == 200 and r.json()["updated_count"] == 2
+        assert client.get(f"/api/contracts/{srs[0]}", headers=admin_headers).json()["status"] == "REJECTED"
+
+    def test_bulk_validate_skips_incomplete(self, client, admin_headers):
+        # seeded contracts lack mandatory fields -> all skipped, none validated
+        srs = self._seed(2)
+        r = client.post("/api/contracts/bulk", headers=admin_headers,
+                        json={"sr_nos": srs, "action": "validate"})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["updated_count"] == 0
+        assert len(body["skipped"]) == 2
+        assert all("missing" in s["reason"] for s in body["skipped"])
+
+    def test_bulk_unknown_action(self, client, admin_headers):
+        r = client.post("/api/contracts/bulk", headers=admin_headers,
+                        json={"sr_nos": [1], "action": "nonsense"})
+        assert r.status_code == 400

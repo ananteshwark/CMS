@@ -1,12 +1,14 @@
+import shutil
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from ..audit import log_action, log_field_changes
 from ..auth import require_validator, require_viewer
+from ..config import settings
 from ..database import get_db
 from ..models import (
     AuditLog,
@@ -19,8 +21,10 @@ from ..models import (
     LifecycleStatus,
     User,
     Vendor,
+    utcnow,
 )
 from ..schemas import (
+    BulkContractAction,
     ContractUpdate,
     LifecycleRequest,
     RecipientsUpdate,
@@ -67,6 +71,17 @@ def _facts(c: Contract) -> ContractFacts:
         start_date=c.start_date,
         end_date=c.end_date,
     )
+
+
+def _missing_mandatory(contract: Contract) -> list[str]:
+    missing = []
+    for field, label in MANDATORY_FIELDS:
+        if field == "vendor":
+            if not contract.vendor_id and not contract.vendor_name_raw:
+                missing.append(label)
+        elif getattr(contract, field) in (None, ""):
+            missing.append(label)
+    return missing
 
 
 def _get_contract(db: Session, sr_no: int) -> Contract:
@@ -195,6 +210,116 @@ def list_contracts(
     return {"total": total, "items": [contract_out(c) for c in rows]}
 
 
+@router.post("")
+def create_contract(
+    payload: ContractUpdate, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Manually create a contract (e.g. a paper contract with no ingested file).
+
+    Enters the normal validation workflow as PENDING_VALIDATION; mandatory fields
+    are enforced at validation time, so a partial draft can be saved here.
+    """
+    contract = Contract(
+        status=ContractStatus.PENDING_VALIDATION,
+        raw_extracted={},
+        confidence={},
+        derived_fields=[],
+        extraction_model="manual-entry",
+    )
+    db.add(contract)
+    db.flush()
+    _apply_update(db, contract, payload, user)  # vendor attach/create + date derivation + audit
+    log_action(db, "contract", contract.sr_no, "MANUAL_CREATE", user_id=user.id)
+    db.commit()
+    out = contract_out(contract, detail=True)
+    out["completeness"] = _completeness(contract)
+    return out
+
+
+@router.post("/{sr_no}/upload")
+def upload_document(
+    sr_no: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Attach a scanned/soft-copy document to a manually-created contract."""
+    contract = _get_contract(db, sr_no)
+    dest_dir = Path(settings.MANUAL_UPLOAD_DIR)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "document").name
+    dest = dest_dir / f"{sr_no}__{safe_name}"
+    with open(dest, "wb") as out:
+        shutil.copyfileobj(file.file, out)
+    old_link = contract.contract_link
+    contract.contract_link = str(dest.resolve())
+    log_action(db, "contract", contract.sr_no, "UPLOAD_DOCUMENT", user_id=user.id,
+               field="contract_link", old_value=old_link, new_value=contract.contract_link)
+    db.commit()
+    out = contract_out(contract, detail=True)
+    out["completeness"] = _completeness(contract)
+    return out
+
+
+@router.post("/bulk")
+def bulk_action(
+    payload: BulkContractAction, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Apply an action to many contracts at once from the validation queue."""
+    action = payload.action
+    if action not in ("assign_department", "assign_rule", "reject", "validate"):
+        raise HTTPException(400, f"Unknown bulk action: {action}")
+    if action == "assign_department" and not payload.department_id:
+        raise HTTPException(400, "department_id is required for assign_department")
+
+    updated: list[int] = []
+    skipped: list[dict] = []
+    for sr_no in payload.sr_nos:
+        contract = db.get(Contract, sr_no)
+        if contract is None or contract.deleted_at is not None:
+            skipped.append({"sr_no": sr_no, "reason": "not found"})
+            continue
+
+        if action == "assign_department":
+            log_action(db, "contract", sr_no, "BULK_ASSIGN_DEPARTMENT", user_id=user.id,
+                       field="department_id", old_value=contract.department_id, new_value=payload.department_id)
+            contract.department_id = payload.department_id
+            updated.append(sr_no)
+        elif action == "assign_rule":
+            log_action(db, "contract", sr_no, "BULK_ASSIGN_RULE", user_id=user.id,
+                       field="reminder_rule_id", old_value=contract.reminder_rule_id, new_value=payload.reminder_rule_id)
+            contract.reminder_rule_id = payload.reminder_rule_id
+            updated.append(sr_no)
+        elif action == "reject":
+            contract.status = ContractStatus.REJECTED
+            contract.rejection_reason = payload.reason or "Bulk rejected"
+            log_action(db, "contract", sr_no, "BULK_REJECT", user_id=user.id, new_value=contract.rejection_reason)
+            updated.append(sr_no)
+        elif action == "validate":
+            if contract.status != ContractStatus.PENDING_VALIDATION:
+                skipped.append({"sr_no": sr_no, "reason": f"status is {contract.status.value}"})
+                continue
+            missing = _missing_mandatory(contract)
+            if missing:
+                skipped.append({"sr_no": sr_no, "reason": f"missing {', '.join(missing)}"})
+                continue
+            _run_duplicate_detection(db, contract)  # record candidates for later review
+            contract.status = ContractStatus.VALIDATED
+            contract.validated_by_id = user.id
+            contract.validated_at = datetime.now(timezone.utc)
+            if contract.thread_id is None:
+                contract.thread_id = contract.sr_no
+            if contract.ingestion_file_id:
+                ingestion = db.get(IngestionFile, contract.ingestion_file_id)
+                if ingestion:
+                    ingestion.status = IngestionStatus.VALIDATED
+            log_action(db, "contract", sr_no, "BULK_VALIDATE", user_id=user.id)
+            updated.append(sr_no)
+
+    db.commit()
+    return {"updated": updated, "skipped": skipped, "updated_count": len(updated)}
+
+
 @router.get("/{sr_no}")
 def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     contract = _get_contract(db, sr_no)
@@ -308,13 +433,7 @@ def validate_contract(
 
     _apply_update(db, contract, payload, user)
 
-    missing = []
-    for field, label in MANDATORY_FIELDS:
-        if field == "vendor":
-            if not contract.vendor_id and not contract.vendor_name_raw:
-                missing.append(label)
-        elif getattr(contract, field) in (None, ""):
-            missing.append(label)
+    missing = _missing_mandatory(contract)
     if missing:
         db.commit()  # keep the edits even when validation is blocked
         raise HTTPException(422, f"Mandatory fields missing: {', '.join(missing)}")

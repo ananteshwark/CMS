@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
-from ..models import AuditLog, Contract, User, Vendor, VendorAlias
-from ..schemas import VendorIn
+from ..models import AuditLog, Contract, User, Vendor, VendorAlias, utcnow
+from ..schemas import VendorIn, VendorMerge
 from ..serializers import contract_out, vendor_out
 from ..services.dates import days_to_expiry
 from ..services.excel_export import contracts_to_register_xlsx
@@ -81,6 +81,56 @@ def update_vendor(
     db.commit()
     db.refresh(vendor)
     return vendor_out(vendor)
+
+
+@router.post("/{target_id}/merge")
+def merge_vendors(
+    target_id: int, payload: VendorMerge, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Fold one or more source vendors into the target: re-point their contracts,
+    absorb their names/aliases/addresses/contacts, then soft-delete the sources."""
+    target = db.get(Vendor, target_id)
+    if target is None or target.deleted_at is not None:
+        raise HTTPException(404, "Target vendor not found")
+
+    moved = 0
+    absorbed: list[str] = []
+    existing_aliases = {a.normalized_alias for a in target.aliases} | {target.normalized_name}
+    for source_id in payload.source_ids:
+        if source_id == target_id:
+            continue
+        source = db.get(Vendor, source_id)
+        if source is None or source.deleted_at is not None:
+            continue
+
+        for contract in db.query(Contract).filter(Contract.vendor_id == source_id).all():
+            contract.vendor_id = target_id
+            moved += 1
+
+        # The source name and its aliases become aliases of the survivor
+        for alias_name in [source.name] + [a.alias for a in source.aliases]:
+            na = normalize_vendor_name(alias_name)
+            if na and na not in existing_aliases:
+                db.add(VendorAlias(vendor_id=target_id, alias=alias_name, normalized_alias=na))
+                existing_aliases.add(na)
+
+        target.addresses = list(dict.fromkeys((target.addresses or []) + (source.addresses or [])))
+        merged_contacts = list(target.contacts or [])
+        for c in source.contacts or []:
+            if c not in merged_contacts:
+                merged_contacts.append(c)
+        target.contacts = merged_contacts
+
+        source.deleted_at = utcnow()
+        absorbed.append(source.name)
+        log_action(db, "vendor", source.id, "MERGE_INTO", user_id=user.id,
+                   new_value=f"Merged into vendor #{target_id} ({target.name})")
+        log_action(db, "vendor", target_id, "MERGE_FROM", user_id=user.id,
+                   new_value=f"Absorbed vendor #{source.id} ({source.name})")
+
+    db.commit()
+    db.refresh(target)
+    return {"target": vendor_out(target), "contracts_moved": moved, "absorbed": absorbed}
 
 
 def _vendor_history(db: Session, vendor: Vendor) -> dict:

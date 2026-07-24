@@ -118,6 +118,18 @@ class DuplicateResolveRequest(BaseModel):
     resolution: str  # CONFIRMED_DUPLICATE | RENEWAL | NOT_DUPLICATE
 
 
+class VendorMerge(BaseModel):
+    source_ids: list[int]  # vendors folded into the target (path) vendor
+
+
+class BulkContractAction(BaseModel):
+    sr_nos: list[int]
+    action: str  # assign_department | assign_rule | reject | validate
+    department_id: int | None = None
+    reminder_rule_id: int | None = None
+    reason: str | None = None
+
+
 class SettingsUpdate(BaseModel):
     values: dict[str, str]
 

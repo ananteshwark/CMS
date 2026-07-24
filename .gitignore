@@ -5,6 +5,8 @@ __pycache__/
 backend/watched/
 backend/gdrive_staging/
 gdrive_staging/
+backend/manual_uploads/
+manual_uploads/
 node_modules/
 frontend/dist/
 .pytest_cache/

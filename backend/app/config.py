@@ -46,6 +46,9 @@ class Settings:
     # Google Drive monitoring: local staging dir for downloaded Drive files
     GDRIVE_STAGING = _env("GDRIVE_STAGING", str(BASE_DIR / "gdrive_staging"))
 
+    # Manually-entered contracts: where uploaded documents are stored
+    MANUAL_UPLOAD_DIR = _env("MANUAL_UPLOAD_DIR", str(BASE_DIR / "manual_uploads"))
+
     # Scheduler
     TIMEZONE = _env("TIMEZONE", "Asia/Kolkata")
     REMINDER_RUN_TIME = _env("REMINDER_RUN_TIME", "08:00")  # HH:MM in TIMEZONE

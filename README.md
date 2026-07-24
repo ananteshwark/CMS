@@ -103,7 +103,19 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   injected into the extraction prompt so Claude records those parties as the
   signing entity and treats the other party as the vendor. Works with any prompt
   version — if the active prompt lacks the `{organization_entities}` placeholder,
-  the guidance is prepended automatically.
+  the guidance is prepended automatically. A **deterministic post-extraction
+  guard** then double-checks the result: if a known organization entity was
+  still placed in the vendor field, it swaps the two parties (and their signing
+  authorities), flags both fields for validator review, and records an audit
+  entry — a belt-and-suspenders correction on top of the prompt.
+- **Vendor merge**: select multiple vendors in the Vendor Master and merge them
+  into one survivor — contracts are re-pointed, names/aliases/addresses/contacts
+  are folded in, and the absorbed vendors are archived (audited).
+- **Manual contract entry**: create a contract by hand (e.g. a paper contract)
+  with an optional document upload; it enters the normal validation workflow.
+- **Bulk actions in the validation queue**: select many pending contracts and
+  bulk-assign a department, bulk-reject, or bulk-validate (only rows with all
+  mandatory fields validate; the rest are reported as skipped).
 - **Low-confidence highlighting**: fields below the configurable threshold
   (default 0.8) get an amber highlight on the validation screen.
 - **Reminder rules**: offsets (e.g. 90/60/30/15/7/1 days before expiry),
