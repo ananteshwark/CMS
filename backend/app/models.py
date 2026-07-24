@@ -137,6 +137,10 @@ class IngestionFile(Base):
     subfolder: Mapped[str | None] = mapped_column(Text, nullable=True)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    # Where the file came from: LOCAL (watched folder) or GDRIVE (Google Drive)
+    source: Mapped[str] = mapped_column(String(20), default="LOCAL", index=True)
+    # Google Drive file id (or other external id), so a Drive file is imported once
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     status: Mapped[IngestionStatus] = mapped_column(
         Enum(IngestionStatus), default=IngestionStatus.QUEUED, index=True
     )

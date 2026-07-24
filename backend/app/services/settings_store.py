@@ -10,7 +10,7 @@ from ..config import settings
 from ..models import AppSetting
 
 MASK = "********"
-SECRET_KEYS = {"anthropic_api_key", "smtp_password"}
+SECRET_KEYS = {"anthropic_api_key", "smtp_password", "gdrive_credentials_json"}
 
 DEFAULTS = {
     # One folder per line; every folder is watched recursively
@@ -33,6 +33,12 @@ DEFAULTS = {
     "smtp_from": settings.SMTP_FROM,
     "smtp_tls": str(settings.SMTP_TLS).lower(),
     "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
+    # Google Drive monitoring (second ingestion source)
+    "gdrive_enabled": "false",
+    "gdrive_folder_ids": "",              # one Drive folder id per line
+    "gdrive_credentials_json": "",        # service-account JSON (write-only secret)
+    "gdrive_poll_seconds": "300",
+    "gdrive_staging_dir": settings.GDRIVE_STAGING,
 }
 
 

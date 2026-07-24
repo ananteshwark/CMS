@@ -48,7 +48,7 @@ export default function IngestionLog() {
       <table className="grid">
         <thead>
           <tr>
-            <th>File</th><th>Subfolder</th><th>Status</th><th>Detected</th><th>Processed</th>
+            <th>File</th><th>Source</th><th>Subfolder</th><th>Status</th><th>Detected</th><th>Processed</th>
             <th>Contract</th><th>Error / notes</th><th></th>
           </tr>
         </thead>
@@ -56,6 +56,7 @@ export default function IngestionLog() {
           {data.items.map((f) => (
             <tr key={f.id}>
               <td title={f.path}>{f.filename}<div className="hint">{(f.size_bytes / 1024).toFixed(0)} KB · {f.sha256.slice(0, 10)}…</div></td>
+              <td><span className="badge">{f.source === 'GDRIVE' ? 'Google Drive' : 'Local'}</span></td>
               <td>{f.subfolder}</td>
               <td><span className={`badge ${f.status}`}>{f.status}</span></td>
               <td>{new Date(f.detected_at).toLocaleString()}</td>

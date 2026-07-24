@@ -63,8 +63,20 @@ def wait_until_stable(path: Path, stability_seconds: float, timeout: float = 300
     return False
 
 
-def register_file(path: Path, watch_root: str, extraction_queue) -> IngestionFile | None:
-    """Hash the file, dedupe, and either log a duplicate or queue extraction."""
+def register_file(
+    path: Path,
+    watch_root: str,
+    extraction_queue,
+    source: str = "LOCAL",
+    external_id: str | None = None,
+    subfolder_label: str | None = None,
+) -> IngestionFile | None:
+    """Hash the file, dedupe, and either log a duplicate or queue extraction.
+
+    `source`/`external_id` tag non-local origins (e.g. Google Drive) so a remote
+    file is imported once; `subfolder_label` overrides the derived subfolder for
+    remote sources where a filesystem-relative path is not meaningful.
+    """
     db = SessionLocal()
     try:
         abs_path = str(path.resolve())
@@ -79,10 +91,13 @@ def register_file(path: Path, watch_root: str, extraction_queue) -> IngestionFil
             return None
 
         file_hash = sha256_of_file(path)
-        try:
-            subfolder = str(path.parent.resolve().relative_to(Path(watch_root).resolve()))
-        except ValueError:
-            subfolder = str(path.parent)
+        if subfolder_label is not None:
+            subfolder = subfolder_label
+        else:
+            try:
+                subfolder = str(path.parent.resolve().relative_to(Path(watch_root).resolve()))
+            except ValueError:
+                subfolder = str(path.parent)
 
         original = (
             db.query(IngestionFile)
@@ -97,6 +112,8 @@ def register_file(path: Path, watch_root: str, extraction_queue) -> IngestionFil
             subfolder=subfolder,
             sha256=file_hash,
             size_bytes=path.stat().st_size,
+            source=source,
+            external_id=external_id,
         )
         if original is not None:
             record.status = IngestionStatus.DUPLICATE

@@ -14,6 +14,8 @@ def ingestion_out(f: IngestionFile) -> dict:
         "subfolder": f.subfolder,
         "sha256": f.sha256,
         "size_bytes": f.size_bytes,
+        "source": getattr(f, "source", "LOCAL") or "LOCAL",
+        "external_id": getattr(f, "external_id", None),
         "status": f.status.value,
         "error": f.error,
         "duplicate_of_id": f.duplicate_of_id,

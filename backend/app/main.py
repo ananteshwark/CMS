@@ -47,22 +47,29 @@ def ensure_default_prompt() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    from .migrations import run_migrations
+    run_migrations()
     ensure_default_prompt()
 
     background_enabled = os.environ.get("CMS_BACKGROUND_SERVICES", "true").lower() == "true"
     scheduler = None
     if background_enabled:
         from .services.extraction_worker import extraction_queue, start_worker
-        from .services.scheduler import start_scheduler, stop_scheduler
+        from .services.gdrive import GoogleDriveWatcher
+        from .services.scheduler import start_scheduler
         from .services.watcher import FolderWatcher
 
         start_worker()
         runtime.watcher_instance = FolderWatcher(extraction_queue)
         runtime.watcher_instance.start()
+        runtime.gdrive_watcher_instance = GoogleDriveWatcher(extraction_queue)
+        runtime.gdrive_watcher_instance.start()
         scheduler = start_scheduler()
     yield
     if runtime.watcher_instance is not None:
         runtime.watcher_instance.stop()
+    if runtime.gdrive_watcher_instance is not None:
+        runtime.gdrive_watcher_instance.stop()
     if scheduler is not None:
         from .services.scheduler import stop_scheduler
         stop_scheduler()

@@ -263,6 +263,27 @@ database stores file *paths*, so the documents must be preserved alongside it.
 
 ---
 
+## Optional: Google Drive monitoring
+
+To ingest contracts from Google Drive in addition to (or instead of) local
+folders:
+
+1. In Google Cloud Console, create a **service account** and a JSON key for it,
+   and enable the **Google Drive API** for the project.
+2. **Share** each Drive folder you want monitored with the service account's
+   email address (Viewer access is enough).
+3. In the app: **Admin Settings → Google Drive monitoring** — enable it, paste
+   the service-account JSON, add the folder ID(s) (one per line; the ID is the
+   last segment of the folder's URL), set the poll interval, and save. Use
+   **Poll Drive now** to import immediately.
+
+The service-account JSON is stored write-only (masked in the API like the API
+key and SMTP password). Downloaded files land in the staging directory
+(`GDRIVE_STAGING`, default `backend/gdrive_staging`) — keep it on the same
+backed-up volume as the other documents, since `contract_link` references those
+paths. The Google client libraries are already in `requirements.txt`; no extra
+system packages are needed.
+
 ## Updating to a new version
 
 ```bash

@@ -34,6 +34,14 @@ export default function SettingsPage() {
     } catch (e) { setError(e.message) }
   }
 
+  async function pollDriveNow() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/gdrive/poll-now')
+      setMessage(`Google Drive poll complete — imported ${res.imported} new file(s)`)
+    } catch (e) { setError(e.message) }
+  }
+
   async function savePromptVersion() {
     try {
       await api.post('/settings/prompts', { content: newPrompt, activate: true })
@@ -91,6 +99,43 @@ export default function SettingsPage() {
             <label>File stability wait (seconds)</label>
             <input value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
           </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Google Drive monitoring</h3>
+        <p className="hint">
+          Monitors Drive folder(s) with a Google service account (read-only). New
+          files are downloaded and run through the same ingestion pipeline as the
+          local watched folders. Share each Drive folder with the service
+          account's email, then paste its credentials JSON below.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Drive monitoring</label>
+            <select value={values.gdrive_enabled} onChange={set('gdrive_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Poll interval (seconds, min 30)</label>
+            <input value={values.gdrive_poll_seconds} onChange={set('gdrive_poll_seconds')} />
+          </div>
+          <div>
+            <label>Local staging folder for downloads</label>
+            <input value={values.gdrive_staging_dir} onChange={set('gdrive_staging_dir')} />
+          </div>
+        </div>
+        <label>Drive folder IDs — one per line (the ID is the last path segment of the folder URL)</label>
+        <textarea rows={2} value={values.gdrive_folder_ids} onChange={set('gdrive_folder_ids')}
+          placeholder={'1AbCdEfGhIjKlMnOpQrStUvWxYz'} />
+        <label>Service-account credentials JSON {values.gdrive_credentials_json ? '(configured — leave masked to keep)' : ''}</label>
+        <textarea rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
+          placeholder='{"type":"service_account", ...}' style={{ fontFamily: 'monospace' }} autoComplete="off" />
+        <p className="hint">Stored server-side only, never returned to the browser.</p>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save Drive settings</button>
+          <button className="secondary" onClick={pollDriveNow}>Poll Drive now</button>
         </div>
       </div>
 

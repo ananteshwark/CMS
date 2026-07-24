@@ -3,6 +3,8 @@ __pycache__/
 .env
 *.db
 backend/watched/
+backend/gdrive_staging/
+gdrive_staging/
 node_modules/
 frontend/dist/
 .pytest_cache/

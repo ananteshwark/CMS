@@ -73,7 +73,7 @@ docker compose up --build     # Postgres + backend on :8000
 
 | Module | Where |
 |--------|-------|
-| 1 — Folder monitoring & ingestion | `backend/app/services/watcher.py`, Ingestion Log screen |
+| 1 — Folder monitoring & ingestion | `backend/app/services/watcher.py` (local), `backend/app/services/gdrive.py` (Google Drive), Ingestion Log screen |
 | 2 — Claude extraction | `backend/app/services/claude_extractor.py`, versioned prompt in `app/prompts/` + Admin Settings |
 | 3 — Human validation | `backend/app/api/contracts_api.py`, Validation Queue / Validation screens |
 | 4 — Duplicate detection | `backend/app/services/duplicates.py`, Duplicate Review screen |
@@ -114,6 +114,14 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   (matches the vendor master and raw extracted names) and/or by expiry month.
 - **Multiple watched folders**: Admin Settings accepts one folder per line;
   each is monitored recursively and changes apply live (no restart needed).
+- **Google Drive monitoring**: a second ingestion source. Configure a Google
+  service-account credential (read-only) and one or more Drive folder IDs in
+  Admin Settings; a background poller lists those folders recursively,
+  downloads new files (Google Docs are exported to PDF) into a local staging
+  area, and runs them through the same pipeline — SHA-256 dedupe, extraction,
+  validation and reminders all apply. Each Drive file is imported once
+  (tracked by its Drive file id); the Ingestion Log shows a Source column
+  (Local / Google Drive), and admins can trigger an immediate poll.
 - **Claude API key**: read from `ANTHROPIC_API_KEY` server-side, or configured
   in Admin Settings (stored write-only — the API returns a mask, never the
   key, and it is never exposed to the frontend). Model, SMTP host/port/

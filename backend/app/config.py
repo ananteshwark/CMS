@@ -41,6 +41,9 @@ class Settings:
         if e.strip()
     ]
 
+    # Google Drive monitoring: local staging dir for downloaded Drive files
+    GDRIVE_STAGING = _env("GDRIVE_STAGING", str(BASE_DIR / "gdrive_staging"))
+
     # Scheduler
     TIMEZONE = _env("TIMEZONE", "Asia/Kolkata")
     REMINDER_RUN_TIME = _env("REMINDER_RUN_TIME", "08:00")  # HH:MM in TIMEZONE

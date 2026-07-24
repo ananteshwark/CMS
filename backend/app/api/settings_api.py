@@ -36,17 +36,36 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
                        new_value=MASK if is_secret and value else value)
     db.commit()
 
-    # Apply live: restart watcher / reschedule reminder job as needed
-    from ..runtime import watcher_instance
-    if watcher_instance is not None and (
+    # Apply live: restart watcher(s) / reschedule reminder job as needed
+    from .. import runtime
+    if runtime.watcher_instance is not None and (
         {"watch_roots", "supported_extensions", "file_stability_seconds", "watch_enabled"}
         & set(payload.values)
     ):
-        watcher_instance.restart()
+        runtime.watcher_instance.restart()
+    if runtime.gdrive_watcher_instance is not None and (
+        {"gdrive_enabled", "gdrive_folder_ids", "gdrive_credentials_json",
+         "gdrive_poll_seconds", "gdrive_staging_dir", "supported_extensions"}
+        & set(payload.values)
+    ):
+        runtime.gdrive_watcher_instance.restart()
     if "reminder_run_time" in payload.values:
         from ..services.scheduler import reschedule
         reschedule()
     return all_settings(db)
+
+
+@router.post("/gdrive/poll-now")
+def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Trigger an immediate Google Drive poll (useful right after configuring)."""
+    from ..services.extraction_worker import extraction_queue
+    from ..services.gdrive import GoogleDriveError, GoogleDriveWatcher
+
+    try:
+        imported = GoogleDriveWatcher(extraction_queue).poll_once()
+    except GoogleDriveError as exc:
+        raise HTTPException(400, str(exc))
+    return {"imported": imported}
 
 
 # ---------------------------------------------------------------------------

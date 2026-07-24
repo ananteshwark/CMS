@@ -1,0 +1,38 @@
+"""Lightweight additive migrations.
+
+The app creates tables with SQLAlchemy `create_all`, which never ALTERs an
+existing table. When a release adds a column to an existing table, add an
+idempotent ADD COLUMN here so already-deployed databases (SQLite or Postgres)
+pick it up on boot. New/empty databases get the column from `create_all` and
+these statements simply no-op.
+"""
+import logging
+
+from sqlalchemy import inspect, text
+
+from .database import engine
+
+log = logging.getLogger(__name__)
+
+# (table, column, DDL type + default) tuples applied if the column is missing.
+_ADD_COLUMNS = [
+    ("ingestion_files", "source", "VARCHAR(20) DEFAULT 'LOCAL'"),
+    ("ingestion_files", "external_id", "VARCHAR(255)"),
+]
+
+
+def run_migrations() -> None:
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table, column, ddl in _ADD_COLUMNS:
+            if table not in tables:
+                continue  # create_all will make it with the column
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            if column in existing:
+                continue
+            try:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+                log.info("Migration: added %s.%s", table, column)
+            except Exception:
+                log.exception("Migration failed adding %s.%s", table, column)
