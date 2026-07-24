@@ -17,6 +17,7 @@ from ..schemas import (
 )
 from ..serializers import user_out
 from ..services.google_auth import GoogleAuthError, decide_google_access, verify_google_id_token
+from ..services.login_throttle import throttle
 from ..services.settings_store import get_setting
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -24,9 +25,18 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    key = payload.email.lower()
+    wait = throttle.retry_after(key)
+    if wait > 0:
+        raise HTTPException(
+            429, "Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
     user = db.query(User).filter(User.email == payload.email, User.deleted_at.is_(None)).first()
     if user is None or not user.is_active or not verify_password(payload.password, user.hashed_password):
+        throttle.record_failure(key)
         raise HTTPException(401, "Invalid email or password")
+    throttle.reset(key)
     return {"token": create_token(user), "user": user_out(user)}
 
 

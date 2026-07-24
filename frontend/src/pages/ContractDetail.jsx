@@ -15,6 +15,9 @@ export default function ContractDetail() {
   const [recipients, setRecipients] = useState([])
   const [editingRecipients, setEditingRecipients] = useState(false)
   const [override, setOverride] = useState({ reminder_rule_id: '', custom_offsets: '' })
+  const [attachments, setAttachments] = useState([])
+  const [attachKind, setAttachKind] = useState('amendment')
+  const [attachFile, setAttachFile] = useState(null)
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -26,9 +29,33 @@ export default function ContractDetail() {
       })
     }).catch((e) => setError(e.message))
     api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
+    api.get(`/contracts/${srNo}/attachments`).then(setAttachments).catch(() => {})
     api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
     api.get('/rules').then(setRules).catch(() => {})
   }, [srNo])
+
+  async function uploadAttachment() {
+    if (!attachFile) return
+    setError(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', attachFile)
+      const res = await fetch(`/api/contracts/${srNo}/attachments?kind=${attachKind}`, {
+        method: 'POST', headers: api.authHeader(), body: fd,
+      })
+      if (!res.ok) throw new Error('Upload failed')
+      setAttachFile(null)
+      setMessage('Attachment added')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteAttachment(id) {
+    try {
+      await api.del(`/contracts/${srNo}/attachments/${id}`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
 
   useEffect(load, [load])
 
@@ -128,6 +155,37 @@ export default function ContractDetail() {
         </div>
 
         <div className="pane">
+          <div className="card">
+            <h3>Documents &amp; attachments</h3>
+            <p className="hint">Primary document: {c.contract_link ? <a href={api.fileUrl(`/contracts/${srNo}/file`)} target="_blank" rel="noreferrer">open</a> : '— none —'}</p>
+            <table className="grid">
+              <thead><tr><th>File</th><th>Kind</th><th>Added by</th><th></th></tr></thead>
+              <tbody>
+                {attachments.map((a) => (
+                  <tr key={a.id}>
+                    <td><a href={api.fileUrl(`/contracts/${srNo}/attachments/${a.id}/file`)} target="_blank" rel="noreferrer">{a.filename}</a></td>
+                    <td><span className="badge">{a.kind}</span></td>
+                    <td>{a.uploaded_by || '—'}</td>
+                    <td>{canValidate && <button className="danger" onClick={() => deleteAttachment(a.id)}>×</button>}</td>
+                  </tr>
+                ))}
+                {attachments.length === 0 && <tr><td colSpan={4} className="hint">No additional attachments.</td></tr>}
+              </tbody>
+            </table>
+            {canValidate && (
+              <div className="toolbar" style={{ marginTop: 8 }}>
+                <select value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
+                  <option value="amendment">Amendment</option>
+                  <option value="annexure">Annexure</option>
+                  <option value="signed">Signed copy</option>
+                  <option value="other">Other</option>
+                </select>
+                <input type="file" onChange={(e) => setAttachFile(e.target.files[0] || null)} />
+                <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
+              </div>
+            )}
+          </div>
+
           <div className="card">
             <h3>Reminder recipients</h3>
             {!editingRecipients ? (

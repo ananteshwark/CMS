@@ -240,6 +240,98 @@ class TestManualContract:
         assert r.json()["contract_link"].endswith("contract.pdf")
 
 
+class TestContractImport:
+    CSV = (
+        "Sr No,Signing Entity,Vendor,Start Date,End Date,Department,Contract Service,Contract Value\n"
+        "1,TruBridge,Imported Vendor A,01/01/2025,31/12/2025,ImportDept,Support,50000\n"
+        "2,TruBridge,Imported Vendor B,2025-02-01,2026-01-31,ImportDept,Audit,\n"      # missing nothing mandatory -> validated
+        "3,,,badstuff,,,,\n"                                                            # errors
+    )
+
+    def test_dry_run_then_import(self, client, admin_headers):
+        files = {"file": ("register.csv", self.CSV.encode(), "text/csv")}
+        # dry run persists nothing
+        r = client.post("/api/contracts/import?dry_run=true", headers=admin_headers, files=files)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["total_rows"] == 3
+        assert body["created"] == 2  # third row has errors
+        assert len(body["row_errors"]) == 1
+        assert "ImportDept" in body["created_departments"]
+
+        # nothing was actually created
+        before = client.get("/api/contracts?q=Imported Vendor A", headers=admin_headers).json()["total"]
+        assert before == 0
+
+        # real import
+        files = {"file": ("register.csv", self.CSV.encode(), "text/csv")}
+        r = client.post("/api/contracts/import?dry_run=false", headers=admin_headers, files=files)
+        assert r.status_code == 200
+        assert r.json()["created"] == 2
+        after = client.get("/api/contracts?q=Imported Vendor A", headers=admin_headers).json()
+        assert after["total"] == 1
+        # complete row imported as VALIDATED
+        assert after["items"][0]["status"] == "VALIDATED"
+
+    def test_rejects_unknown_columns(self, client, admin_headers):
+        files = {"file": ("x.csv", b"Foo,Bar\n1,2\n", "text/csv")}
+        r = client.post("/api/contracts/import", headers=admin_headers, files=files)
+        assert r.status_code == 400
+
+
+class TestAttachments:
+    def _seed(self):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="AttachVendor", status=ContractStatus.VALIDATED,
+                     raw_extracted={}, confidence={})
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+        return sr
+
+    def test_add_list_download_delete(self, client, admin_headers):
+        sr = self._seed()
+        files = {"file": ("amendment1.pdf", b"%PDF-1.4 amendment", "application/pdf")}
+        r = client.post(f"/api/contracts/{sr}/attachments?kind=amendment", headers=admin_headers, files=files)
+        assert r.status_code == 200, r.text
+        aid = r.json()["id"]
+        assert r.json()["kind"] == "amendment"
+
+        listed = client.get(f"/api/contracts/{sr}/attachments", headers=admin_headers).json()
+        assert len(listed) == 1 and listed[0]["filename"] == "amendment1.pdf"
+
+        dl = client.get(f"/api/contracts/{sr}/attachments/{aid}/file", headers=admin_headers)
+        assert dl.status_code == 200 and b"amendment" in dl.content
+
+        assert client.delete(f"/api/contracts/{sr}/attachments/{aid}", headers=admin_headers).status_code == 200
+        assert client.get(f"/api/contracts/{sr}/attachments", headers=admin_headers).json() == []
+
+
+class TestLoginLockout:
+    def test_lockout_after_repeated_failures(self, client):
+        email = f"lockme-{uuid.uuid4().hex[:8]}@example.com"
+        # 5 wrong-password attempts (default LOGIN_MAX_ATTEMPTS=5)
+        codes = [
+            client.post("/api/auth/login", json={"email": email, "password": "wrong"}).status_code
+            for _ in range(5)
+        ]
+        assert all(c == 401 for c in codes)
+        # the next attempt is throttled
+        r = client.post("/api/auth/login", json={"email": email, "password": "wrong"})
+        assert r.status_code == 429
+        assert "Retry-After" in r.headers
+
+
+class TestHealth:
+    def test_liveness(self, client):
+        assert client.get("/api/health").json()["status"] == "ok"
+
+    def test_readiness_checks_db(self, client):
+        r = client.get("/api/health/ready")
+        assert r.status_code == 200
+        assert r.json()["database"] == "ok"
+
+
 class TestBulkActions:
     def _seed(self, n, status="PENDING_VALIDATION"):
         from app.database import SessionLocal

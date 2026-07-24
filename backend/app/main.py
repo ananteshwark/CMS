@@ -104,4 +104,24 @@ for router in (
 
 @app.get("/api/health")
 def health():
+    """Liveness — the process is up."""
     return {"status": "ok"}
+
+
+@app.get("/api/health/ready")
+def readiness():
+    """Readiness — dependencies (the database) are reachable."""
+    from fastapi import Response
+    from sqlalchemy import text
+
+    from .database import engine
+
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"status": "ready", "database": "ok"}
+    except Exception as exc:
+        return Response(
+            content=f'{{"status": "not_ready", "database": "error: {exc}"}}',
+            media_type="application/json", status_code=503,
+        )

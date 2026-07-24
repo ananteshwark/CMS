@@ -11,6 +11,7 @@ import Vendors from './pages/Vendors'
 import VendorHistory from './pages/VendorHistory'
 import Contracts from './pages/Contracts'
 import ManualContract from './pages/ManualContract'
+import Import from './pages/Import'
 import ContractDetail from './pages/ContractDetail'
 import Rules from './pages/Rules'
 import Reports from './pages/Reports'
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/vendors" element={<Vendors />} />
         <Route path="/vendors/:vendorId" element={<VendorHistory />} />
         <Route path="/contracts" element={<Contracts />} />
+        <Route path="/contracts/import" element={<Import />} />
         <Route path="/contracts/new" element={<ManualContract />} />
         <Route path="/contracts/:srNo" element={<ContractDetail />} />
         <Route path="/rules" element={<Rules />} />

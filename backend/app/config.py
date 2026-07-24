@@ -49,6 +49,13 @@ class Settings:
     # Manually-entered contracts: where uploaded documents are stored
     MANUAL_UPLOAD_DIR = _env("MANUAL_UPLOAD_DIR", str(BASE_DIR / "manual_uploads"))
 
+    # Additional per-contract document attachments
+    ATTACHMENTS_DIR = _env("ATTACHMENTS_DIR", str(BASE_DIR / "attachments"))
+
+    # Login brute-force protection
+    LOGIN_MAX_ATTEMPTS = int(_env("LOGIN_MAX_ATTEMPTS", "5"))
+    LOGIN_LOCKOUT_MINUTES = int(_env("LOGIN_LOCKOUT_MINUTES", "15"))
+
     # Scheduler
     TIMEZONE = _env("TIMEZONE", "Asia/Kolkata")
     REMINDER_RUN_TIME = _env("REMINDER_RUN_TIME", "08:00")  # HH:MM in TIMEZONE

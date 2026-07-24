@@ -13,8 +13,10 @@ from ..database import get_db
 from ..models import (
     AuditLog,
     Contract,
+    ContractAttachment,
     ContractRecipient,
     ContractStatus,
+    Department,
     DuplicateCandidate,
     IngestionFile,
     IngestionStatus,
@@ -320,6 +322,119 @@ def bulk_action(
     return {"updated": updated, "skipped": skipped, "updated_count": len(updated)}
 
 
+@router.post("/import")
+def import_contracts(
+    file: UploadFile = File(...),
+    dry_run: bool = True,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Bulk-import contracts from a .xlsx/.csv register file.
+
+    Vendors and departments are matched by name (created if unknown). Rows with
+    all mandatory fields are imported as VALIDATED (migration of existing data);
+    incomplete rows land in the validation queue. `dry_run=true` previews without
+    persisting anything.
+    """
+    from ..services.contract_import import map_row, parse_rows
+    from ..services.vendor_matching import normalize_vendor_name
+
+    content = file.file.read()
+    try:
+        rows = parse_rows(content, file.filename or "")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if len(rows) > 20000:
+        raise HTTPException(400, "Import is limited to 20,000 rows per file")
+
+    vendor_by_norm: dict[str, Vendor] = {}
+    for v in db.query(Vendor).filter(Vendor.deleted_at.is_(None)).all():
+        vendor_by_norm.setdefault(v.normalized_name, v)
+    dept_by_name = {
+        d.name.lower(): d
+        for d in db.query(Department).filter(Department.deleted_at.is_(None)).all()
+    }
+
+    created = validated = pending = 0
+    errors: list[dict] = []
+    created_vendors: set[str] = set()
+    created_departments: set[str] = set()
+
+    for row in rows:
+        fields, row_errors = map_row(row)
+        if row_errors:
+            errors.append({"row": row["_row"], "errors": row_errors})
+            continue
+
+        vendor_name = fields.pop("vendor", None)
+        dept_name = fields.pop("department", None)
+        currency = fields.pop("currency", None) or "INR"
+
+        vendor_id = None
+        if vendor_name:
+            norm = normalize_vendor_name(vendor_name)
+            vendor = vendor_by_norm.get(norm)
+            if vendor is None:
+                vendor = Vendor(name=vendor_name, normalized_name=norm)
+                db.add(vendor)
+                db.flush()
+                vendor_by_norm[norm] = vendor
+                created_vendors.add(vendor_name)
+            vendor_id = vendor.id
+
+        department_id = None
+        if dept_name:
+            dept = dept_by_name.get(dept_name.lower())
+            if dept is None:
+                dept = Department(name=dept_name)
+                db.add(dept)
+                db.flush()
+                dept_by_name[dept_name.lower()] = dept
+                created_departments.add(dept_name)
+            department_id = dept.id
+
+        contract = Contract(
+            status=ContractStatus.PENDING_VALIDATION,
+            raw_extracted={}, confidence={}, derived_fields=[],
+            extraction_model="import", currency=currency,
+            vendor_id=vendor_id, vendor_name_raw=vendor_name, department_id=department_id,
+        )
+        for key, val in fields.items():
+            setattr(contract, key, val)
+        start, end, derived = derive_dates(contract.start_date, contract.end_date, contract.contract_tenure)
+        contract.start_date, contract.end_date, contract.derived_fields = start, end, derived
+        db.add(contract)
+        db.flush()
+
+        if not _missing_mandatory(contract):
+            contract.status = ContractStatus.VALIDATED
+            contract.validated_by_id = user.id
+            contract.validated_at = datetime.now(timezone.utc)
+            contract.thread_id = contract.sr_no
+            validated += 1
+        else:
+            pending += 1
+        created += 1
+
+    summary = {
+        "dry_run": dry_run,
+        "total_rows": len(rows),
+        "created": created,
+        "validated": validated,
+        "pending": pending,
+        "row_errors": errors,
+        "created_vendors": sorted(created_vendors),
+        "created_departments": sorted(created_departments),
+    }
+    if dry_run:
+        db.rollback()
+    else:
+        log_action(db, "contract", 0, "BULK_IMPORT", user_id=user.id,
+                   new_value=f"Imported {created} contract(s) from {file.filename}")
+        db.commit()
+    return summary
+
+
 @router.get("/{sr_no}")
 def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     contract = _get_contract(db, sr_no)
@@ -345,6 +460,79 @@ def get_contract_file(sr_no: int, db: Session = Depends(get_db), _: User = Depen
         str(path), media_type=media_types.get(path.suffix.lower(), "application/octet-stream"),
         filename=path.name,
     )
+
+
+@router.get("/{sr_no}/attachments")
+def list_attachments(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(ContractAttachment, User)
+        .outerjoin(User, ContractAttachment.uploaded_by_id == User.id)
+        .filter(ContractAttachment.contract_id == sr_no, ContractAttachment.deleted_at.is_(None))
+        .order_by(ContractAttachment.uploaded_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": a.id, "filename": a.filename, "kind": a.kind, "size_bytes": a.size_bytes,
+            "uploaded_by": u.name if u else None,
+            "uploaded_at": a.uploaded_at.isoformat() if a.uploaded_at else None,
+        }
+        for a, u in rows
+    ]
+
+
+@router.post("/{sr_no}/attachments")
+def add_attachment(
+    sr_no: int,
+    file: UploadFile = File(...),
+    kind: str = "other",
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    dest_dir = Path(settings.ATTACHMENTS_DIR) / str(sr_no)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "document").name
+    dest = dest_dir / safe_name
+    with open(dest, "wb") as out:
+        shutil.copyfileobj(file.file, out)
+    attachment = ContractAttachment(
+        contract_id=contract.sr_no, filename=safe_name, path=str(dest.resolve()),
+        kind=kind if kind in ("amendment", "annexure", "signed", "other") else "other",
+        size_bytes=dest.stat().st_size, uploaded_by_id=user.id,
+    )
+    db.add(attachment)
+    db.flush()
+    log_action(db, "contract", contract.sr_no, "ADD_ATTACHMENT", user_id=user.id,
+               new_value=f"{attachment.kind}: {safe_name}")
+    db.commit()
+    return {"id": attachment.id, "filename": attachment.filename, "kind": attachment.kind}
+
+
+@router.get("/{sr_no}/attachments/{attachment_id}/file")
+def download_attachment(
+    sr_no: int, attachment_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)
+):
+    attachment = db.get(ContractAttachment, attachment_id)
+    if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
+        raise HTTPException(404, "Attachment not found")
+    if not Path(attachment.path).exists():
+        raise HTTPException(404, "Attachment file missing on disk")
+    return FileResponse(attachment.path, filename=attachment.filename)
+
+
+@router.delete("/{sr_no}/attachments/{attachment_id}")
+def delete_attachment(
+    sr_no: int, attachment_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    attachment = db.get(ContractAttachment, attachment_id)
+    if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
+        raise HTTPException(404, "Attachment not found")
+    attachment.deleted_at = utcnow()  # soft delete
+    log_action(db, "contract", sr_no, "REMOVE_ATTACHMENT", user_id=user.id, old_value=attachment.filename)
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/{sr_no}/audit")

@@ -163,8 +163,13 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable --now cms-backend
 sudo systemctl status cms-backend --no-pager
-curl -s http://127.0.0.1:8000/api/health   # -> {"status":"ok"}
+curl -s http://127.0.0.1:8000/api/health         # liveness -> {"status":"ok"}
+curl -s http://127.0.0.1:8000/api/health/ready   # readiness -> {"status":"ready","database":"ok"}
 ```
+
+Point your load balancer / orchestrator liveness probe at `/api/health` and its
+readiness probe at `/api/health/ready` (returns 503 if the database is
+unreachable).
 
 ---
 

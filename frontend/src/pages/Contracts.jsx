@@ -45,6 +45,7 @@ export default function Contracts() {
         <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="hint">{data.total} contract(s)</span>
         <span className="spacer" />
+        {canValidate && <Link className="btn secondary" to="/contracts/import">Import</Link>}
         {canValidate && <Link className="btn" to="/contracts/new">+ New contract</Link>}
       </div>
       {error && <div className="error">{error}</div>}

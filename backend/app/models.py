@@ -248,6 +248,22 @@ class Contract(Base):
     recipients: Mapped[list["ContractRecipient"]] = relationship(back_populates="contract")
 
 
+class ContractAttachment(Base):
+    """Additional documents attached to a contract (amendments, annexures,
+    signed copies) beyond the primary contract_link document."""
+    __tablename__ = "contract_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    filename: Mapped[str] = mapped_column(String(512))
+    path: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(50), default="other")  # amendment|annexure|signed|other
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ContractRecipient(Base):
     __tablename__ = "contract_recipients"
 

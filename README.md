@@ -116,6 +116,13 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   back, and strips the aliases/addresses/contacts that were folded in.
 - **Manual contract entry**: create a contract by hand (e.g. a paper contract)
   with an optional document upload; it enters the normal validation workflow.
+- **Bulk import**: upload an Excel/CSV in the 15-column register format (round-
+  trips with the export). Vendors and departments are matched by name (created
+  if new); complete rows import as validated, incomplete rows go to the
+  validation queue. Includes a dry-run preview with per-row error reporting.
+- **Document attachments**: attach additional documents (amendments, annexures,
+  signed copies) to a contract beyond the primary document — list, download,
+  soft-delete.
 - **Bulk actions in the validation queue**: select many pending contracts and
   bulk-assign a department, bulk-reject, or bulk-validate (only rows with all
   mandatory fields validate; the rest are reported as skipped).
@@ -146,7 +153,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Operability**: send a **test email** from Admin Settings to verify SMTP
   (respects dry-run); **restore** a mistakenly rejected/archived contract back
   into the validation queue; Contracts, Ingestion Log and Audit screens are
-  paginated to handle 10,000+ records.
+  paginated to handle 10,000+ records. Health probes at `/api/health`
+  (liveness) and `/api/health/ready` (readiness — DB check, 503 if down).
+- **Security**: repeated failed logins for an email are throttled after a
+  configurable threshold (`LOGIN_MAX_ATTEMPTS`, default 5) for a lockout window
+  (`LOGIN_LOCKOUT_MINUTES`, default 15), returning HTTP 429 with Retry-After.
 - **Dashboard search**: search contracts from the main page by vendor name
   (matches the vendor master and raw extracted names) and/or by expiry month.
 - **Multiple watched folders**: Admin Settings accepts one folder per line;
