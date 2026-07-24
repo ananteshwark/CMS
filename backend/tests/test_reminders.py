@@ -1,6 +1,40 @@
-from app.services.reminders import is_reminder_due
+from datetime import date
+
+from app.services.reminders import is_reminder_due, upcoming_reminder_dates
 
 OFFSETS = [90, 60, 30, 15, 7, 1]
+
+
+class TestUpcomingReminderDates:
+    def test_lists_offset_dates_before_expiry(self):
+        end = date(2025, 12, 31)
+        dates = upcoming_reminder_dates(end, [90, 30, 7], from_date=date(2025, 1, 1))
+        # 90/30/7 days before 2025-12-31
+        assert date(2025, 10, 2) in dates   # 90 days before
+        assert date(2025, 12, 1) in dates   # 30 days before
+        assert date(2025, 12, 24) in dates  # 7 days before
+        assert dates == sorted(dates)
+
+    def test_only_future_dates_from_from_date(self):
+        end = date(2025, 12, 31)
+        dates = upcoming_reminder_dates(end, [90, 30, 7], from_date=date(2025, 12, 10))
+        # the 90-day mark already passed
+        assert all(d >= date(2025, 12, 10) for d in dates)
+        assert date(2025, 12, 24) in dates
+
+    def test_periodicity_included(self):
+        end = date(2025, 12, 31)
+        dates = upcoming_reminder_dates(end, [90], periodicity_days=7, from_date=date(2025, 1, 1))
+        assert len(dates) > 1  # 90, then every 7 days until expiry
+
+    def test_post_expiry_dates(self):
+        end = date(2025, 6, 1)
+        dates = upcoming_reminder_dates(end, [7], post_expiry_days=7, from_date=date(2025, 5, 1))
+        assert any(d > end for d in dates)  # continues past expiry
+
+    def test_empty_when_no_offsets_or_end(self):
+        assert upcoming_reminder_dates(date(2025, 1, 1), []) == []
+        assert upcoming_reminder_dates(None, [30]) == []
 
 
 class TestExplicitOffsets:

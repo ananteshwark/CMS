@@ -718,6 +718,65 @@ def reject_contract(
     return contract_out(contract, detail=True)
 
 
+@router.post("/{sr_no}/renew")
+def renew_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Create a renewal draft pre-filled from an expiring contract, linked into
+    the same contract thread. The renewal enters the validation queue; the
+    source stays active until you mark it Renewed."""
+    from datetime import timedelta
+
+    source = _get_contract(db, sr_no)
+    if source.status != ContractStatus.VALIDATED:
+        raise HTTPException(400, "Only a validated contract can be renewed")
+
+    new_start = (source.end_date + timedelta(days=1)) if source.end_date else None
+    renewal = Contract(
+        signing_entity=source.signing_entity,
+        vendor_id=source.vendor_id,
+        vendor_name_raw=source.vendor_name_raw,
+        vendor_address=source.vendor_address,
+        department_id=source.department_id,
+        contract_service=source.contract_service,
+        service_summary=source.service_summary,
+        iks_signing_authority=source.iks_signing_authority,
+        vendor_signing_authority=source.vendor_signing_authority,
+        currency=source.currency,
+        contract_value=source.contract_value,
+        contract_tenure=source.contract_tenure,
+        start_date=new_start,
+        po_number=None,  # a renewal typically gets a new PO
+        reminder_rule_id=source.reminder_rule_id,
+        custom_offsets=source.custom_offsets,
+        status=ContractStatus.PENDING_VALIDATION,
+        raw_extracted={}, confidence={}, derived_fields=[],
+        extraction_model="renewal",
+        renews_contract_id=source.sr_no,
+        thread_id=source.thread_id or source.sr_no,
+    )
+    # Carry the tenure forward into a derived end date
+    start, end, derived = derive_dates(renewal.start_date, None, renewal.contract_tenure)
+    renewal.start_date, renewal.end_date, renewal.derived_fields = start, end, derived
+    db.add(renewal)
+    db.flush()
+
+    # Copy reminder recipients from the source
+    for r in source.recipients:
+        if r.deleted_at is None:
+            db.add(ContractRecipient(
+                contract_id=renewal.sr_no, name=r.name, email=r.email,
+                is_primary=r.is_primary, user_id=r.user_id,
+            ))
+
+    log_action(db, "contract", renewal.sr_no, "RENEW_FROM", user_id=user.id,
+               new_value=f"Renewal draft of contract #{source.sr_no}")
+    log_action(db, "contract", source.sr_no, "RENEWAL_CREATED", user_id=user.id,
+               new_value=f"Renewal draft #{renewal.sr_no} created")
+    db.commit()
+    out = contract_out(renewal, detail=True)
+    out["completeness"] = _completeness(renewal)
+    return out
+
+
 @router.post("/{sr_no}/restore")
 def restore_contract(
     sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
@@ -798,6 +857,35 @@ def set_recipients(
     db.commit()
     db.refresh(contract)
     return contract_out(contract, detail=True)
+
+
+@router.get("/{sr_no}/reminder-schedule")
+def reminder_schedule(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Preview the dates reminders will actually fire for this contract."""
+    from ..services.reminders import resolve_rule, upcoming_reminder_dates
+
+    contract = _get_contract(db, sr_no)
+    rule = resolve_rule(db, contract)
+    offsets = contract.custom_offsets or (rule.offsets if rule else None)
+    stopped = contract.lifecycle_status.value in ("RENEWED", "TERMINATED") or contract.reminders_acknowledged
+    dates = []
+    if offsets and contract.end_date and not stopped:
+        dates = upcoming_reminder_dates(
+            contract.end_date, offsets,
+            rule.periodicity_days if rule else None,
+            rule.post_expiry_days if rule else None,
+        )
+    return {
+        "rule": rule.name if rule else None,
+        "offsets": offsets or [],
+        "end_date": contract.end_date.isoformat() if contract.end_date else None,
+        "stopped": stopped,
+        "stopped_reason": (
+            contract.lifecycle_status.value if contract.lifecycle_status.value in ("RENEWED", "TERMINATED")
+            else ("acknowledged" if contract.reminders_acknowledged else None)
+        ),
+        "dates": [d.isoformat() for d in dates],
+    }
 
 
 @router.put("/{sr_no}/reminder-override")

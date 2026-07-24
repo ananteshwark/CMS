@@ -74,6 +74,36 @@ def is_reminder_due(
     return False
 
 
+def upcoming_reminder_dates(
+    end_date,
+    offsets: list[int],
+    periodicity_days: int | None = None,
+    post_expiry_days: int | None = None,
+    from_date=None,
+    horizon_days: int = 400,
+    max_dates: int = 60,
+):
+    """The dates on which a reminder would fire for a contract, from `from_date`
+    forward. Uses the same `is_reminder_due` logic the scheduler runs daily."""
+    from datetime import date as _date
+    from datetime import timedelta
+
+    if end_date is None or not offsets:
+        return []
+    from_date = from_date or _date.today()
+    last = end_date + timedelta(days=horizon_days if post_expiry_days else 0)
+    dates = []
+    day = from_date
+    while day <= last and len(dates) < max_dates:
+        days_remaining = (end_date - day).days
+        if days_remaining < 0 and not post_expiry_days:
+            break
+        if is_reminder_due(days_remaining, offsets, periodicity_days, post_expiry_days):
+            dates.append(day)
+        day += timedelta(days=1)
+    return dates
+
+
 def resolve_rule(db: Session, contract: Contract) -> ReminderRule | None:
     """Per-contract rule override wins; otherwise the department's mapped rule."""
     if contract.reminder_rule_id is not None:

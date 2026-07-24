@@ -134,6 +134,14 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Extraction-failure alerts**: when a document fails extraction, admins are
   notified by email (configurable recipients, defaulting to all admins) and
   optionally via a webhook JSON POST — configured in Admin Settings.
+- **Reminder schedule preview**: each contract shows the actual upcoming dates
+  its reminders will fire (computed from the resolved rule/offsets with the same
+  logic the daily scheduler uses), or why they're stopped.
+- **Renewal workflow**: "Renew…" on a validated contract creates a linked draft
+  pre-filled from it (vendor, service, department, value, tenure, reminder rule
+  and recipients), with the new start date defaulting to the day after the old
+  end date and the end date derived from the tenure. The renewal joins the same
+  contract thread and enters the validation queue.
 - **Bulk actions in the validation queue**: select many pending contracts and
   bulk-assign a department, bulk-reject, or bulk-validate (only rows with all
   mandatory fields validate; the rest are reported as skipped).

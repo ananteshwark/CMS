@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 
 export default function ContractDetail() {
   const { srNo } = useParams()
+  const navigate = useNavigate()
   const { canValidate, user, isAdmin } = useAuth()
   const [c, setC] = useState(null)
   const [audit, setAudit] = useState([])
@@ -20,6 +21,7 @@ export default function ContractDetail() {
   const [attachFile, setAttachFile] = useState(null)
   const [notes, setNotes] = useState([])
   const [newNote, setNewNote] = useState('')
+  const [schedule, setSchedule] = useState(null)
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -33,6 +35,7 @@ export default function ContractDetail() {
     api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
     api.get(`/contracts/${srNo}/attachments`).then(setAttachments).catch(() => {})
     api.get(`/contracts/${srNo}/notes`).then(setNotes).catch(() => {})
+    api.get(`/contracts/${srNo}/reminder-schedule`).then(setSchedule).catch(() => {})
     api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
     api.get('/rules').then(setRules).catch(() => {})
   }, [srNo])
@@ -86,6 +89,13 @@ export default function ContractDetail() {
     } catch (e) { setError(e.message) }
   }
 
+  async function renew() {
+    try {
+      const draft = await api.post(`/contracts/${srNo}/renew`)
+      navigate(`/validation/${draft.sr_no}`)
+    } catch (e) { setError(e.message) }
+  }
+
   async function saveRecipients() {
     try {
       await api.put(`/contracts/${srNo}/recipients`, { recipients })
@@ -132,7 +142,8 @@ export default function ContractDetail() {
         {canValidate && c.status === 'VALIDATED' && (
           <>
             <Link className="btn secondary" to={`/validation/${c.sr_no}`}>Edit fields</Link>
-            <button onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
+            <button onClick={renew}>Renew…</button>
+            <button className="secondary" onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
             <button className="danger" onClick={() => setLifecycle('TERMINATED')}>Mark Terminated</button>
             <button className="secondary" onClick={() => api.post(`/contracts/${srNo}/acknowledge-reminders`).then(load)}>
               Acknowledge reminders
@@ -275,6 +286,22 @@ export default function ContractDetail() {
             <label>Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
             <input value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
             {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>Save override</button></div>}
+            {schedule && (
+              <div style={{ marginTop: 12 }}>
+                <label style={{ marginBottom: 4 }}>Upcoming reminders {schedule.rule ? `(rule: ${schedule.rule})` : ''}</label>
+                {schedule.stopped ? (
+                  <p className="hint">Reminders stopped ({schedule.stopped_reason}).</p>
+                ) : schedule.dates.length === 0 ? (
+                  <p className="hint">No upcoming reminders (no rule/offsets or no end date).</p>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {schedule.dates.slice(0, 12).map((d) => (
+                      <span key={d} className="badge PENDING_VALIDATION">{d}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="card">

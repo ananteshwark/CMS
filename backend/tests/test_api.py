@@ -431,6 +431,71 @@ class TestFailureAlerts:
             db.close()
 
 
+class TestReminderScheduleAndRenewal:
+    def _seed_validated(self, **kw):
+        from datetime import date, timedelta
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        defaults = dict(
+            signing_entity="TruBridge", vendor_name_raw="RenewVendor",
+            contract_service="Support", contract_tenure="1 year",
+            end_date=date.today() + timedelta(days=40),
+            status=ContractStatus.VALIDATED, raw_extracted={}, confidence={},
+            custom_offsets=[30, 7],
+        )
+        defaults.update(kw)
+        c = Contract(**defaults)
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+        return sr
+
+    def test_reminder_schedule_preview(self, client, admin_headers):
+        sr = self._seed_validated()
+        r = client.get(f"/api/contracts/{sr}/reminder-schedule", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["stopped"] is False
+        assert len(body["dates"]) >= 1  # at least the 30-days-before date is upcoming
+
+    def test_schedule_stopped_when_terminated(self, client, admin_headers):
+        from app.models import LifecycleStatus
+        sr = self._seed_validated(lifecycle_status=LifecycleStatus.TERMINATED)
+        body = client.get(f"/api/contracts/{sr}/reminder-schedule", headers=admin_headers).json()
+        assert body["stopped"] is True
+        assert body["stopped_reason"] == "TERMINATED"
+        assert body["dates"] == []
+
+    def test_renew_creates_linked_draft(self, client, admin_headers):
+        from datetime import date, timedelta
+        sr = self._seed_validated()
+        # attach a recipient so we can check it's copied
+        client.put(f"/api/contracts/{sr}/recipients", headers=admin_headers,
+                   json={"recipients": [{"name": "Owner", "email": "owner@example.com", "is_primary": True}]})
+        src = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+
+        r = client.post(f"/api/contracts/{sr}/renew", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        renewal = r.json()
+        assert renewal["status"] == "PENDING_VALIDATION"
+        assert renewal["renews_contract_id"] == sr
+        assert renewal["thread_id"] in (sr, src.get("thread_id") or sr)
+        assert renewal["contract_service"] == "Support"
+        # start date = source end date + 1 day
+        assert renewal["start_date"] == (date.fromisoformat(src["end_date"]) + timedelta(days=1)).isoformat()
+        # tenure carried forward -> end date derived
+        assert renewal["end_date"] is not None
+        # recipient copied
+        assert any(rr["email"] == "owner@example.com" for rr in renewal["recipients"])
+
+    def test_cannot_renew_pending(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="X", status=ContractStatus.PENDING_VALIDATION, raw_extracted={}, confidence={})
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+        assert client.post(f"/api/contracts/{sr}/renew", headers=admin_headers).status_code == 400
+
+
 class TestHealth:
     def test_liveness(self, client):
         assert client.get("/api/health").json()["status"] == "ok"
