@@ -25,6 +25,9 @@ DEFAULTS = {
     # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"
     "anthropic_api_key": "",
     "claude_model": settings.CLAUDE_MODEL,
+    # Names (and variants) that identify OUR organization as the signing entity,
+    # never the vendor. Comma- or newline-separated; injected into the prompt.
+    "organization_entities": "Inventurus, TruBridge, Arai, WWMG, Western Washington",
     # Email / SMTP
     "smtp_host": settings.SMTP_HOST,
     "smtp_port": str(settings.SMTP_PORT),

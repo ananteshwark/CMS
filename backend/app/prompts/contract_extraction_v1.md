@@ -11,6 +11,10 @@ Rules:
   from the document; default to "INR" when amounts are clearly Indian rupees.
 - signing_entity is the organization's own contracting entity (the party that is not
   the vendor). vendor is the counterparty supplying goods/services.
+- IMPORTANT — the following names (and their close variants, abbreviations and legal
+  suffixes) refer to OUR organization and must be recorded as the signing_entity,
+  NEVER as the vendor: {organization_entities}. When one party to the contract matches
+  one of these, set it as signing_entity and record the OTHER party as the vendor.
 - contract_tenure is the stated duration, verbatim if possible (e.g. "3 years",
   "24 months").
 - iks_signing_authority is the name/title of the signatory for the signing entity;

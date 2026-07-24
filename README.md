@@ -98,6 +98,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Derived dates**: if tenure is stated but end date is not, `end_date =
   start_date + tenure` (inclusive) and the field is flagged *derived* (violet
   highlight); vice versa for start dates.
+- **Organization entities**: an admin-configurable list of the organization's
+  own names (default: Inventurus, TruBridge, Arai, WWMG, Western Washington) is
+  injected into the extraction prompt so Claude records those parties as the
+  signing entity and treats the other party as the vendor. Works with any prompt
+  version — if the active prompt lacks the `{organization_entities}` placeholder,
+  the guidance is prepended automatically.
 - **Low-confidence highlighting**: fields below the configurable threshold
   (default 0.8) get an amber highlight on the validation screen.
 - **Reminder rules**: offsets (e.g. 90/60/30/15/7/1 days before expiry),

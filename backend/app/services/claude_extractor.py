@@ -73,8 +73,8 @@ class ExtractionError(Exception):
     pass
 
 
-def _runtime_config() -> tuple[str | None, str]:
-    """Admin-configured API key/model from the DB, falling back to env config."""
+def _runtime_config() -> tuple[str | None, str, str]:
+    """Admin-configured API key/model/org-entities from the DB, env-fallback."""
     from ..database import SessionLocal
     from .settings_store import get_setting
 
@@ -82,9 +82,33 @@ def _runtime_config() -> tuple[str | None, str]:
     try:
         api_key = get_setting(db, "anthropic_api_key") or None
         model = get_setting(db, "claude_model") or settings.CLAUDE_MODEL
-        return api_key, model
+        org_entities = get_setting(db, "organization_entities")
+        return api_key, model, org_entities
     finally:
         db.close()
+
+
+def build_extraction_prompt(template: str, document_text: str, org_entities: str) -> str:
+    """Assemble the final prompt: inject the known organization-entity names so the
+    model classifies them as the signing entity (not the vendor), then the document.
+
+    If the template already contains an `{organization_entities}` placeholder it is
+    filled in place; otherwise (older prompt versions) an equivalent instruction is
+    prepended, so the guidance applies to any active prompt version.
+    """
+    org_entities = (org_entities or "").strip()
+    text = template
+    if "{organization_entities}" in text:
+        text = text.replace("{organization_entities}", org_entities or "(none configured)")
+    elif org_entities:
+        text = (
+            "IMPORTANT: The following names (and close variants/abbreviations) refer "
+            "to OUR organization — the signing entity — and must NEVER be recorded as "
+            "the vendor: " + org_entities + ". When one party to the contract matches "
+            "one of these, set it as `signing_entity` and record the OTHER party as "
+            "`vendor`.\n\n"
+        ) + text
+    return text.replace("{document_text}", document_text[:400_000])
 
 
 def _client(api_key: str | None) -> anthropic.Anthropic:
@@ -100,8 +124,8 @@ def extract_contract_data(document_text: str, prompt_template: str) -> dict:
 
     Raises ExtractionError after EXTRACTION_MAX_RETRIES failed attempts.
     """
-    prompt = prompt_template.replace("{document_text}", document_text[:400_000])
-    api_key, model = _runtime_config()
+    api_key, model, org_entities = _runtime_config()
+    prompt = build_extraction_prompt(prompt_template, document_text, org_entities)
     client = _client(api_key)
     last_error: Exception | None = None
 

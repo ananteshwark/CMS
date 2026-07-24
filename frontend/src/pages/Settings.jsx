@@ -196,6 +196,14 @@ export default function SettingsPage() {
             <input value={values.claude_model} onChange={set('claude_model')} placeholder="claude-opus-4-8" />
           </div>
         </div>
+        <label>Our organization entities — recognized as the signing entity, never the vendor</label>
+        <textarea rows={2} value={values.organization_entities} onChange={set('organization_entities')}
+          placeholder="Inventurus, TruBridge, Arai, WWMG, Western Washington" />
+        <p className="hint">
+          Comma- or newline-separated. When a contract party matches one of these names
+          (or a close variant), the extractor sets it as the signing entity and treats
+          the other party as the vendor.
+        </p>
       </div>
 
       <div className="card">
