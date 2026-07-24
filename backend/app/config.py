@@ -23,6 +23,8 @@ class Settings:
     JWT_SECRET = _env("JWT_SECRET", "change-me-in-production")
     JWT_ALGORITHM = "HS256"
     JWT_EXPIRY_MINUTES = int(_env("JWT_EXPIRY_MINUTES", "480"))
+    # Google Sign-In (OAuth client ID is public; safe to expose to the frontend)
+    GOOGLE_CLIENT_ID = _env("GOOGLE_CLIENT_ID", "")
 
     # Claude API — key is read by the anthropic SDK from ANTHROPIC_API_KEY.
     # Never expose it through any API response.

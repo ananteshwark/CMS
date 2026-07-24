@@ -263,6 +263,26 @@ database stores file *paths*, so the documents must be preserved alongside it.
 
 ---
 
+## Optional: Google Sign-In (SSO)
+
+To let users log in with their Google account:
+
+1. In Google Cloud Console → **APIs & Services → Credentials**, create an
+   **OAuth 2.0 Client ID** of type *Web application*. Add your app origin
+   (`https://cms.example.com`) under **Authorized JavaScript origins**.
+2. In the app: **Admin Settings → Google Sign-In** — enable it, paste the
+   **Client ID**, and optionally set an **allowed email domain** and turn on
+   **auto-provision** (which creates unknown users in that domain with the
+   configured default role). Save.
+3. The login page then shows a Google button. The Client ID is public; the
+   backend verifies each Google ID token server-side against it.
+
+The frontend loads Google's Identity Services script from
+`https://accounts.google.com/gsi/client`. If you add a Content-Security-Policy
+in nginx, allow `https://accounts.google.com` (script/frame) and
+`https://*.googleusercontent.com` — the default config in this runbook sets no
+CSP, so it works out of the box.
+
 ## Optional: Google Drive monitoring
 
 To ingest contracts from Google Drive in addition to (or instead of) local

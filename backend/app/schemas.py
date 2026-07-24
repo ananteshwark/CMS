@@ -9,6 +9,10 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class GoogleLoginRequest(BaseModel):
+    credential: str  # Google Identity Services ID token (JWT)
+
+
 class UserCreate(BaseModel):
     email: EmailStr
     name: str

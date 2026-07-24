@@ -103,6 +103,49 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>Google Sign-In (SSO)</h3>
+        <p className="hint">
+          Lets users sign in with their Google account. Create an OAuth 2.0 Client
+          ID (type “Web application”) in Google Cloud Console with this app's URL
+          as an authorized JavaScript origin, and paste the Client ID below. The
+          Client ID is public. Existing users are matched by email; unknown emails
+          are only created when auto-provision is on and an allowed domain is set.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+          <div>
+            <label>Google Sign-In</label>
+            <select value={values.google_auth_enabled} onChange={set('google_auth_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>OAuth Client ID</label>
+            <input value={values.google_client_id} onChange={set('google_client_id')}
+              placeholder="1234567890-abc.apps.googleusercontent.com" />
+          </div>
+          <div>
+            <label>Allowed email domain (optional, restricts sign-in)</label>
+            <input value={values.google_allowed_domain} onChange={set('google_allowed_domain')} placeholder="example.com" />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label>Auto-provision unknown users</label>
+              <select value={values.google_auto_provision} onChange={set('google_auto_provision')}>
+                <option value="false">Off</option><option value="true">On (requires domain)</option>
+              </select>
+            </div>
+            <div>
+              <label>Default role for new users</label>
+              <select value={values.google_default_role} onChange={set('google_default_role')}>
+                <option>VIEWER</option><option>VALIDATOR</option><option>ADMIN</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save Google Sign-In settings</button></div>
+      </div>
+
+      <div className="card">
         <h3>Google Drive monitoring</h3>
         <p className="hint">
           Monitors Drive folder(s) with a Google service account (read-only). New

@@ -108,6 +108,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Notifications**: email via SMTP (set `EMAIL_DRY_RUN=false` to actually send);
   the channel layer (`app/services/notifications.py`) is pluggable for
   Slack/WhatsApp/Teams.
+- **Google Sign-In (SSO)**: users can sign in with their Google account
+  alongside email/password. Admins configure the OAuth Client ID (public) in
+  Admin Settings, with an optional allowed email domain and opt-in
+  auto-provisioning (default role configurable). The backend verifies the
+  Google ID token server-side; existing users are matched by email, and unknown
+  emails are only created when auto-provision is on and a domain is set.
 - **Audit**: every field change is recorded (old → new → who → when); destructive
   actions are soft-deletes only.
 - **Dashboard search**: search contracts from the main page by vendor name

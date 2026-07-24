@@ -33,6 +33,12 @@ DEFAULTS = {
     "smtp_from": settings.SMTP_FROM,
     "smtp_tls": str(settings.SMTP_TLS).lower(),
     "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
+    # Google Sign-In for app users (client ID is public — not a secret)
+    "google_auth_enabled": "false",
+    "google_client_id": settings.GOOGLE_CLIENT_ID,
+    "google_allowed_domain": "",       # e.g. "example.com" restricts sign-in
+    "google_auto_provision": "false",  # create unknown users (requires allowed_domain)
+    "google_default_role": "VIEWER",   # role for auto-provisioned users
     # Google Drive monitoring (second ingestion source)
     "gdrive_enabled": "false",
     "gdrive_folder_ids": "",              # one Drive folder id per line

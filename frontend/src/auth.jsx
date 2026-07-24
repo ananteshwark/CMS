@@ -9,11 +9,18 @@ export function AuthProvider({ children }) {
     return raw ? JSON.parse(raw) : null
   })
 
-  async function login(email, password) {
-    const data = await api.post('/auth/login', { email, password })
+  function persist(data) {
     localStorage.setItem('cms_token', data.token)
     localStorage.setItem('cms_user', JSON.stringify(data.user))
     setUser(data.user)
+  }
+
+  async function login(email, password) {
+    persist(await api.post('/auth/login', { email, password }))
+  }
+
+  async function loginWithGoogle(credential) {
+    persist(await api.post('/auth/google', { credential }))
   }
 
   function logout() {
@@ -26,7 +33,7 @@ export function AuthProvider({ children }) {
   const canValidate = user?.role === 'ADMIN' || user?.role === 'VALIDATOR'
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAdmin, canValidate }}>
+    <AuthContext.Provider value={{ user, login, loginWithGoogle, logout, isAdmin, canValidate }}>
       {children}
     </AuthContext.Provider>
   )
