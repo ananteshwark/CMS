@@ -359,6 +359,78 @@ class TestDashboardCharts:
         assert all("month" in m and "count" in m for m in d["expiry_by_month"])
 
 
+class TestContractNotes:
+    def _seed(self):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="NoteVendor", status=ContractStatus.VALIDATED,
+                     raw_extracted={}, confidence={})
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+        return sr
+
+    def test_add_list_delete(self, client, admin_headers):
+        sr = self._seed()
+        r = client.post(f"/api/contracts/{sr}/notes", headers=admin_headers, json={"body": "Check the indemnity clause"})
+        assert r.status_code == 200, r.text
+        nid = r.json()["id"]
+        listed = client.get(f"/api/contracts/{sr}/notes", headers=admin_headers).json()
+        assert len(listed) == 1 and listed[0]["body"] == "Check the indemnity clause"
+        assert listed[0]["author"]
+        assert client.delete(f"/api/contracts/{sr}/notes/{nid}", headers=admin_headers).status_code == 200
+        assert client.get(f"/api/contracts/{sr}/notes", headers=admin_headers).json() == []
+
+    def test_empty_note_rejected(self, client, admin_headers):
+        sr = self._seed()
+        assert client.post(f"/api/contracts/{sr}/notes", headers=admin_headers, json={"body": ""}).status_code == 422
+
+    def test_viewer_can_read_but_not_write(self, client, admin_headers):
+        sr = self._seed()
+        email = _new_email()
+        client.post("/api/auth/users", headers=admin_headers,
+                    json={"email": email, "name": "V", "password": "viewer12345", "role": "VIEWER"})
+        token = client.post("/api/auth/login", json={"email": email, "password": "viewer12345"}).json()["token"]
+        h = {"Authorization": f"Bearer {token}"}
+        assert client.get(f"/api/contracts/{sr}/notes", headers=h).status_code == 200
+        assert client.post(f"/api/contracts/{sr}/notes", headers=h, json={"body": "x"}).status_code == 403
+
+
+class TestFailureAlerts:
+    def test_email_recipients_and_enabled_flag(self, client):
+        from app.database import SessionLocal
+        from app.models import IngestionFile
+        from app.services import failure_alerts, notifications
+        from app.services.settings_store import set_setting
+
+        db = SessionLocal()
+        set_setting(db, "failure_alerts_enabled", "true")
+        set_setting(db, "failure_alert_emails", "ops@example.com")
+        set_setting(db, "failure_alert_webhook", "")
+        db.commit()
+        rec = IngestionFile(path="/x/bad.pdf", filename="bad.pdf", sha256="hh")
+        db.add(rec); db.commit()
+
+        sent = []
+        original = notifications.CHANNELS["email"].send
+        notifications.CHANNELS["email"].send = lambda to, subject, body, cc=None: sent.append((to, subject))
+        try:
+            failure_alerts.notify_extraction_failure(db, rec, "boom")
+            assert sent and "ops@example.com" in sent[0][0]
+            assert "bad.pdf" in sent[0][1]
+
+            # disabled -> no alert
+            sent.clear()
+            set_setting(db, "failure_alerts_enabled", "false"); db.commit()
+            failure_alerts.notify_extraction_failure(db, rec, "boom")
+            assert sent == []
+        finally:
+            notifications.CHANNELS["email"].send = original
+            set_setting(db, "failure_alerts_enabled", "true")
+            set_setting(db, "failure_alert_emails", "")
+            db.commit()
+            db.close()
+
+
 class TestHealth:
     def test_liveness(self, client):
         assert client.get("/api/health").json()["status"] == "ok"

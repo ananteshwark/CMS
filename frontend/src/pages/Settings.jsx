@@ -278,6 +278,26 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>Extraction failure alerts</h3>
+        <p className="hint">Notify admins by email (and optionally a webhook) when a document fails extraction.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+          <div>
+            <label>Failure alerts</label>
+            <select value={values.failure_alerts_enabled} onChange={set('failure_alerts_enabled')}>
+              <option value="true">Enabled</option><option value="false">Disabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Alert recipients (comma-separated; blank = all admins)</label>
+            <input value={values.failure_alert_emails} onChange={set('failure_alert_emails')} placeholder="ops@example.com, lead@example.com" />
+          </div>
+        </div>
+        <label>Webhook URL (optional — receives a JSON POST per failure)</label>
+        <input value={values.failure_alert_webhook} onChange={set('failure_alert_webhook')} placeholder="https://hooks.example.com/cms-failures" />
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save alert settings</button></div>
+      </div>
+
+      <div className="card">
         <h3>Validation &amp; reminders</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>

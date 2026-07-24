@@ -36,6 +36,10 @@ DEFAULTS = {
     "smtp_from": settings.SMTP_FROM,
     "smtp_tls": str(settings.SMTP_TLS).lower(),
     "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
+    # Extraction-failure alerts
+    "failure_alerts_enabled": "true",
+    "failure_alert_emails": "",       # blank = all active admins
+    "failure_alert_webhook": "",      # optional URL to POST failure events
     # Google Sign-In for app users (client ID is public — not a secret)
     "google_auth_enabled": "false",
     "google_client_id": settings.GOOGLE_CLIENT_ID,

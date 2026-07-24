@@ -47,24 +47,18 @@ def process_file(ingestion_id: int) -> None:
         try:
             text = extract_text(record.path)
         except (TextExtractionError, OSError) as exc:
-            record.status = IngestionStatus.FAILED
-            record.error = f"Text extraction failed: {exc}"
-            db.commit()
+            _mark_failed(db, record, f"Text extraction failed: {exc}")
             return
 
         prompt = get_active_prompt(db)
         if prompt is None:
-            record.status = IngestionStatus.FAILED
-            record.error = "No active extraction prompt template configured"
-            db.commit()
+            _mark_failed(db, record, "No active extraction prompt template configured")
             return
 
         try:
             result = extract_contract_data(text, prompt.content)
         except ExtractionError as exc:
-            record.status = IngestionStatus.FAILED
-            record.error = str(exc)
-            db.commit()
+            _mark_failed(db, record, str(exc))
             return
 
         record.status = IngestionStatus.EXTRACTED
@@ -129,11 +123,22 @@ def process_file(ingestion_id: int) -> None:
         db.rollback()
         record = db.get(IngestionFile, ingestion_id)
         if record is not None:
-            record.status = IngestionStatus.FAILED
-            record.error = "Internal error during extraction (see server logs)"
-            db.commit()
+            _mark_failed(db, record, "Internal error during extraction (see server logs)")
     finally:
         db.close()
+
+
+def _mark_failed(db, record, message: str) -> None:
+    """Mark an ingestion record FAILED, persist it, and alert admins (best-effort)."""
+    record.status = IngestionStatus.FAILED
+    record.error = message
+    db.commit()
+    try:
+        from .failure_alerts import notify_extraction_failure
+
+        notify_extraction_failure(db, record, message)
+    except Exception:
+        log.exception("Extraction-failure alert error for ingestion %s", record.id)
 
 
 def _worker_loop():

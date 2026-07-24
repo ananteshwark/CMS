@@ -129,6 +129,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Dashboard charts**: dependency-free bar charts for the 12-month expiry
   trend, contracts-by-department, and contract-value-by-department, alongside
   the existing stat tiles and expiry tables.
+- **Contract notes**: validators/admins can leave collaboration notes on a
+  contract (author + timestamp; author or admin can delete); viewers read-only.
+- **Extraction-failure alerts**: when a document fails extraction, admins are
+  notified by email (configurable recipients, defaulting to all admins) and
+  optionally via a webhook JSON POST — configured in Admin Settings.
 - **Bulk actions in the validation queue**: select many pending contracts and
   bulk-assign a department, bulk-reject, or bulk-validate (only rows with all
   mandatory fields validate; the rest are reported as skipped).

@@ -39,6 +39,10 @@ class EmailTestRequest(BaseModel):
     to: EmailStr
 
 
+class NoteIn(BaseModel):
+    body: str = Field(min_length=1)
+
+
 class DepartmentIn(BaseModel):
     name: str
     default_recipient_email: EmailStr | None = None

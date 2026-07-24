@@ -14,6 +14,7 @@ from ..models import (
     AuditLog,
     Contract,
     ContractAttachment,
+    ContractNote,
     ContractRecipient,
     ContractStatus,
     Department,
@@ -22,6 +23,7 @@ from ..models import (
     IngestionStatus,
     LifecycleStatus,
     User,
+    UserRole,
     Vendor,
     utcnow,
 )
@@ -29,6 +31,7 @@ from ..schemas import (
     BulkContractAction,
     ContractUpdate,
     LifecycleRequest,
+    NoteIn,
     RecipientsUpdate,
     RejectRequest,
     ReminderOverride,
@@ -535,6 +538,54 @@ def delete_attachment(
         raise HTTPException(404, "Attachment not found")
     attachment.deleted_at = utcnow()  # soft delete
     log_action(db, "contract", sr_no, "REMOVE_ATTACHMENT", user_id=user.id, old_value=attachment.filename)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{sr_no}/notes")
+def list_notes(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(ContractNote, User)
+        .outerjoin(User, ContractNote.author_id == User.id)
+        .filter(ContractNote.contract_id == sr_no, ContractNote.deleted_at.is_(None))
+        .order_by(ContractNote.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": n.id, "body": n.body, "author": u.name if u else None,
+            "author_id": n.author_id, "created_at": n.created_at.isoformat() if n.created_at else None,
+        }
+        for n, u in rows
+    ]
+
+
+@router.post("/{sr_no}/notes")
+def add_note(
+    sr_no: int, payload: NoteIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    _get_contract(db, sr_no)
+    note = ContractNote(contract_id=sr_no, author_id=user.id, body=payload.body.strip())
+    db.add(note)
+    db.flush()
+    log_action(db, "contract", sr_no, "ADD_NOTE", user_id=user.id)
+    db.commit()
+    return {"id": note.id, "body": note.body, "author": user.name,
+            "author_id": user.id, "created_at": note.created_at.isoformat()}
+
+
+@router.delete("/{sr_no}/notes/{note_id}")
+def delete_note(
+    sr_no: int, note_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    note = db.get(ContractNote, note_id)
+    if note is None or note.deleted_at is not None or note.contract_id != sr_no:
+        raise HTTPException(404, "Note not found")
+    if note.author_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(403, "Only the author or an administrator can delete this note")
+    note.deleted_at = utcnow()  # soft delete
+    log_action(db, "contract", sr_no, "DELETE_NOTE", user_id=user.id)
     db.commit()
     return {"ok": True}
 

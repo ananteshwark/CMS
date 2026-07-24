@@ -5,7 +5,7 @@ import { useAuth } from '../auth'
 
 export default function ContractDetail() {
   const { srNo } = useParams()
-  const { canValidate } = useAuth()
+  const { canValidate, user, isAdmin } = useAuth()
   const [c, setC] = useState(null)
   const [audit, setAudit] = useState([])
   const [reminderLog, setReminderLog] = useState([])
@@ -18,6 +18,8 @@ export default function ContractDetail() {
   const [attachments, setAttachments] = useState([])
   const [attachKind, setAttachKind] = useState('amendment')
   const [attachFile, setAttachFile] = useState(null)
+  const [notes, setNotes] = useState([])
+  const [newNote, setNewNote] = useState('')
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -30,9 +32,26 @@ export default function ContractDetail() {
     }).catch((e) => setError(e.message))
     api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
     api.get(`/contracts/${srNo}/attachments`).then(setAttachments).catch(() => {})
+    api.get(`/contracts/${srNo}/notes`).then(setNotes).catch(() => {})
     api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
     api.get('/rules').then(setRules).catch(() => {})
   }, [srNo])
+
+  async function addNote() {
+    if (!newNote.trim()) return
+    try {
+      await api.post(`/contracts/${srNo}/notes`, { body: newNote.trim() })
+      setNewNote('')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteNote(id) {
+    try {
+      await api.del(`/contracts/${srNo}/notes/${id}`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
 
   async function uploadAttachment() {
     if (!attachFile) return
@@ -184,6 +203,28 @@ export default function ContractDetail() {
                 <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
               </div>
             )}
+          </div>
+
+          <div className="card">
+            <h3>Notes</h3>
+            {canValidate && (
+              <div style={{ marginBottom: 10 }}>
+                <textarea rows={2} placeholder="Add a note for other validators…" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
+                <div style={{ marginTop: 6 }}><button disabled={!newNote.trim()} onClick={addNote}>Add note</button></div>
+              </div>
+            )}
+            {notes.length === 0 && <p className="hint">No notes yet.</p>}
+            {notes.map((n) => (
+              <div key={n.id} style={{ borderTop: '1px solid #eef2f6', padding: '8px 0' }}>
+                <div style={{ fontSize: 12, color: '#64748b' }}>
+                  <b>{n.author || 'system'}</b> · {new Date(n.created_at).toLocaleString()}
+                  {(isAdmin || n.author_id === user.id) && canValidate && (
+                    <button className="danger" style={{ float: 'right', padding: '1px 8px' }} onClick={() => deleteNote(n.id)}>×</button>
+                  )}
+                </div>
+                <div style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>
+              </div>
+            ))}
           </div>
 
           <div className="card">
