@@ -250,6 +250,10 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Security**: repeated failed logins for an email are throttled after a
   configurable threshold (`LOGIN_MAX_ATTEMPTS`, default 5) for a lockout window
   (`LOGIN_LOCKOUT_MINUTES`, default 15), returning HTTP 429 with Retry-After.
+- **Validator workload**: the Dashboard shows a workload table grouping
+  pending-validation contracts by assignee (plus the unassigned backlog), with
+  a "stale" count for items waiting more than 7 days, so leads can rebalance
+  work.
 - **Dashboard search**: search contracts from the main page by vendor name
   (matches the vendor master and raw extracted names) and/or by expiry month.
 - **Multiple watched folders**: Admin Settings accepts one folder per line;

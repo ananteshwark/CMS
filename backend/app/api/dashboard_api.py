@@ -20,6 +20,52 @@ from ..serializers import contract_out, ingestion_out
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+@router.get("/workload")
+def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Validator workload: pending-validation contracts grouped by assignee,
+    with the count aging past 7 days, plus the unassigned backlog."""
+    today = date.today()
+    stale_before = today - timedelta(days=7)
+
+    pending = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.PENDING_VALIDATION)
+        .filter(Contract.deleted_at.is_(None))
+        .all()
+    )
+
+    buckets: dict = {}
+    for c in pending:
+        key = c.assignee_id  # None = unassigned
+        b = buckets.setdefault(key, {"pending": 0, "stale": 0, "with_end_date": 0})
+        b["pending"] += 1
+        created = c.created_at.date() if c.created_at else today
+        if created < stale_before:
+            b["stale"] += 1
+        if c.end_date is not None:
+            b["with_end_date"] += 1
+
+    names = {
+        u.id: u.name
+        for u in db.query(User).filter(User.id.in_([k for k in buckets if k is not None])).all()
+    } if buckets else {}
+
+    rows = []
+    for key, b in buckets.items():
+        rows.append({
+            "assignee_id": key,
+            "assignee_name": names.get(key) if key is not None else None,
+            "unassigned": key is None,
+            **b,
+        })
+    rows.sort(key=lambda r: (r["unassigned"], -r["pending"]))
+    return {
+        "total_pending": len(pending),
+        "unassigned_pending": sum(b["pending"] for k, b in buckets.items() if k is None),
+        "rows": rows,
+    }
+
+
 @router.get("")
 def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     today = date.today()

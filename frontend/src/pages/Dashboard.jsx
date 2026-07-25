@@ -104,6 +104,34 @@ function SavedViews() {
   )
 }
 
+function Workload() {
+  const [wl, setWl] = useState(null)
+  useEffect(() => { api.get('/dashboard/workload').then(setWl).catch(() => {}) }, [])
+  if (!wl || wl.total_pending === 0) return null
+  return (
+    <div className="card">
+      <h3>Validator workload</h3>
+      <p className="hint">
+        {wl.total_pending} pending validation{wl.unassigned_pending ? ` · ${wl.unassigned_pending} unassigned` : ''}.
+        “Stale” = waiting more than 7 days.
+      </p>
+      <table className="grid">
+        <thead><tr><th>Assignee</th><th>Pending</th><th>Stale (&gt;7d)</th><th>With end date</th></tr></thead>
+        <tbody>
+          {wl.rows.map((r) => (
+            <tr key={r.assignee_id ?? 'unassigned'}>
+              <td>{r.unassigned ? <em>Unassigned</em> : r.assignee_name}</td>
+              <td>{r.pending}</td>
+              <td>{r.stale > 0 ? <span className="badge warn">{r.stale}</span> : r.stale}</td>
+              <td>{r.with_end_date}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -121,6 +149,7 @@ export default function Dashboard() {
     <div>
       <h2>Dashboard</h2>
       <SavedViews />
+      <Workload />
       <ContractSearch />
       <div className="statgrid">
         <div className="stat">
