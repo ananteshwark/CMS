@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import BarChart from '../components/BarChart'
+
+const inr = (v) => `₹${Number(v).toLocaleString('en-IN')}`
 
 export default function Reports() {
   const [departments, setDepartments] = useState([])
   const [spend, setSpend] = useState([])
+  const [analytics, setAnalytics] = useState(null)
   const [days, setDays] = useState(90)
   const [deptId, setDeptId] = useState('')
   const [q, setQ] = useState('')
@@ -14,6 +18,7 @@ export default function Reports() {
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/reports/vendor-spend').then(setSpend).catch((e) => setError(e.message))
+    api.get('/reports/value-analytics').then(setAnalytics).catch(() => {})
   }, [])
 
   async function doSearch(e) {
@@ -63,6 +68,48 @@ export default function Reports() {
           </>
         )}
       </div>
+
+      {analytics && (
+        <div className="card">
+          <h3>Contract value analytics</h3>
+          <div className="statgrid">
+            <div className="stat"><div className="num">{inr(analytics.total_value)}</div><div className="label">Total active contract value</div></div>
+            <div className="stat"><div className="num">{analytics.total_count}</div><div className="label">Active validated contracts</div></div>
+          </div>
+          <div className="split">
+            <div className="pane">
+              <h4>Value by department</h4>
+              <BarChart data={analytics.by_department.map((d) => ({ label: d.label, value: d.value }))} format={inr} />
+            </div>
+            <div className="pane">
+              <h4>Value by contract type</h4>
+              <BarChart data={analytics.by_type.map((d) => ({ label: d.label, value: d.value }))} format={inr} />
+            </div>
+          </div>
+          <h4 style={{ marginTop: 12 }}>Expiring value over the next 12 months</h4>
+          <BarChart
+            data={analytics.expiring_value_by_month.map((m) => ({
+              label: new Date(`${m.month}-01`).toLocaleString('default', { month: 'short', year: '2-digit' }),
+              value: m.value,
+            }))}
+            format={inr}
+          />
+          <h4 style={{ marginTop: 12 }}>Top vendors by value</h4>
+          <table className="grid">
+            <thead><tr><th>Vendor</th><th>Contracts</th><th>Total value</th></tr></thead>
+            <tbody>
+              {analytics.top_vendors.map((v) => (
+                <tr key={v.vendor_id}>
+                  <td><Link to={`/vendors/${v.vendor_id}`}>{v.label}</Link></td>
+                  <td>{v.count}</td>
+                  <td>{inr(v.value)}</td>
+                </tr>
+              ))}
+              {analytics.top_vendors.length === 0 && <tr><td colSpan={3} className="hint">No valued contracts yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <h3>Exports (15-column register format)</h3>

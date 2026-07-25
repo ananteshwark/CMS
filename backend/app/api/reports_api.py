@@ -82,6 +82,85 @@ def vendor_spend(db: Session = Depends(get_db), _: User = Depends(require_viewer
     ]
 
 
+@router.get("/reports/value-analytics")
+def value_analytics(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Contract-value analytics over active (validated, non-deleted) contracts:
+    totals, value by department and by type, top vendors, and the value of
+    contracts expiring per month over the next 12 months."""
+    from ..models import ContractStatus as CS
+    from ..models import LifecycleStatus
+
+    active = (
+        _base_query(db)
+        .filter(Contract.status == CS.VALIDATED)
+        .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
+    )
+
+    total_value = float(active.with_entities(func.coalesce(func.sum(Contract.contract_value), 0)).scalar() or 0)
+    total_count = active.count()
+
+    by_department = [
+        {"label": name or "(unassigned)", "value": float(value or 0), "count": count}
+        for name, count, value in (
+            active.outerjoin(Department, Contract.department_id == Department.id)
+            .with_entities(Department.name, func.count(Contract.sr_no),
+                           func.coalesce(func.sum(Contract.contract_value), 0))
+            .group_by(Department.name)
+            .order_by(func.sum(Contract.contract_value).desc())
+            .all()
+        )
+    ]
+
+    by_type = [
+        {"label": ctype or "(untyped)", "value": float(value or 0), "count": count}
+        for ctype, count, value in (
+            active.with_entities(Contract.contract_type, func.count(Contract.sr_no),
+                                 func.coalesce(func.sum(Contract.contract_value), 0))
+            .group_by(Contract.contract_type)
+            .order_by(func.sum(Contract.contract_value).desc())
+            .all()
+        )
+    ]
+
+    top_vendors = [
+        {"vendor_id": vid, "label": name, "value": float(value or 0), "count": count}
+        for vid, name, count, value in (
+            active.join(Vendor, Contract.vendor_id == Vendor.id)
+            .with_entities(Vendor.id, Vendor.name, func.count(Contract.sr_no),
+                           func.coalesce(func.sum(Contract.contract_value), 0))
+            .group_by(Vendor.id, Vendor.name)
+            .order_by(func.sum(Contract.contract_value).desc())
+            .limit(10)
+            .all()
+        )
+    ]
+
+    # Value of contracts expiring per month for the next 12 months
+    today = date.today()
+    month_keys = []
+    y, mo = today.year, today.month
+    for _i in range(12):
+        month_keys.append(f"{y:04d}-{mo:02d}")
+        mo += 1
+        if mo > 12:
+            mo, y = 1, y + 1
+    month_value = {k: 0.0 for k in month_keys}
+    for c in active.filter(Contract.end_date.isnot(None)).filter(Contract.end_date >= today).all():
+        key = c.end_date.strftime("%Y-%m")
+        if key in month_value and c.contract_value is not None:
+            month_value[key] += float(c.contract_value)
+    expiring_value_by_month = [{"month": k, "value": month_value[k]} for k in month_keys]
+
+    return {
+        "total_value": total_value,
+        "total_count": total_count,
+        "by_department": by_department,
+        "by_type": by_type,
+        "top_vendors": top_vendors,
+        "expiring_value_by_month": expiring_value_by_month,
+    }
+
+
 @router.get("/search")
 def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Global search across vendors, PO numbers, departments and contract services."""

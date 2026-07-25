@@ -129,6 +129,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Dashboard charts**: dependency-free bar charts for the 12-month expiry
   trend, contracts-by-department, and contract-value-by-department, alongside
   the existing stat tiles and expiry tables.
+- **Contract value analytics**: the Reports screen shows spend analytics over
+  active contracts — total value and count, value by department and by
+  contract type, the value of contracts expiring per month over the next 12
+  months, and the top vendors by value — all from a single
+  `/reports/value-analytics` endpoint.
 - **Contract notes**: validators/admins can leave collaboration notes on a
   contract (author + timestamp; author or admin can delete); viewers read-only.
 - **Reminder log CSV export**: the reminder log (global on the Reminder Rules
