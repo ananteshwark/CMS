@@ -49,6 +49,14 @@ export const api = {
   fileUrl(path) {
     return BASE + path
   },
+  // Fetch a protected file (sends the auth header) and return an object URL +
+  // its content type, for inline preview. Caller must revoke the URL.
+  async blobUrl(path) {
+    const res = await request(path)
+    const contentType = res.headers.get('content-type') || ''
+    const blob = await res.blob()
+    return { url: URL.createObjectURL(blob), contentType }
+  },
   authHeader() {
     return { Authorization: `Bearer ${token()}` }
   },

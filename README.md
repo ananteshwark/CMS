@@ -121,8 +121,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   if new); complete rows import as validated, incomplete rows go to the
   validation queue. Includes a dry-run preview with per-row error reporting.
 - **Document attachments**: attach additional documents (amendments, annexures,
-  signed copies) to a contract beyond the primary document — list, download,
-  soft-delete.
+  signed copies) to a contract beyond the primary document — list, preview,
+  download, soft-delete. The primary document and each attachment can be
+  **previewed inline** (images and PDFs) without leaving the contract detail;
+  files are fetched with the auth header and rendered from an in-memory blob,
+  so nothing bypasses access control.
 - **Full-text search**: the extracted/OCR'd document body is stored and
   searchable — global search returns document-text matches with a highlighted
   snippet, and the Contracts list has an "in document text" toggle.

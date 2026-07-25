@@ -26,6 +26,7 @@ export default function ContractDetail() {
   const [allTags, setAllTags] = useState([])
   const [typeDraft, setTypeDraft] = useState('')
   const [tagDraft, setTagDraft] = useState([])   // selected tag ids
+  const [preview, setPreview] = useState(null)   // { name, url, kind } | 'loading'
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -47,6 +48,37 @@ export default function ContractDetail() {
     api.get('/contracts/types').then((r) => setAllTypes(r.types)).catch(() => {})
     api.get('/tags').then(setAllTags).catch(() => {})
   }, [srNo])
+
+  function closePreview() {
+    setPreview((p) => {
+      if (p && p.url) URL.revokeObjectURL(p.url)
+      return null
+    })
+  }
+
+  async function openPreview(path, name) {
+    closePreview()
+    setPreview('loading')
+    try {
+      const { url, contentType } = await api.blobUrl(path)
+      const lower = (name || '').toLowerCase()
+      const kind = contentType.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/.test(lower) ? 'image'
+        : contentType.includes('pdf') || lower.endsWith('.pdf') ? 'pdf'
+          : 'other'
+      if (kind === 'other') {
+        URL.revokeObjectURL(url)
+        setPreview({ name, url: null, kind })
+      } else {
+        setPreview({ name, url, kind })
+      }
+    } catch (e) {
+      setPreview(null)
+      setError(e.message)
+    }
+  }
+
+  // Revoke any object URL when leaving the page
+  useEffect(() => () => { if (preview && preview.url) URL.revokeObjectURL(preview.url) }, [preview])
 
   async function saveCategorization() {
     setError(null)
@@ -176,8 +208,25 @@ export default function ContractDetail() {
           </button>
         )}
         <span className="spacer" />
-        <a className="btn secondary" href={api.fileUrl(`/contracts/${srNo}/file`)} target="_blank" rel="noreferrer">Open document</a>
+        {c.contract_link && <>
+          <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Preview document</button>
+          <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Download</button>
+        </>}
       </div>
+
+      {preview === 'loading' && <div className="card"><p className="hint">Loading preview…</p></div>}
+      {preview && preview !== 'loading' && (
+        <div className="card">
+          <div className="toolbar" style={{ marginTop: 0 }}>
+            <h3 style={{ margin: 0 }}>Preview — {preview.name}</h3>
+            <span className="spacer" />
+            <button className="secondary" onClick={closePreview}>Close</button>
+          </div>
+          {preview.kind === 'image' && <img src={preview.url} alt={preview.name} style={{ maxWidth: '100%', borderRadius: 6 }} />}
+          {preview.kind === 'pdf' && <iframe src={preview.url} title={preview.name} style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />}
+          {preview.kind === 'other' && <p className="hint">No inline preview available for this file type — use the download link.</p>}
+        </div>
+      )}
 
       <div className="split">
         <div className="pane card">
@@ -211,16 +260,22 @@ export default function ContractDetail() {
         <div className="pane">
           <div className="card">
             <h3>Documents &amp; attachments</h3>
-            <p className="hint">Primary document: {c.contract_link ? <a href={api.fileUrl(`/contracts/${srNo}/file`)} target="_blank" rel="noreferrer">open</a> : '— none —'}</p>
+            <p className="hint">Primary document: {c.contract_link ? c.contract_link.split('/').pop() : '— none —'}</p>
             <table className="grid">
               <thead><tr><th>File</th><th>Kind</th><th>Added by</th><th></th></tr></thead>
               <tbody>
                 {attachments.map((a) => (
                   <tr key={a.id}>
-                    <td><a href={api.fileUrl(`/contracts/${srNo}/attachments/${a.id}/file`)} target="_blank" rel="noreferrer">{a.filename}</a></td>
+                    <td>{a.filename}</td>
                     <td><span className="badge">{a.kind}</span></td>
                     <td>{a.uploaded_by || '—'}</td>
-                    <td>{canValidate && <button className="danger" onClick={() => deleteAttachment(a.id)}>×</button>}</td>
+                    <td>
+                      <div className="toolbar" style={{ margin: 0 }}>
+                        <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>Preview</button>
+                        <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>Download</button>
+                        {canValidate && <button className="danger" onClick={() => deleteAttachment(a.id)}>×</button>}
+                      </div>
+                    </td>
                   </tr>
                 ))}
                 {attachments.length === 0 && <tr><td colSpan={4} className="hint">No additional attachments.</td></tr>}
