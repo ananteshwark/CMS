@@ -52,6 +52,9 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
     if "reminder_run_time" in payload.values:
         from ..services.scheduler import reschedule
         reschedule()
+    if {"digest_frequency", "digest_day_of_week", "digest_time"} & set(payload.values):
+        from ..services.scheduler import reschedule_digest
+        reschedule_digest()
     return all_settings(db)
 
 
@@ -75,6 +78,17 @@ def email_test(payload: EmailTestRequest, db: Session = Depends(get_db), _: User
     dry_run = get_setting(db, "email_dry_run") == "true"
     return {"ok": True, "dry_run": dry_run,
             "detail": "Dry-run mode is on — the email was logged, not sent." if dry_run else "Test email sent."}
+
+
+@router.post("/digest-now")
+def send_digest_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Build and send the summary digest immediately (forced, ignoring the
+    'nothing to report' skip), for previewing/testing the configuration."""
+    from ..services.digest import send_digest
+
+    result = send_digest(db, force=True)
+    result["dry_run"] = get_setting(db, "email_dry_run") == "true"
+    return result
 
 
 @router.post("/gdrive/poll-now")

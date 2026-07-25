@@ -88,6 +88,20 @@ export default function SettingsPage() {
     } catch (e) { setError(e.message) }
   }
 
+  async function sendDigestNow() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/digest-now')
+      const s = res.summary || {}
+      if (res.sent) {
+        setMessage(`Digest ${res.dry_run ? 'logged (dry-run)' : 'sent'} — `
+          + `${s.pending} pending, ${s.expiring} expiring, ${s.failed} failed`)
+      } else {
+        setMessage(`Digest not sent: ${res.reason}`)
+      }
+    } catch (e) { setError(e.message) }
+  }
+
   async function sendTestEmail() {
     setError(null)
     try {
@@ -295,6 +309,48 @@ export default function SettingsPage() {
         <label>Webhook URL (optional — receives a JSON POST per failure)</label>
         <input value={values.failure_alert_webhook} onChange={set('failure_alert_webhook')} placeholder="https://hooks.example.com/cms-failures" />
         <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save alert settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Scheduled digest email</h3>
+        <p className="hint">
+          A recurring summary of what needs attention — contracts awaiting
+          validation, contracts expiring within 30 days, and documents that
+          failed extraction — emailed to the recipients below (blank = all
+          admins). Uses the SMTP settings above.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Digest</label>
+            <select value={values.digest_enabled} onChange={set('digest_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Frequency</label>
+            <select value={values.digest_frequency} onChange={set('digest_frequency')}>
+              <option value="daily">Daily</option><option value="weekly">Weekly</option>
+            </select>
+          </div>
+          <div>
+            <label>Day (weekly only)</label>
+            <select value={values.digest_day_of_week} onChange={set('digest_day_of_week')}
+              disabled={values.digest_frequency !== 'weekly'}>
+              {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+                .map((d, i) => <option key={i} value={i}>{d}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>Send time (HH:MM, Asia/Kolkata)</label>
+            <input value={values.digest_time} onChange={set('digest_time')} placeholder="08:00" />
+          </div>
+        </div>
+        <label>Recipients (comma-separated; blank = all admins)</label>
+        <input value={values.digest_recipients} onChange={set('digest_recipients')} placeholder="manager@example.com, ops@example.com" />
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save digest settings</button>
+          <button className="secondary" onClick={sendDigestNow}>Send digest now</button>
+        </div>
       </div>
 
       <div className="card">

@@ -131,6 +131,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   the existing stat tiles and expiry tables.
 - **Contract notes**: validators/admins can leave collaboration notes on a
   contract (author + timestamp; author or admin can delete); viewers read-only.
+- **Scheduled digest email**: an optional daily or weekly rollup emailed to
+  admins/managers summarizing what needs attention — contracts awaiting
+  validation, contracts expiring within 30 days, and documents that failed
+  extraction — with deep links to each record. Frequency, day-of-week, send
+  time and recipients are admin-configurable; a second APScheduler job runs it
+  (rescheduled live on change), and "Send digest now" previews it on demand.
 - **Extraction-failure alerts**: when a document fails extraction, admins are
   notified by email (configurable recipients, defaulting to all admins) and
   optionally via a webhook JSON POST — configured in Admin Settings.

@@ -36,6 +36,12 @@ DEFAULTS = {
     "smtp_from": settings.SMTP_FROM,
     "smtp_tls": str(settings.SMTP_TLS).lower(),
     "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
+    # Scheduled summary ("digest") email
+    "digest_enabled": "false",
+    "digest_frequency": "daily",       # 'daily' | 'weekly'
+    "digest_day_of_week": "0",         # weekly only: 0=Mon … 6=Sun
+    "digest_time": "08:00",            # HH:MM in the app timezone
+    "digest_recipients": "",           # blank = all active admins
     # Extraction-failure alerts
     "failure_alerts_enabled": "true",
     "failure_alert_emails": "",       # blank = all active admins
