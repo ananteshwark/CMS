@@ -220,6 +220,14 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   auto-provisioning (default role configurable). The backend verifies the
   Google ID token server-side; existing users are matched by email, and unknown
   emails are only created when auto-provision is on and a domain is set.
+- **Data retention**: an admin **Data Retention** screen lists soft-deleted
+  contracts, vendors and departments with counts, and lets an admin **restore**
+  them (clear the soft-delete) or **permanently purge** them. Purge is a
+  guarded hard delete — it cascades a contract's dependent rows (attachments,
+  notes, recipients, tag links, reminder logs, duplicate candidates, and
+  nulls ingestion/renewal references) and refuses to purge a vendor or
+  department still referenced by a live contract. Every restore/purge is
+  audited.
 - **Audit**: every field change is recorded (old → new → who → when); destructive
   actions are soft-deletes only. Admins get an organization-wide **Audit Log**
   screen (filter by entity type/action, paginated) alongside the per-contract

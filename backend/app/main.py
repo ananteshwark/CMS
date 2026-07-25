@@ -20,6 +20,7 @@ from .api import (
     duplicates_api,
     ingestion_api,
     reports_api,
+    retention_api,
     rules_api,
     saved_filters_api,
     settings_api,
@@ -101,6 +102,7 @@ for router in (
     settings_api.router,
     tags_api.router,
     saved_filters_api.router,
+    retention_api.router,
     audit_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)

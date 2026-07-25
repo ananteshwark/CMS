@@ -100,6 +100,11 @@ class SnoozeRequest(BaseModel):
     until: date | None = None  # …or an explicit date; both null clears the snooze
 
 
+class RetentionAction(BaseModel):
+    entity_type: str  # contract | vendor | department
+    id: int
+
+
 class ValidateRequest(ContractUpdate):
     # When true, save even though potential duplicates were reported
     force: bool = False

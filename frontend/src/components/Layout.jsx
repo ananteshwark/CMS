@@ -61,6 +61,7 @@ export default function Layout({ children }) {
           <NavLink to="/rules">Reminder Rules</NavLink>
           <NavLink to="/reports">Reports</NavLink>
           {isAdmin && <NavLink to="/audit">Audit Log</NavLink>}
+          {isAdmin && <NavLink to="/retention">Data Retention</NavLink>}
           {isAdmin && <NavLink to="/settings">Admin Settings</NavLink>}
         </nav>
         <div className="userbox">
