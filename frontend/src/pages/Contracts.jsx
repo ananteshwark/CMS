@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 
 export default function Contracts() {
   const { canValidate } = useAuth()
+  const [searchParams] = useSearchParams()
+  const init = (k) => searchParams.get(k) || ''
   const [data, setData] = useState({ total: 0, items: [] })
   const [departments, setDepartments] = useState([])
   const [types, setTypes] = useState([])
   const [tags, setTags] = useState([])
-  const [status, setStatus] = useState('')
-  const [deptId, setDeptId] = useState('')
-  const [ctype, setCtype] = useState('')
-  const [tagId, setTagId] = useState('')
-  const [q, setQ] = useState('')
-  const [inText, setInText] = useState(false)
+  const [status, setStatus] = useState(init('status'))
+  const [deptId, setDeptId] = useState(init('department_id'))
+  const [ctype, setCtype] = useState(init('contract_type'))
+  const [tagId, setTagId] = useState(init('tag_id'))
+  const [q, setQ] = useState(init('q'))
+  const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [page, setPage] = useState(0)
   const [savedFilters, setSavedFilters] = useState([])
   const [error, setError] = useState(null)

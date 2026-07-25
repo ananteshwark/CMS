@@ -82,6 +82,28 @@ function ContractSearch() {
   )
 }
 
+function toQuery(params) {
+  const p = new URLSearchParams()
+  Object.entries(params || {}).forEach(([k, v]) => { if (v !== '' && v != null) p.set(k, v) })
+  return p.toString()
+}
+
+function SavedViews() {
+  const [views, setViews] = useState([])
+  useEffect(() => { api.get('/saved-filters').then(setViews).catch(() => {}) }, [])
+  if (views.length === 0) return null
+  return (
+    <div className="card">
+      <h3>Saved views</h3>
+      <div className="toolbar" style={{ margin: 0 }}>
+        {views.map((v) => (
+          <Link key={v.id} className="btn secondary" to={`/contracts?${toQuery(v.params)}`}>{v.name}</Link>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -98,6 +120,7 @@ export default function Dashboard() {
   return (
     <div>
       <h2>Dashboard</h2>
+      <SavedViews />
       <ContractSearch />
       <div className="statgrid">
         <div className="stat">

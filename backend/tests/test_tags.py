@@ -107,6 +107,27 @@ class TestTags:
         assert client.post("/api/contracts/bulk", headers=admin_headers, json={
             "sr_nos": [sr1], "action": "add_tags", "tag_ids": []}).status_code == 400
 
+    def test_bulk_set_type(self, client, admin_headers):
+        sr1, sr2 = self._contract(), self._contract()
+        r = client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1, sr2], "action": "set_type", "contract_type": "MSA",
+        })
+        assert r.status_code == 200 and r.json()["updated_count"] == 2
+        for sr in (sr1, sr2):
+            assert client.get(f"/api/contracts/{sr}", headers=admin_headers).json()["contract_type"] == "MSA"
+
+        # re-applying the same type is a no-op
+        r2 = client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1], "action": "set_type", "contract_type": "MSA"})
+        assert r2.json()["updated_count"] == 0
+        assert r2.json()["skipped"][0]["reason"] == "no type change"
+
+        # empty string clears the type
+        r3 = client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1], "action": "set_type", "contract_type": ""})
+        assert r3.json()["updated_count"] == 1
+        assert client.get(f"/api/contracts/{sr1}", headers=admin_headers).json()["contract_type"] is None
+
     def test_deleted_tag_name_can_be_reused(self, client, admin_headers):
         t1 = client.post("/api/tags", headers=admin_headers, json={"name": "Seasonal"}).json()
         assert client.delete(f"/api/tags/{t1['id']}", headers=admin_headers).status_code == 200

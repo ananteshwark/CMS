@@ -134,6 +134,15 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Reminder log CSV export**: the reminder log (global on the Reminder Rules
   screen, or per-contract on the contract detail) can be exported to CSV,
   honoring the active delivery-status/contract filter, for reporting or audit.
+- **Audit log CSV export**: the organization-wide audit trail can be exported
+  to CSV from the Audit Log screen, honoring the entity-type/action filters
+  (admin only).
+- **Bulk contract-type assignment**: alongside bulk tag add/remove, the
+  validation queue can set (or clear) a contract type across the selected
+  contracts in one action; unchanged rows are reported as skipped.
+- **Dashboard quick-links**: saved views appear as one-click links on the
+  Dashboard that open the Contracts list pre-filtered (filters are also
+  seeded from the URL, so a filtered view is shareable/bookmarkable).
 - **Saved views**: on the Contracts list, save the current combination of
   filters (status, department, type, tag, search text) as a named, per-user
   preset and re-apply it in one click. Saved views are private to each user,

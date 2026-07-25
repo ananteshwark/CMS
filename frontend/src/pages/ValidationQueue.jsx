@@ -15,12 +15,15 @@ export default function ValidationQueue() {
   const [bulkDept, setBulkDept] = useState('')
   const [tags, setTags] = useState([])
   const [bulkTag, setBulkTag] = useState('')
+  const [types, setTypes] = useState([])
+  const [bulkType, setBulkType] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
+    api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
   }, [])
 
   const load = useCallback(() => {
@@ -97,6 +100,15 @@ export default function ValidationQueue() {
                 </select>
                 <button className="secondary" disabled={!bulkTag} onClick={() => runBulk('add_tags', { tag_ids: [Number(bulkTag)] })}>Add tag</button>
                 <button className="secondary" disabled={!bulkTag} onClick={() => runBulk('remove_tags', { tag_ids: [Number(bulkTag)] })}>Remove tag</button>
+              </>
+            )}
+            {types.length > 0 && (
+              <>
+                <select value={bulkType} onChange={(e) => setBulkType(e.target.value)}>
+                  <option value="">Set type…</option>
+                  {types.map((t) => <option key={t}>{t}</option>)}
+                </select>
+                <button className="secondary" disabled={!bulkType} onClick={() => runBulk('set_type', { contract_type: bulkType })}>Set type</button>
               </>
             )}
             <button onClick={() => runBulk('validate')}>Validate complete</button>

@@ -335,7 +335,8 @@ def bulk_action(
     """Apply an action to many contracts at once from the validation queue."""
     action = payload.action
     if action not in (
-        "assign_department", "assign_rule", "reject", "validate", "add_tags", "remove_tags"
+        "assign_department", "assign_rule", "reject", "validate",
+        "add_tags", "remove_tags", "set_type"
     ):
         raise HTTPException(400, f"Unknown bulk action: {action}")
     if action == "assign_department" and not payload.department_id:
@@ -412,6 +413,15 @@ def bulk_action(
                 updated.append(sr_no)
             else:
                 skipped.append({"sr_no": sr_no, "reason": "no tag change"})
+        elif action == "set_type":
+            new_type = (payload.contract_type or "").strip() or None
+            if contract.contract_type == new_type:
+                skipped.append({"sr_no": sr_no, "reason": "no type change"})
+                continue
+            log_action(db, "contract", sr_no, "BULK_SET_TYPE", user_id=user.id,
+                       field="contract_type", old_value=contract.contract_type, new_value=new_type)
+            contract.contract_type = new_type
+            updated.append(sr_no)
 
     db.commit()
     return {"updated": updated, "skipped": skipped, "updated_count": len(updated)}

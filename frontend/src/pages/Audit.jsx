@@ -41,6 +41,13 @@ export default function Audit() {
         </select>
         <input placeholder="Filter action (e.g. VALIDATE)" value={action} onChange={(e) => setAction(e.target.value)} />
         <span className="hint">{data.total} entries</span>
+        <span className="spacer" />
+        <button className="secondary" onClick={() => {
+          const p = new URLSearchParams()
+          if (entityType) p.set('entity_type', entityType)
+          if (action) p.set('action', action)
+          api.download(`/audit/export?${p}`, 'audit_log.csv')
+        }}>Export CSV</button>
       </div>
       {error && <div className="error">{error}</div>}
       <table className="grid">
