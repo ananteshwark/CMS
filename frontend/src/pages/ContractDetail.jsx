@@ -51,6 +51,15 @@ export default function ContractDetail() {
     api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
   }, [srNo])
 
+  async function snooze(body) {
+    setError(null)
+    try {
+      await api.post(`/contracts/${srNo}/snooze-reminders`, body)
+      setMessage(body.days || body.until ? 'Reminders snoozed' : 'Snooze cleared')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
   async function setAssignee(userId) {
     setError(null)
     try {
@@ -417,13 +426,28 @@ export default function ContractDetail() {
                 <label style={{ marginBottom: 4 }}>Upcoming reminders {schedule.rule ? `(rule: ${schedule.rule})` : ''}</label>
                 {schedule.stopped ? (
                   <p className="hint">Reminders stopped ({schedule.stopped_reason}).</p>
-                ) : schedule.dates.length === 0 ? (
-                  <p className="hint">No upcoming reminders (no rule/offsets or no end date).</p>
                 ) : (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {schedule.dates.slice(0, 12).map((d) => (
-                      <span key={d} className="badge PENDING_VALIDATION">{d}</span>
+                  <>
+                    {schedule.snoozed_until && <p className="hint">Snoozed until {schedule.snoozed_until} — resumes after that date.</p>}
+                    {schedule.dates.length === 0 ? (
+                      <p className="hint">No upcoming reminders (no rule/offsets or no end date).</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {schedule.dates.slice(0, 12).map((d) => (
+                          <span key={d} className="badge PENDING_VALIDATION">{d}</span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+                {canValidate && !schedule.stopped && (
+                  <div className="toolbar" style={{ marginTop: 10 }}>
+                    <span className="hint">Snooze:</span>
+                    {[7, 30, 90].map((d) => (
+                      <button key={d} className="secondary" onClick={() => snooze({ days: d })}>{d}d</button>
                     ))}
+                    <input type="date" onChange={(e) => e.target.value && snooze({ until: e.target.value })} />
+                    {schedule.snoozed_until && <button className="secondary" onClick={() => snooze({})}>Clear snooze</button>}
                   </div>
                 )}
               </div>

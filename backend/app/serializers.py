@@ -92,6 +92,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
             "reminder_rule_id": c.reminder_rule_id,
             "custom_offsets": c.custom_offsets,
             "reminders_acknowledged": c.reminders_acknowledged,
+            "reminders_snoozed_until": c.reminders_snoozed_until.isoformat() if c.reminders_snoozed_until else None,
             "ingestion_file_id": c.ingestion_file_id,
             "recipients": [
                 {

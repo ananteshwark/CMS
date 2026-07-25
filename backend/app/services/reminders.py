@@ -240,6 +240,10 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
     )
     fired = 0
     for contract in contracts:
+        # Snoozed contracts are skipped until their snooze date passes
+        if contract.reminders_snoozed_until and today < contract.reminders_snoozed_until:
+            continue
+
         days_remaining = (contract.end_date - today).days
         if days_remaining < 0 and contract.reminders_acknowledged:
             continue

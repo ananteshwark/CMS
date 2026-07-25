@@ -177,6 +177,10 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Extraction-failure alerts**: when a document fails extraction, admins are
   notified by email (configurable recipients, defaulting to all admins) and
   optionally via a webhook JSON POST — configured in Admin Settings.
+- **Reminder snooze**: temporarily pause a contract's reminders until a chosen
+  date (quick 7/30/90-day buttons or an explicit date, cleared any time) from
+  the contract detail. The daily scheduler skips snoozed contracts until the
+  date passes, and the schedule preview shows when reminders resume. Audited.
 - **Reminder schedule preview**: each contract shows the actual upcoming dates
   its reminders will fire (computed from the resolved rule/offsets with the same
   logic the daily scheduler uses), or why they're stopped.

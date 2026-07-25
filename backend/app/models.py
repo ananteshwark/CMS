@@ -242,6 +242,8 @@ class Contract(Base):
     )
     custom_offsets: Mapped[list | None] = mapped_column(JSON, nullable=True)
     reminders_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Pause reminders until this date (inclusive-exclusive: fires again on/after it)
+    reminders_snoozed_until: Mapped[object | None] = mapped_column(Date, nullable=True)
 
     ingestion_file_id: Mapped[int | None] = mapped_column(
         ForeignKey("ingestion_files.id"), nullable=True

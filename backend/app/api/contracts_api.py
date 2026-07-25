@@ -1,5 +1,5 @@
 import shutil
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -37,6 +37,7 @@ from ..schemas import (
     RecipientsUpdate,
     RejectRequest,
     ReminderOverride,
+    SnoozeRequest,
     TagAssign,
     ValidateRequest,
 )
@@ -1048,6 +1049,29 @@ def acknowledge_reminders(
     return contract_out(contract, detail=True)
 
 
+@router.post("/{sr_no}/snooze-reminders")
+def snooze_reminders(
+    sr_no: int, payload: SnoozeRequest, db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Pause reminders until a future date (from `days` or `until`); both null clears it."""
+    contract = _get_contract(db, sr_no)
+    if payload.until is not None:
+        target = payload.until
+    elif payload.days is not None and payload.days > 0:
+        target = date.today() + timedelta(days=payload.days)
+    else:
+        target = None
+    if target is not None and target <= date.today():
+        raise HTTPException(400, "Snooze date must be in the future")
+    old = contract.reminders_snoozed_until
+    contract.reminders_snoozed_until = target
+    log_action(db, "contract", sr_no, "SNOOZE_REMINDERS", user_id=user.id, field="reminders_snoozed_until",
+               old_value=old.isoformat() if old else None, new_value=target.isoformat() if target else None)
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
 @router.put("/{sr_no}/recipients")
 def set_recipients(
     sr_no: int,
@@ -1087,12 +1111,17 @@ def reminder_schedule(sr_no: int, db: Session = Depends(get_db), _: User = Depen
     rule = resolve_rule(db, contract)
     offsets = contract.custom_offsets or (rule.offsets if rule else None)
     stopped = contract.lifecycle_status.value in ("RENEWED", "TERMINATED") or contract.reminders_acknowledged
+    snoozed_until = contract.reminders_snoozed_until
+    snoozed = bool(snoozed_until and snoozed_until > date.today())
     dates = []
     if offsets and contract.end_date and not stopped:
+        # If snoozed, only show dates from the resume date forward
+        from_date = snoozed_until if snoozed else None
         dates = upcoming_reminder_dates(
             contract.end_date, offsets,
             rule.periodicity_days if rule else None,
             rule.post_expiry_days if rule else None,
+            from_date=from_date,
         )
     return {
         "rule": rule.name if rule else None,
@@ -1103,6 +1132,7 @@ def reminder_schedule(sr_no: int, db: Session = Depends(get_db), _: User = Depen
             contract.lifecycle_status.value if contract.lifecycle_status.value in ("RENEWED", "TERMINATED")
             else ("acknowledged" if contract.reminders_acknowledged else None)
         ),
+        "snoozed_until": snoozed_until.isoformat() if snoozed else None,
         "dates": [d.isoformat() for d in dates],
     }
 

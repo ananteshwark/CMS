@@ -95,6 +95,11 @@ class AssigneeUpdate(BaseModel):
     user_id: int | None = None  # null unassigns
 
 
+class SnoozeRequest(BaseModel):
+    days: int | None = None    # snooze this many days from today
+    until: date | None = None  # …or an explicit date; both null clears the snooze
+
+
 class ValidateRequest(ContractUpdate):
     # When true, save even though potential duplicates were reported
     force: bool = False
