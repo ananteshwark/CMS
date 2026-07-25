@@ -82,6 +82,19 @@ def build_digest(db: Session, today: date | None = None) -> dict:
     failed_total = failed_q.count()
     failed_rows = failed_q.order_by(IngestionFile.detected_at.desc()).limit(MAX_ROWS).all()
 
+    from ..models import ContractMilestone, MilestoneStatus
+    milestone_q = (
+        db.query(ContractMilestone, Contract)
+        .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
+        .filter(ContractMilestone.deleted_at.is_(None))
+        .filter(ContractMilestone.status == MilestoneStatus.PENDING)
+        .filter(ContractMilestone.due_date.isnot(None))
+        .filter(ContractMilestone.due_date <= today + timedelta(days=EXPIRY_HORIZON_DAYS))
+        .filter(Contract.deleted_at.is_(None))
+    )
+    milestone_total = milestone_q.count()
+    milestone_rows = milestone_q.order_by(ContractMilestone.due_date.asc()).limit(MAX_ROWS).all()
+
     def _vendor(c: Contract) -> str:
         return (c.vendor.name if c.vendor else None) or c.vendor_name_raw or "(unknown)"
 
@@ -115,6 +128,15 @@ def build_digest(db: Session, today: date | None = None) -> dict:
                 for f in failed_rows
             ],
         },
+        "milestones": {
+            "total": milestone_total,
+            "horizon_days": EXPIRY_HORIZON_DAYS,
+            "rows": [
+                {"sr_no": m.contract_id, "title": m.title, "vendor": _vendor(c),
+                 "due_date": m.due_date, "overdue": m.due_date < today}
+                for m, c in milestone_rows
+            ],
+        },
     }
 
 
@@ -124,6 +146,7 @@ def has_content(summary: dict) -> bool:
         summary["pending"]["total"] > 0
         or summary["expiring"]["total"] > 0
         or summary["failed"]["total"] > 0
+        or summary.get("milestones", {}).get("total", 0) > 0
     )
 
 
@@ -163,6 +186,12 @@ def render_digest(summary: dict, base_url: str | None = None) -> tuple[str, str]
         f'<li>{r["filename"]} — {r["error"] or "extraction failed"}</li>'
         for r in failed["rows"]
     )
+    milestones = summary.get("milestones", {"total": 0, "rows": [], "horizon_days": expiring["horizon_days"]})
+    milestone_rows = "".join(
+        f'<li><a href="{base_url}/contracts/{r["sr_no"]}">#{r["sr_no"]}</a> '
+        f'{r["vendor"]}: {r["title"]} — due {r["due_date"]}{" (overdue)" if r["overdue"] else ""}</li>'
+        for r in milestones["rows"]
+    )
 
     body = (
         f"<p>Daily Contract Management System summary for <b>{day}</b>.</p>"
@@ -170,6 +199,10 @@ def render_digest(summary: dict, base_url: str | None = None) -> tuple[str, str]
         + _section(
             f"Contracts expiring within {expiring['horizon_days']} days",
             expiring["total"], len(expiring["rows"]), expiring_rows,
+        )
+        + _section(
+            f"Obligations due within {milestones['horizon_days']} days",
+            milestones["total"], len(milestones["rows"]), milestone_rows,
         )
         + _section("Documents that failed extraction", failed["total"], len(failed["rows"]), failed_rows)
         + f'<p><a href="{base_url}">Open the dashboard</a></p>'
@@ -237,4 +270,5 @@ def _counts(summary: dict) -> dict:
         "pending": summary["pending"]["total"],
         "expiring": summary["expiring"]["total"],
         "failed": summary["failed"]["total"],
+        "milestones": summary.get("milestones", {}).get("total", 0),
     }

@@ -100,7 +100,7 @@ export default function SettingsPage() {
       const s = res.summary || {}
       if (res.sent) {
         setMessage(`Digest ${res.dry_run ? 'logged (dry-run)' : 'sent'} — `
-          + `${s.pending} pending, ${s.expiring} expiring, ${s.failed} failed`)
+          + `${s.pending} pending, ${s.expiring} expiring, ${s.milestones ?? 0} obligations, ${s.failed} failed`)
       } else {
         setMessage(`Digest not sent: ${res.reason}`)
       }

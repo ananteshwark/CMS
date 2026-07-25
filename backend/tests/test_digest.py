@@ -28,6 +28,17 @@ def test_has_content_only_true_when_something_present():
     assert has_content(_summary(failed=1)) is True
 
 
+def test_digest_includes_milestones_section():
+    s = _summary()
+    s["milestones"] = {"total": 2, "horizon_days": 30, "rows": [
+        {"sr_no": 7, "vendor": "Acme", "title": "Submit report", "due_date": date(2025, 6, 5), "overdue": False},
+    ]}
+    assert has_content(s) is True
+    _, body = render_digest(s, base_url="https://cms.example.com")
+    assert "Obligations due within 30 days" in body
+    assert "Submit report" in body and "https://cms.example.com/contracts/7" in body
+
+
 def test_render_digest_subject_carries_counts():
     subject, body = render_digest(_summary(pending=2, expiring=4, failed=1),
                                   base_url="https://cms.example.com")
@@ -40,7 +51,7 @@ def test_render_digest_subject_carries_counts():
 
 def test_render_digest_empty_sections_say_none():
     _, body = render_digest(_summary())
-    assert body.count("None.") == 3
+    assert body.count("None.") == 4  # pending, expiring, obligations, failed
 
 
 class TestDigestApi:
