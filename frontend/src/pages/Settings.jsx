@@ -107,6 +107,14 @@ export default function SettingsPage() {
     } catch (e) { setError(e.message) }
   }
 
+  async function sendEventWebhookTest() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/event-webhook-test')
+      setMessage(`Test event delivered${res.signed ? ' (signed)' : ''}`)
+    } catch (e) { setError(e.message) }
+  }
+
   async function sendChatTest(channel) {
     setError(null)
     try {
@@ -353,6 +361,42 @@ export default function SettingsPage() {
           <span className="spacer" />
           <input placeholder="test@recipient.com" value={emailTestTo} onChange={(e) => setEmailTestTo(e.target.value)} style={{ minWidth: 220 }} />
           <button className="secondary" disabled={!emailTestTo} onClick={sendTestEmail}>Send test email</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Outbound event webhooks</h3>
+        <p className="hint">
+          POST a JSON event to an external system when a contract is validated,
+          rejected, renewed or terminated. If a signing secret is set, each
+          request carries an <code>X-CMS-Signature</code> (HMAC-SHA256) header so
+          the receiver can verify it. URL and secret are stored write-only.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+          <div>
+            <label>Event webhooks</label>
+            <select value={values.event_webhook_enabled} onChange={set('event_webhook_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Webhook URL {values.event_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input type="password" value={values.event_webhook_url} onChange={set('event_webhook_url')}
+              placeholder="https://api.example.com/cms-events" autoComplete="new-password" />
+          </div>
+          <div>
+            <label>Signing secret (optional) {values.event_webhook_secret ? '(configured)' : ''}</label>
+            <input type="password" value={values.event_webhook_secret} onChange={set('event_webhook_secret')} autoComplete="new-password" />
+          </div>
+          <div>
+            <label>Events (comma-separated; blank = all)</label>
+            <input value={values.event_webhook_events} onChange={set('event_webhook_events')}
+              placeholder="contract.validated, contract.terminated" />
+          </div>
+        </div>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save webhook settings</button>
+          <button className="secondary" onClick={sendEventWebhookTest}>Send test event</button>
         </div>
       </div>
 

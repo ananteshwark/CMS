@@ -919,6 +919,8 @@ def validate_contract(
         if ingestion:
             ingestion.status = IngestionStatus.VALIDATED
     db.commit()
+    from ..services.event_webhooks import emit_event
+    emit_event(db, "contract.validated", contract)
     return {"status": "VALIDATED", "contract": contract_out(contract, detail=True),
             "duplicates": duplicates}
 
@@ -935,6 +937,8 @@ def reject_contract(
     contract.rejection_reason = payload.reason
     log_action(db, "contract", contract.sr_no, "REJECT", user_id=user.id, new_value=payload.reason)
     db.commit()
+    from ..services.event_webhooks import emit_event
+    emit_event(db, "contract.rejected", contract)
     return contract_out(contract, detail=True)
 
 
@@ -1035,6 +1039,9 @@ def set_lifecycle(
     )
     contract.lifecycle_status = new_status
     db.commit()
+    if new_status in (LifecycleStatus.RENEWED, LifecycleStatus.TERMINATED):
+        from ..services.event_webhooks import emit_event
+        emit_event(db, f"contract.{new_status.value.lower()}", contract)
     return contract_out(contract, detail=True)
 
 

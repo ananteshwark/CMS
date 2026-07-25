@@ -207,6 +207,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   until acknowledged", optional escalation CC after N ignored reminders.
   Rules are mapped per department; contracts can override the rule, the offsets,
   and the recipients. Marking a contract Renewed/Terminated stops reminders.
+- **Outbound event webhooks**: POST a JSON event to an external system when a
+  contract is validated, rejected, renewed or terminated. The URL, an optional
+  HMAC-SHA256 signing secret (delivered as an `X-CMS-Signature` header for
+  receiver verification), and an optional event-subscription filter are set in
+  Admin Settings, with a "send test event" button. Delivery is best-effort and
+  never blocks the triggering request.
 - **Notifications**: email via SMTP (set `EMAIL_DRY_RUN=false` to actually
   send), plus **Slack and Microsoft Teams** incoming-webhook channels. Add
   `slack`/`teams` to a reminder rule's delivery channels to route its reminders

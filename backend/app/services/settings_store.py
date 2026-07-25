@@ -13,6 +13,7 @@ MASK = "********"
 SECRET_KEYS = {
     "anthropic_api_key", "smtp_password", "gdrive_credentials_json",
     "slack_webhook_url", "teams_webhook_url",
+    "event_webhook_url", "event_webhook_secret",
 }
 
 DEFAULTS = {
@@ -48,6 +49,11 @@ DEFAULTS = {
     "teams_webhook_url": "",
     # Also post the scheduled digest summary to configured chat channels
     "digest_chat_enabled": "false",
+    # Outbound contract-event webhooks
+    "event_webhook_enabled": "false",
+    "event_webhook_url": "",              # POST target (write-only secret)
+    "event_webhook_secret": "",           # HMAC-SHA256 signing secret (optional)
+    "event_webhook_events": "",           # blank = all; else comma list of event types
     # Scheduled summary ("digest") email
     "digest_enabled": "false",
     "digest_frequency": "daily",       # 'daily' | 'weekly'

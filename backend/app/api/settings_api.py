@@ -141,6 +141,36 @@ def notify_test(channel: str, db: Session = Depends(get_db), _: User = Depends(r
     return {"ok": True, "channel": channel}
 
 
+@router.post("/event-webhook-test")
+def event_webhook_test(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """POST a sample contract.validated event to the configured webhook URL."""
+    import json
+    import urllib.request
+
+    from ..services.event_webhooks import sign_payload
+
+    url = get_setting(db, "event_webhook_url")
+    if not url:
+        raise HTTPException(400, "No event webhook URL is configured")
+    secret = get_setting(db, "event_webhook_secret")
+    event = {
+        "event": "contract.validated",
+        "timestamp": "2026-01-01T00:00:00+00:00",
+        "data": {"sr_no": 0, "vendor": "Example Vendor", "status": "VALIDATED",
+                 "note": "This is a test event from the Contract Management System."},
+    }
+    body = json.dumps(event).encode()
+    headers = {"Content-Type": "application/json", "X-CMS-Event": event["event"]}
+    if secret:
+        headers["X-CMS-Signature"] = sign_payload(secret, body)
+    try:
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        urllib.request.urlopen(req, timeout=15).close()
+    except Exception as exc:
+        raise HTTPException(400, f"Delivery failed: {exc}")
+    return {"ok": True, "signed": bool(secret)}
+
+
 @router.post("/gdrive/poll-now")
 def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Trigger an immediate Google Drive poll (useful right after configuring)."""
