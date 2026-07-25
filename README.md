@@ -184,6 +184,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Reminder schedule preview**: each contract shows the actual upcoming dates
   its reminders will fire (computed from the resolved rule/offsets with the same
   logic the daily scheduler uses), or why they're stopped.
+- **Renewal thread diff**: the contract detail shows every version in a
+  contract's renewal thread side-by-side (`/contracts/{sr}/thread`), in
+  chronological order, highlighting the fields that changed from the previous
+  version (vendor, dates, value, service, type, PO, department…) so you can see
+  how terms evolved across renewals/amendments at a glance.
 - **Renewal workflow**: "Renew…" on a validated contract creates a linked draft
   pre-filled from it (vendor, service, department, value, tenure, reminder rule
   and recipients), with the new start date defaulting to the day after the old

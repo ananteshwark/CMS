@@ -1109,6 +1109,62 @@ def set_recipients(
     return contract_out(contract, detail=True)
 
 
+_THREAD_FIELDS = [
+    ("vendor", lambda c: (c.vendor.name if c.vendor else None) or c.vendor_name_raw),
+    ("signing_entity", lambda c: c.signing_entity),
+    ("contract_type", lambda c: c.contract_type),
+    ("department", lambda c: c.department.name if c.department else None),
+    ("start_date", lambda c: c.start_date.isoformat() if c.start_date else None),
+    ("end_date", lambda c: c.end_date.isoformat() if c.end_date else None),
+    ("contract_tenure", lambda c: c.contract_tenure),
+    ("po_number", lambda c: c.po_number),
+    ("contract_value", lambda c: float(c.contract_value) if c.contract_value is not None else None),
+    ("currency", lambda c: c.currency),
+    ("contract_service", lambda c: c.contract_service),
+]
+
+
+@router.get("/{sr_no}/thread")
+def contract_thread(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Return every contract in this contract's renewal thread, in chronological
+    order, with the fields that changed from the previous version flagged — a
+    side-by-side diff across renewals/amendments."""
+    contract = _get_contract(db, sr_no)
+    tid = contract.thread_id or contract.sr_no
+    members = (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None))
+        .filter((Contract.thread_id == tid) | (Contract.sr_no == tid))
+        .all()
+    )
+    if contract.sr_no not in {m.sr_no for m in members}:
+        members.append(contract)
+    members.sort(key=lambda c: (c.start_date or date.min, c.sr_no))
+
+    versions = []
+    prev_values = None
+    for c in members:
+        values = {name: getter(c) for name, getter in _THREAD_FIELDS}
+        changed = (
+            [name for name in values if prev_values is not None and values[name] != prev_values[name]]
+        )
+        versions.append({
+            "sr_no": c.sr_no,
+            "status": c.status.value,
+            "lifecycle_status": c.lifecycle_status.value,
+            "is_current": c.sr_no == contract.sr_no,
+            "values": values,
+            "changed": changed,
+        })
+        prev_values = values
+
+    return {
+        "thread_id": tid,
+        "fields": [name for name, _ in _THREAD_FIELDS],
+        "versions": versions,
+    }
+
+
 @router.get("/{sr_no}/reminder-schedule")
 def reminder_schedule(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Preview the dates reminders will actually fire for this contract."""

@@ -28,6 +28,7 @@ export default function ContractDetail() {
   const [tagDraft, setTagDraft] = useState([])   // selected tag ids
   const [preview, setPreview] = useState(null)   // { name, url, kind } | 'loading'
   const [assignees, setAssignees] = useState([])
+  const [thread, setThread] = useState(null)
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -49,6 +50,7 @@ export default function ContractDetail() {
     api.get('/contracts/types').then((r) => setAllTypes(r.types)).catch(() => {})
     api.get('/tags').then(setAllTags).catch(() => {})
     api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
+    api.get(`/contracts/${srNo}/thread`).then(setThread).catch(() => {})
   }, [srNo])
 
   async function snooze(body) {
@@ -478,6 +480,42 @@ export default function ContractDetail() {
           </div>
         </div>
       </div>
+
+      {thread && thread.versions.length > 1 && (
+        <div className="card">
+          <h3>Renewal thread ({thread.versions.length} versions)</h3>
+          <p className="hint">Cells highlighted in violet changed from the previous version.</p>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>Field</th>
+                  {thread.versions.map((v) => (
+                    <th key={v.sr_no} style={v.is_current ? { background: '#eef4ff' } : undefined}>
+                      <Link to={`/contracts/${v.sr_no}`}>#{v.sr_no}</Link>
+                      {v.is_current && ' (this)'}
+                      <div style={{ fontWeight: 400 }}><span className={`badge ${v.lifecycle_status}`}>{v.lifecycle_status}</span></div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {thread.fields.map((f) => (
+                  <tr key={f}>
+                    <th style={{ textAlign: 'left' }}>{f}</th>
+                    {thread.versions.map((v) => (
+                      <td key={v.sr_no} style={v.changed.includes(f) ? { background: '#f0e8fc', fontWeight: 600 } : undefined}>
+                        {v.values[f] == null || v.values[f] === '' ? '—'
+                          : (f === 'contract_value' ? Number(v.values[f]).toLocaleString('en-IN') : String(v.values[f]))}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <h3>Audit trail</h3>
