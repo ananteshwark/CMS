@@ -10,7 +10,10 @@ from ..config import settings
 from ..models import AppSetting
 
 MASK = "********"
-SECRET_KEYS = {"anthropic_api_key", "smtp_password", "gdrive_credentials_json"}
+SECRET_KEYS = {
+    "anthropic_api_key", "smtp_password", "gdrive_credentials_json",
+    "slack_webhook_url", "teams_webhook_url",
+}
 
 DEFAULTS = {
     # One folder per line; every folder is watched recursively
@@ -40,6 +43,11 @@ DEFAULTS = {
     "smtp_from": settings.SMTP_FROM,
     "smtp_tls": str(settings.SMTP_TLS).lower(),
     "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
+    # Chat notifications (incoming webhooks; URLs contain secret tokens)
+    "slack_webhook_url": "",
+    "teams_webhook_url": "",
+    # Also post the scheduled digest summary to configured chat channels
+    "digest_chat_enabled": "false",
     # Scheduled summary ("digest") email
     "digest_enabled": "false",
     "digest_frequency": "daily",       # 'daily' | 'weekly'

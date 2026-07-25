@@ -121,6 +121,26 @@ def send_digest_now(db: Session = Depends(get_db), _: User = Depends(require_adm
     return result
 
 
+@router.post("/notify-test")
+def notify_test(channel: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Send a test message to a chat channel (slack|teams) to verify its webhook."""
+    from ..services.notifications import get_channel
+
+    if channel not in ("slack", "teams"):
+        raise HTTPException(400, "channel must be 'slack' or 'teams'")
+    url = get_setting(db, f"{channel}_webhook_url")
+    if not url:
+        raise HTTPException(400, f"No {channel} webhook URL is configured")
+    ch = get_channel(channel)
+    try:
+        ch.send([], "[CMS] Test notification",
+                "<p>This is a test message from the Contract Management System. "
+                "If you can see it, the webhook is working.</p>")
+    except Exception as exc:
+        raise HTTPException(400, f"Send failed: {exc}")
+    return {"ok": True, "channel": channel}
+
+
 @router.post("/gdrive/poll-now")
 def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Trigger an immediate Google Drive poll (useful right after configuring)."""

@@ -107,6 +107,14 @@ export default function SettingsPage() {
     } catch (e) { setError(e.message) }
   }
 
+  async function sendChatTest(channel) {
+    setError(null)
+    try {
+      await api.post(`/settings/notify-test?channel=${channel}`)
+      setMessage(`Test message sent to ${channel}`)
+    } catch (e) { setError(e.message) }
+  }
+
   async function sendTestEmail() {
     setError(null)
     try {
@@ -346,6 +354,35 @@ export default function SettingsPage() {
           <input placeholder="test@recipient.com" value={emailTestTo} onChange={(e) => setEmailTestTo(e.target.value)} style={{ minWidth: 220 }} />
           <button className="secondary" disabled={!emailTestTo} onClick={sendTestEmail}>Send test email</button>
         </div>
+      </div>
+
+      <div className="card">
+        <h3>Chat notifications (Slack / Teams)</h3>
+        <p className="hint">
+          Paste an incoming-webhook URL to deliver reminders (add the channel to a
+          reminder rule) and, optionally, the scheduled digest. URLs are stored
+          write-only and never returned to the browser.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
+          <div>
+            <label>Slack webhook URL {values.slack_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input type="password" value={values.slack_webhook_url} onChange={set('slack_webhook_url')}
+              placeholder="https://hooks.slack.com/services/…" autoComplete="new-password" />
+          </div>
+          <button className="secondary" onClick={() => sendChatTest('slack')}>Test Slack</button>
+          <div>
+            <label>Microsoft Teams webhook URL {values.teams_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input type="password" value={values.teams_webhook_url} onChange={set('teams_webhook_url')}
+              placeholder="https://outlook.office.com/webhook/…" autoComplete="new-password" />
+          </div>
+          <button className="secondary" onClick={() => sendChatTest('teams')}>Test Teams</button>
+        </div>
+        <label style={{ marginTop: 10 }}>Also post the scheduled digest to chat</label>
+        <select value={values.digest_chat_enabled} onChange={set('digest_chat_enabled')}>
+          <option value="false">Email only</option>
+          <option value="true">Email + chat</option>
+        </select>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save chat settings</button></div>
       </div>
 
       <div className="card">

@@ -203,8 +203,33 @@ def send_digest(db: Session, today: date | None = None, force: bool = False) -> 
         log.exception("Digest send failed")
         return {"sent": False, "reason": f"send failed: {exc}", "summary": _counts(summary)}
 
+    chat_channels = _post_digest_to_chat(db, subject, body)
+
     log.info("Digest sent to %d recipient(s)", len(recipients))
-    return {"sent": True, "recipients": recipients, "summary": _counts(summary)}
+    result = {"sent": True, "recipients": recipients, "summary": _counts(summary)}
+    if chat_channels:
+        result["chat_channels"] = chat_channels
+    return result
+
+
+def _post_digest_to_chat(db: Session, subject: str, body: str) -> list[str]:
+    """Optionally post the digest to Slack/Teams if enabled and configured.
+    Best-effort — never fails the email digest. Returns the channels posted to."""
+    if get_setting(db, "digest_chat_enabled") != "true":
+        return []
+    posted = []
+    for name in ("slack", "teams"):
+        if not get_setting(db, f"{name}_webhook_url"):
+            continue
+        channel = get_channel(name)
+        if channel is None:
+            continue
+        try:
+            channel.send([], subject, body)
+            posted.append(name)
+        except Exception:
+            log.exception("Digest chat post to %s failed", name)
+    return posted
 
 
 def _counts(summary: dict) -> dict:

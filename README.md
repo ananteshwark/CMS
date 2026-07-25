@@ -185,9 +185,13 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   until acknowledged", optional escalation CC after N ignored reminders.
   Rules are mapped per department; contracts can override the rule, the offsets,
   and the recipients. Marking a contract Renewed/Terminated stops reminders.
-- **Notifications**: email via SMTP (set `EMAIL_DRY_RUN=false` to actually send);
-  the channel layer (`app/services/notifications.py`) is pluggable for
-  Slack/WhatsApp/Teams.
+- **Notifications**: email via SMTP (set `EMAIL_DRY_RUN=false` to actually
+  send), plus **Slack and Microsoft Teams** incoming-webhook channels. Add
+  `slack`/`teams` to a reminder rule's delivery channels to route its reminders
+  there, optionally mirror the scheduled digest to chat, and verify each
+  webhook with a test button in Admin Settings. Webhook URLs are stored
+  write-only. The channel layer (`app/services/notifications.py`) stays
+  pluggable for further channels (WhatsApp, etc.).
 - **Google Sign-In (SSO)**: users can sign in with their Google account
   alongside email/password. Admins configure the OAuth Client ID (public) in
   Admin Settings, with an optional allowed email domain and opt-in

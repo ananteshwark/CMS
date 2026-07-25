@@ -4,7 +4,8 @@ import { useAuth } from '../auth'
 
 const EMPTY = {
   name: '', offsets: '90, 60, 30, 15, 7, 1', periodicity_days: '', post_expiry_days: '',
-  escalation_after: '', escalation_email: '', department_ids: [], apply_scope: 'existing_and_new',
+  escalation_after: '', escalation_email: '', department_ids: [], channels: ['email'],
+  apply_scope: 'existing_and_new',
 }
 
 export default function Rules() {
@@ -38,6 +39,7 @@ export default function Rules() {
       escalation_after: rule.escalation_after ?? '',
       escalation_email: rule.escalation_email ?? '',
       department_ids: rule.department_ids,
+      channels: rule.channels && rule.channels.length ? rule.channels : ['email'],
       apply_scope: 'existing_and_new',
     } : { ...EMPTY })
   }
@@ -50,7 +52,7 @@ export default function Rules() {
       post_expiry_days: editing.post_expiry_days ? Number(editing.post_expiry_days) : null,
       escalation_after: editing.escalation_after ? Number(editing.escalation_after) : null,
       escalation_email: editing.escalation_email || null,
-      channels: ['email'],
+      channels: editing.channels && editing.channels.length ? editing.channels : ['email'],
       department_ids: editing.department_ids,
       apply_scope: editing.apply_scope,
     }
@@ -144,6 +146,23 @@ export default function Rules() {
                 </label>
               ))}
             </div>
+            <label>Delivery channels</label>
+            <div>
+              {['email', 'slack', 'teams'].map((ch) => (
+                <label key={ch} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
+                  <input type="checkbox" style={{ width: 'auto' }}
+                    checked={editing.channels.includes(ch)}
+                    onChange={(e) => setEditing({
+                      ...editing,
+                      channels: e.target.checked
+                        ? [...editing.channels, ch]
+                        : editing.channels.filter((x) => x !== ch),
+                    })} />
+                  {ch}
+                </label>
+              ))}
+            </div>
+            <p className="hint">Slack/Teams require a webhook URL configured in Admin Settings.</p>
             <label>When the mapping changes, apply to…</label>
             <select value={editing.apply_scope} onChange={(e) => setEditing({ ...editing, apply_scope: e.target.value })}>
               <option value="existing_and_new">Existing and new contracts</option>
