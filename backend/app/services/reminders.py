@@ -258,6 +258,17 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
         if is_reminder_due(days_remaining, offsets, periodicity, post_expiry):
             send_contract_reminder(db, contract, rule, days_remaining)
             fired += 1
+            # In-app notification for the contract's owner, if assigned
+            if contract.assignee_id:
+                from .user_notifications import create_notification
+                when = (
+                    f"expires in {days_remaining} day(s)" if days_remaining >= 0
+                    else f"expired {-days_remaining} day(s) ago"
+                )
+                create_notification(
+                    db, contract.assignee_id, "reminder",
+                    f"Contract #{contract.sr_no} {when}", f"/contracts/{contract.sr_no}",
+                )
 
         # Keep lifecycle status in sync
         if days_remaining < 0 and contract.lifecycle_status == LifecycleStatus.ACTIVE:
