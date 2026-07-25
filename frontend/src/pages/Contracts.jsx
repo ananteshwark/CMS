@@ -50,6 +50,14 @@ export default function Contracts() {
         </label>
         <span className="hint">{data.total} contract(s)</span>
         <span className="spacer" />
+        <button className="secondary" onClick={() => {
+          const p = new URLSearchParams()
+          if (status) p.set('status', status)
+          if (deptId) p.set('department_id', deptId)
+          if (q) p.set('q', q)
+          if (inText) p.set('in_text', 'true')
+          api.download(`/contracts/export?${p}`, 'contracts_export.xlsx')
+        }}>Export view</button>
         {canValidate && <Link className="btn secondary" to="/contracts/import">Import</Link>}
         {canValidate && <Link className="btn" to="/contracts/new">+ New contract</Link>}
       </div>

@@ -112,6 +112,31 @@ class TestContractsPaginationAndRestore:
         assert "total" in body and body["total"] >= 3
         assert len(body["items"]) == 2
 
+    def test_export_filtered_view_returns_xlsx(self, client, admin_headers):
+        import io
+        from openpyxl import load_workbook
+        self._seed_contract()  # PENDING_VALIDATION
+        # unique vendor so we can assert the filter narrows the export
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="ExportOnlyVendor", contract_service="svc",
+                     status=ContractStatus("VALIDATED"), raw_extracted={}, confidence={})
+        db.add(c); db.commit(); db.close()
+
+        r = client.get("/api/contracts/export?q=ExportOnlyVendor", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        wb = load_workbook(io.BytesIO(r.content))
+        ws = wb.active
+        body = "\n".join(
+            " ".join(str(cell) for cell in row if cell is not None)
+            for row in ws.iter_rows(values_only=True)
+        )
+        assert "ExportOnlyVendor" in body
+        assert "PagerVendor" not in body  # the q filter excluded it
+
     def test_reject_then_restore(self, client, admin_headers):
         sr = self._seed_contract()
         r = client.post(f"/api/contracts/{sr}/reject", headers=admin_headers, json={"reason": "not a contract"})

@@ -171,18 +171,8 @@ def validation_queue(
     ]
 
 
-@router.get("")
-def list_contracts(
-    status: str | None = None,
-    department_id: int | None = None,
-    vendor_id: int | None = None,
-    q: str | None = None,
-    in_text: bool = False,  # also match the full extracted document text
-    expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
-    limit: int = 200,
-    offset: int = 0,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+def _filtered_contract_query(
+    db, status=None, department_id=None, vendor_id=None, q=None, in_text=False, expiry_month=None
 ):
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
     if status:
@@ -214,9 +204,52 @@ def list_contracts(
         except (ValueError, TypeError):
             raise HTTPException(400, "expiry_month must be in YYYY-MM format")
         query = query.filter(Contract.end_date >= month_start, Contract.end_date < month_end)
+    return query
+
+
+@router.get("")
+def list_contracts(
+    status: str | None = None,
+    department_id: int | None = None,
+    vendor_id: int | None = None,
+    q: str | None = None,
+    in_text: bool = False,  # also match the full extracted document text
+    expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
+    limit: int = 200,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    query = _filtered_contract_query(db, status, department_id, vendor_id, q, in_text, expiry_month)
     total = query.count()
     rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()
     return {"total": total, "items": [contract_out(c) for c in rows]}
+
+
+@router.get("/export")
+def export_contracts(
+    status: str | None = None,
+    department_id: int | None = None,
+    vendor_id: int | None = None,
+    q: str | None = None,
+    in_text: bool = False,
+    expiry_month: str | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    """Export the currently-filtered contracts view to Excel (15-column register)."""
+    from fastapi.responses import Response
+
+    from ..services.excel_export import contracts_to_register_xlsx
+
+    query = _filtered_contract_query(db, status, department_id, vendor_id, q, in_text, expiry_month)
+    rows = query.order_by(Contract.sr_no).all()
+    data = contracts_to_register_xlsx(rows, title="Filtered contracts")
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="contracts_export.xlsx"'},
+    )
 
 
 @router.post("")
