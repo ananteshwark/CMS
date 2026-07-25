@@ -9,6 +9,7 @@ export default function Reports() {
   const [departments, setDepartments] = useState([])
   const [spend, setSpend] = useState([])
   const [analytics, setAnalytics] = useState(null)
+  const [conc, setConc] = useState(null)
   const [days, setDays] = useState(90)
   const [deptId, setDeptId] = useState('')
   const [q, setQ] = useState('')
@@ -19,6 +20,7 @@ export default function Reports() {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/reports/vendor-spend').then(setSpend).catch((e) => setError(e.message))
     api.get('/reports/value-analytics').then(setAnalytics).catch(() => {})
+    api.get('/reports/vendor-concentration').then(setConc).catch(() => {})
   }, [])
 
   async function doSearch(e) {
@@ -106,6 +108,31 @@ export default function Reports() {
                 </tr>
               ))}
               {analytics.top_vendors.length === 0 && <tr><td colSpan={3} className="hint">No valued contracts yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {conc && conc.vendor_count > 0 && (
+        <div className="card">
+          <h3>Vendor concentration / dependency risk</h3>
+          <div className="statgrid">
+            <div className="stat"><div className="num">{(conc.hhi * 10000).toFixed(0)}</div><div className="label">HHI {conc.hhi > 0.25 ? '(highly concentrated)' : conc.hhi > 0.15 ? '(moderate)' : '(diversified)'}</div></div>
+            <div className="stat"><div className="num">{(conc.top_share * 100).toFixed(1)}%</div><div className="label">Largest vendor share</div></div>
+            <div className="stat"><div className="num">{conc.vendors_for_80pct}</div><div className="label">Vendors making 80% of spend</div></div>
+          </div>
+          <table className="grid">
+            <thead><tr><th>Vendor</th><th>Value</th><th>Share</th><th>Cumulative</th><th></th></tr></thead>
+            <tbody>
+              {conc.vendors.slice(0, 15).map((v) => (
+                <tr key={v.vendor_id}>
+                  <td><Link to={`/vendors/${v.vendor_id}`}>{v.vendor}</Link></td>
+                  <td>{inr(v.value)}</td>
+                  <td>{(v.share * 100).toFixed(1)}%</td>
+                  <td>{(v.cumulative_share * 100).toFixed(1)}%</td>
+                  <td>{v.over_threshold && <span className="badge warn">over {(conc.threshold * 100).toFixed(0)}%</span>}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

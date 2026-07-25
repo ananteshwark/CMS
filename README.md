@@ -132,6 +132,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Dashboard charts**: dependency-free bar charts for the 12-month expiry
   trend, contracts-by-department, and contract-value-by-department, alongside
   the existing stat tiles and expiry tables.
+- **Vendor concentration / dependency risk**: the Reports screen shows how
+  concentrated spend is across vendors — the Herfindahl-Hirschman Index (HHI),
+  the largest vendor's share, how many vendors make up 80% of spend, and each
+  vendor's share/cumulative share with a flag for any exceeding a configurable
+  threshold — to surface over-reliance on a single supplier.
 - **Contract value analytics**: the Reports screen shows spend analytics over
   active contracts — total value and count, value by department and by
   contract type, the value of contracts expiring per month over the next 12

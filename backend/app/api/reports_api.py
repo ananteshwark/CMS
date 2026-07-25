@@ -161,6 +161,62 @@ def value_analytics(db: Session = Depends(get_db), _: User = Depends(require_vie
     }
 
 
+@router.get("/reports/vendor-concentration")
+def vendor_concentration(
+    threshold: float = 0.2, db: Session = Depends(get_db), _: User = Depends(require_viewer)
+):
+    """Vendor spend concentration / dependency risk over active contracts:
+    each vendor's share of total value, the Herfindahl-Hirschman Index (HHI),
+    how many vendors make up 80% of spend, and vendors above a share threshold."""
+    from ..models import ContractStatus as CS
+    from ..models import LifecycleStatus
+
+    rows = (
+        db.query(Vendor.id, Vendor.name, func.coalesce(func.sum(Contract.contract_value), 0),
+                 func.count(Contract.sr_no))
+        .join(Contract, Contract.vendor_id == Vendor.id)
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.status == CS.VALIDATED)
+        .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
+        .filter(Contract.contract_value.isnot(None))
+        .group_by(Vendor.id, Vendor.name)
+        .order_by(func.sum(Contract.contract_value).desc())
+        .all()
+    )
+    total = float(sum(float(v) for _, _, v, _ in rows)) or 0.0
+
+    vendors = []
+    cumulative = 0.0
+    vendors_for_80 = 0
+    hhi = 0.0
+    reached_80 = False
+    for vid, name, value, count in rows:
+        value = float(value)
+        share = (value / total) if total else 0.0
+        cumulative += share
+        hhi += share * share
+        if not reached_80:
+            vendors_for_80 += 1
+            if cumulative >= 0.8:
+                reached_80 = True
+        vendors.append({
+            "vendor_id": vid, "vendor": name, "value": value,
+            "contract_count": count, "share": round(share, 4),
+            "cumulative_share": round(cumulative, 4),
+            "over_threshold": share >= threshold,
+        })
+
+    return {
+        "total_value": total,
+        "vendor_count": len(vendors),
+        "hhi": round(hhi, 4),                 # 0..1; >0.25 is highly concentrated
+        "top_share": vendors[0]["share"] if vendors else 0.0,
+        "vendors_for_80pct": vendors_for_80,  # fewer = more concentrated
+        "threshold": threshold,
+        "vendors": vendors,
+    }
+
+
 @router.get("/search")
 def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Global search across vendors, PO numbers, departments and contract services."""
