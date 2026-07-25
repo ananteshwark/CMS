@@ -151,6 +151,10 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 - **Dashboard quick-links**: saved views appear as one-click links on the
   Dashboard that open the Contracts list pre-filtered (filters are also
   seeded from the URL, so a filtered view is shareable/bookmarkable).
+- **Calendar (.ics) export**: export the filtered contracts' expiration dates
+  as an iCalendar file (`/contracts/calendar.ics`) to import into Google
+  Calendar or Outlook — each contract becomes an all-day event on its end date
+  with vendor, service, department and value in the description.
 - **Saved views**: on the Contracts list, save the current combination of
   filters (status, department, type, tag, search text) as a named, per-user
   preset and re-apply it in one click. Saved views are private to each user,

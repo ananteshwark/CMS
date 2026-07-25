@@ -134,6 +134,9 @@ export default function Contracts() {
         <button className="secondary" onClick={() => {
           api.download(`/contracts/export?${buildParams()}`, 'contracts_export.xlsx')
         }}>Export view</button>
+        <button className="secondary" title="Download expirations as an iCalendar file" onClick={() => {
+          api.download(`/contracts/calendar.ics?${buildParams()}`, 'contract_expirations.ics')
+        }}>Calendar</button>
         {canValidate && <Link className="btn secondary" to="/contracts/import">Import</Link>}
         {canValidate && <Link className="btn" to="/contracts/new">+ New contract</Link>}
       </div>

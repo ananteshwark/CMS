@@ -267,6 +267,53 @@ def export_contracts(
     )
 
 
+@router.get("/calendar.ics")
+def contracts_calendar(
+    status: str | None = None,
+    department_id: int | None = None,
+    vendor_id: int | None = None,
+    q: str | None = None,
+    in_text: bool = False,
+    expiry_month: str | None = None,
+    contract_type: str | None = None,
+    tag_id: int | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    """Export the filtered contracts' expiration dates as an iCalendar (.ics)
+    file to import into Google Calendar / Outlook."""
+    from fastapi.responses import Response
+
+    from ..services.ics import build_calendar
+
+    query = _filtered_contract_query(
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+    )
+    rows = query.filter(Contract.end_date.isnot(None)).order_by(Contract.end_date).all()
+    events = []
+    for c in rows:
+        vendor = (c.vendor.name if c.vendor else None) or c.vendor_name_raw or "(unknown vendor)"
+        desc_parts = [f"Contract #{c.sr_no}"]
+        if c.contract_service:
+            desc_parts.append(f"Service: {c.contract_service}")
+        if c.department:
+            desc_parts.append(f"Department: {c.department.name}")
+        if c.contract_value is not None:
+            desc_parts.append(f"Value: {c.currency} {c.contract_value}")
+        events.append({
+            "uid": f"contract-{c.sr_no}-expiry@cms",
+            "date": c.end_date,
+            "summary": f"Contract expires: {vendor} (#{c.sr_no})",
+            "description": "\n".join(desc_parts),
+        })
+    ics = build_calendar(events)
+    return Response(
+        content=ics,
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="contract_expirations.ics"'},
+    )
+
+
 @router.get("/types")
 def contract_types(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """The admin-configured contract-type vocabulary for the type dropdowns."""
