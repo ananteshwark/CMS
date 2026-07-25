@@ -120,31 +120,32 @@ def run_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return {"reminders_fired": fired}
 
 
-@router.get("/reminder-log")
-def reminder_log(
-    contract_id: int | None = None,
-    limit: int = 200,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
-):
+def _reminder_log_rows(
+    db: Session, contract_id: int | None, status: str | None, limit: int
+) -> list[dict]:
     query = db.query(ReminderLog).order_by(ReminderLog.sent_at.desc())
     if contract_id:
         query = query.filter(ReminderLog.contract_id == contract_id)
-    rows = query.limit(min(limit, 1000)).all()
+    if status:
+        query = query.filter(ReminderLog.delivery_status == status)
+    rows = query.limit(min(limit, 5000)).all()
     contracts = {
         c.sr_no: c for c in db.query(Contract).filter(
             Contract.sr_no.in_({r.contract_id for r in rows})
         ).all()
     } if rows else {}
+
+    def vendor_of(cid):
+        c = contracts.get(cid)
+        if c is None:
+            return None
+        return c.vendor.name if c.vendor else c.vendor_name_raw
+
     return [
         {
             "id": r.id,
             "contract_id": r.contract_id,
-            "vendor": (
-                contracts[r.contract_id].vendor.name
-                if r.contract_id in contracts and contracts[r.contract_id].vendor
-                else (contracts[r.contract_id].vendor_name_raw if r.contract_id in contracts else None)
-            ),
+            "vendor": vendor_of(r.contract_id),
             "rule_id": r.rule_id,
             "recipient": r.recipient,
             "channel": r.channel,
@@ -156,3 +157,45 @@ def reminder_log(
         }
         for r in rows
     ]
+
+
+@router.get("/reminder-log")
+def reminder_log(
+    contract_id: int | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    return _reminder_log_rows(db, contract_id, status, limit)
+
+
+@router.get("/reminder-log/export")
+def reminder_log_export(
+    contract_id: int | None = None,
+    status: str | None = None,
+    limit: int = 5000,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    """Export the reminder log (respecting the same filters) as CSV."""
+    import csv
+    import io
+
+    from fastapi.responses import Response
+
+    rows = _reminder_log_rows(db, contract_id, status, limit)
+    fields = [
+        "id", "contract_id", "vendor", "rule_id", "recipient", "channel",
+        "days_to_expiry", "escalated", "sent_at", "delivery_status", "detail",
+    ]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fields)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="reminder_log.csv"'},
+    )

@@ -131,6 +131,9 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   the existing stat tiles and expiry tables.
 - **Contract notes**: validators/admins can leave collaboration notes on a
   contract (author + timestamp; author or admin can delete); viewers read-only.
+- **Reminder log CSV export**: the reminder log (global on the Reminder Rules
+  screen, or per-contract on the contract detail) can be exported to CSV,
+  honoring the active delivery-status/contract filter, for reporting or audit.
 - **Saved views**: on the Contracts list, save the current combination of
   filters (status, department, type, tag, search text) as a named, per-user
   preset and re-apply it in one click. Saved views are private to each user,

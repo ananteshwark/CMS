@@ -12,6 +12,7 @@ export default function Rules() {
   const [rules, setRules] = useState([])
   const [departments, setDepartments] = useState([])
   const [log, setLog] = useState([])
+  const [logStatus, setLogStatus] = useState('')
   const [editing, setEditing] = useState(null) // null | {id?, ...form}
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
@@ -19,10 +20,13 @@ export default function Rules() {
   const load = useCallback(() => {
     api.get('/rules').then(setRules).catch((e) => setError(e.message))
     api.get('/departments').then(setDepartments).catch(() => {})
-    api.get('/rules/reminder-log').then(setLog).catch(() => {})
   }, [])
 
   useEffect(load, [load])
+  useEffect(() => {
+    const p = logStatus ? `?status=${logStatus}` : ''
+    api.get(`/rules/reminder-log${p}`).then(setLog).catch(() => {})
+  }, [logStatus])
 
   function startEdit(rule) {
     setEditing(rule ? {
@@ -155,6 +159,18 @@ export default function Rules() {
 
       <div className="card" style={{ marginTop: 18 }}>
         <h3>Reminder Log</h3>
+        <div className="toolbar">
+          <select value={logStatus} onChange={(e) => setLogStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            {['SENT', 'SKIPPED', 'FAILED'].map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <span className="hint">{log.length} entries</span>
+          <span className="spacer" />
+          <button className="secondary" onClick={() => {
+            const p = logStatus ? `?status=${logStatus}` : ''
+            api.download(`/rules/reminder-log/export${p}`, 'reminder_log.csv')
+          }}>Export CSV</button>
+        </div>
         <table className="grid">
           <thead><tr><th>Sent</th><th>Contract</th><th>Vendor</th><th>Recipient</th><th>Channel</th>
             <th>Days to expiry</th><th>Status</th><th>Detail</th></tr></thead>

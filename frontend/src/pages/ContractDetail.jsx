@@ -359,7 +359,13 @@ export default function ContractDetail() {
           </div>
 
           <div className="card">
-            <h3>Reminder log</h3>
+            <div className="toolbar" style={{ marginTop: 0 }}>
+              <h3 style={{ margin: 0 }}>Reminder log</h3>
+              <span className="spacer" />
+              {reminderLog.length > 0 && (
+                <button className="secondary" onClick={() => api.download(`/rules/reminder-log/export?contract_id=${srNo}`, `reminder_log_${srNo}.csv`)}>Export CSV</button>
+              )}
+            </div>
             <table className="grid">
               <thead><tr><th>Sent</th><th>Recipient</th><th>Days to expiry</th><th>Status</th></tr></thead>
               <tbody>
