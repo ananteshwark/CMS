@@ -29,6 +29,8 @@ export default function ContractDetail() {
   const [preview, setPreview] = useState(null)   // { name, url, kind } | 'loading'
   const [assignees, setAssignees] = useState([])
   const [thread, setThread] = useState(null)
+  const [milestones, setMilestones] = useState([])
+  const [newMs, setNewMs] = useState({ title: '', due_date: '' })
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -51,7 +53,34 @@ export default function ContractDetail() {
     api.get('/tags').then(setAllTags).catch(() => {})
     api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
     api.get(`/contracts/${srNo}/thread`).then(setThread).catch(() => {})
+    api.get(`/contracts/${srNo}/milestones`).then(setMilestones).catch(() => {})
   }, [srNo])
+
+  async function addMilestone() {
+    if (!newMs.title.trim()) return
+    setError(null)
+    try {
+      await api.post(`/contracts/${srNo}/milestones`, {
+        title: newMs.title.trim(), due_date: newMs.due_date || null,
+      })
+      setNewMs({ title: '', due_date: '' })
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function toggleMilestone(m) {
+    try {
+      await api.patch(`/contracts/${srNo}/milestones/${m.id}`, { status: m.status === 'DONE' ? 'PENDING' : 'DONE' })
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteMilestone(id) {
+    try {
+      await api.del(`/contracts/${srNo}/milestones/${id}`)
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message) }
+  }
 
   async function snooze(body) {
     setError(null)
@@ -350,6 +379,33 @@ export default function ContractDetail() {
               <p className="hint">
                 Type: {c.contract_type || '—'} · Tags: {(c.tags || []).map((t) => t.name).join(', ') || '—'}
               </p>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Obligations &amp; milestones</h3>
+            {milestones.length === 0 && <p className="hint">No milestones yet.</p>}
+            {milestones.length > 0 && (
+              <table className="grid">
+                <thead><tr><th></th><th>Milestone</th><th>Due</th><th></th></tr></thead>
+                <tbody>
+                  {milestones.map((m) => (
+                    <tr key={m.id}>
+                      <td><input type="checkbox" style={{ width: 'auto' }} checked={m.status === 'DONE'} disabled={!canValidate} onChange={() => toggleMilestone(m)} /></td>
+                      <td style={m.status === 'DONE' ? { textDecoration: 'line-through', color: '#94a3b8' } : undefined}>{m.title}</td>
+                      <td>{m.due_date || '—'} {m.overdue && <span className="badge REJECTED">overdue</span>}</td>
+                      <td>{canValidate && <button className="danger" onClick={() => deleteMilestone(m.id)}>×</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {canValidate && (
+              <div className="toolbar" style={{ marginTop: 8 }}>
+                <input placeholder="New obligation / milestone…" value={newMs.title} onChange={(e) => setNewMs({ ...newMs, title: e.target.value })} />
+                <input type="date" value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
+                <button disabled={!newMs.title.trim()} onClick={addMilestone}>Add</button>
+              </div>
             )}
           </div>
 

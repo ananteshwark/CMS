@@ -132,6 +132,30 @@ function Workload() {
   )
 }
 
+function UpcomingMilestones() {
+  const [ms, setMs] = useState([])
+  useEffect(() => { api.get('/dashboard/upcoming-milestones').then(setMs).catch(() => {}) }, [])
+  if (ms.length === 0) return null
+  return (
+    <div className="card">
+      <h3>Upcoming obligations &amp; milestones</h3>
+      <table className="grid">
+        <thead><tr><th>Contract</th><th>Vendor</th><th>Milestone</th><th>Due</th></tr></thead>
+        <tbody>
+          {ms.map((m) => (
+            <tr key={m.id}>
+              <td><Link to={`/contracts/${m.contract_id}`}>#{m.contract_id}</Link></td>
+              <td>{m.vendor || '—'}</td>
+              <td>{m.title}</td>
+              <td>{m.due_date} {m.overdue && <span className="badge REJECTED">overdue</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -150,6 +174,7 @@ export default function Dashboard() {
       <h2>Dashboard</h2>
       <SavedViews />
       <Workload />
+      <UpcomingMilestones />
       <ContractSearch />
       <div className="statgrid">
         <div className="stat">

@@ -310,6 +310,29 @@ class ContractNote(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MilestoneStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    DONE = "DONE"
+
+
+class ContractMilestone(Base):
+    """An obligation / deliverable / milestone within a contract, with its own
+    due date and completion status (e.g. "Submit SLA report", "Renewal notice
+    deadline")."""
+    __tablename__ = "contract_milestones"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    due_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
+    status: Mapped[MilestoneStatus] = mapped_column(Enum(MilestoneStatus), default=MilestoneStatus.PENDING)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ContractRecipient(Base):
     __tablename__ = "contract_recipients"
 

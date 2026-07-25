@@ -19,9 +19,11 @@ from ..models import (
     ContractStatus,
     Department,
     DuplicateCandidate,
+    ContractMilestone,
     IngestionFile,
     IngestionStatus,
     LifecycleStatus,
+    MilestoneStatus,
     Tag,
     User,
     UserRole,
@@ -33,6 +35,8 @@ from ..schemas import (
     BulkContractAction,
     ContractUpdate,
     LifecycleRequest,
+    MilestoneIn,
+    MilestoneUpdate,
     NoteIn,
     RecipientsUpdate,
     RejectRequest,
@@ -768,6 +772,92 @@ def _resolve_assignee(db: Session, user_id: int | None) -> User | None:
     if u.role not in (UserRole.ADMIN, UserRole.VALIDATOR):
         raise HTTPException(400, "Only validators or admins can be assignees")
     return u
+
+
+def _milestone_out(m: ContractMilestone) -> dict:
+    return {
+        "id": m.id,
+        "title": m.title,
+        "description": m.description,
+        "due_date": m.due_date.isoformat() if m.due_date else None,
+        "status": m.status.value,
+        "completed_at": m.completed_at.isoformat() if m.completed_at else None,
+        "overdue": bool(m.status == MilestoneStatus.PENDING and m.due_date and m.due_date < date.today()),
+    }
+
+
+@router.get("/{sr_no}/milestones")
+def list_milestones(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(ContractMilestone)
+        .filter(ContractMilestone.contract_id == sr_no, ContractMilestone.deleted_at.is_(None))
+        .order_by(ContractMilestone.due_date.is_(None), ContractMilestone.due_date, ContractMilestone.id)
+        .all()
+    )
+    return [_milestone_out(m) for m in rows]
+
+
+@router.post("/{sr_no}/milestones")
+def add_milestone(
+    sr_no: int, payload: MilestoneIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    _get_contract(db, sr_no)
+    if not payload.title.strip():
+        raise HTTPException(400, "Title is required")
+    m = ContractMilestone(contract_id=sr_no, title=payload.title.strip(),
+                          description=payload.description, due_date=payload.due_date)
+    db.add(m)
+    db.flush()
+    log_action(db, "contract", sr_no, "ADD_MILESTONE", user_id=user.id, new_value=m.title)
+    db.commit()
+    return _milestone_out(m)
+
+
+@router.patch("/{sr_no}/milestones/{milestone_id}")
+def update_milestone(
+    sr_no: int, milestone_id: int, payload: MilestoneUpdate,
+    db: Session = Depends(get_db), user: User = Depends(require_validator),
+):
+    m = db.get(ContractMilestone, milestone_id)
+    if m is None or m.deleted_at is not None or m.contract_id != sr_no:
+        raise HTTPException(404, "Milestone not found")
+    if payload.title is not None:
+        m.title = payload.title.strip()
+    if payload.description is not None:
+        m.description = payload.description
+    if payload.due_date is not None:
+        m.due_date = payload.due_date
+    if payload.status is not None:
+        try:
+            new_status = MilestoneStatus(payload.status)
+        except ValueError:
+            raise HTTPException(400, f"Invalid status: {payload.status}")
+        if new_status != m.status:
+            m.status = new_status
+            if new_status == MilestoneStatus.DONE:
+                m.completed_at = utcnow()
+                m.completed_by_id = user.id
+            else:
+                m.completed_at = None
+                m.completed_by_id = None
+            log_action(db, "contract", sr_no, "MILESTONE_STATUS", user_id=user.id,
+                       field=m.title, new_value=new_status.value)
+    db.commit()
+    return _milestone_out(m)
+
+
+@router.delete("/{sr_no}/milestones/{milestone_id}")
+def delete_milestone(
+    sr_no: int, milestone_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    m = db.get(ContractMilestone, milestone_id)
+    if m is None or m.deleted_at is not None or m.contract_id != sr_no:
+        raise HTTPException(404, "Milestone not found")
+    m.deleted_at = utcnow()
+    log_action(db, "contract", sr_no, "DELETE_MILESTONE", user_id=user.id, old_value=m.title)
+    db.commit()
+    return {"ok": True}
 
 
 @router.put("/{sr_no}/assignee")

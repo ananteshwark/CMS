@@ -105,6 +105,19 @@ class RetentionAction(BaseModel):
     id: int
 
 
+class MilestoneIn(BaseModel):
+    title: str
+    description: str | None = None
+    due_date: date | None = None
+
+
+class MilestoneUpdate(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    due_date: date | None = None
+    status: str | None = None  # PENDING | DONE
+
+
 class ValidateRequest(ContractUpdate):
     # When true, save even though potential duplicates were reported
     force: bool = False

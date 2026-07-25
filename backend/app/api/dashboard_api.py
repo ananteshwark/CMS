@@ -20,6 +20,37 @@ from ..serializers import contract_out, ingestion_out
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+@router.get("/upcoming-milestones")
+def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Pending contract milestones that are overdue or due within `days`."""
+    from ..models import ContractMilestone, MilestoneStatus
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    rows = (
+        db.query(ContractMilestone, Contract)
+        .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
+        .filter(ContractMilestone.deleted_at.is_(None))
+        .filter(ContractMilestone.status == MilestoneStatus.PENDING)
+        .filter(ContractMilestone.due_date.isnot(None))
+        .filter(ContractMilestone.due_date <= horizon)
+        .filter(Contract.deleted_at.is_(None))
+        .order_by(ContractMilestone.due_date)
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "id": m.id,
+            "contract_id": m.contract_id,
+            "vendor": (c.vendor.name if c.vendor else None) or c.vendor_name_raw,
+            "title": m.title,
+            "due_date": m.due_date.isoformat(),
+            "overdue": m.due_date < today,
+        }
+        for m, c in rows
+    ]
+
+
 @router.get("/workload")
 def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Validator workload: pending-validation contracts grouped by assignee,

@@ -142,6 +142,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   contract type, the value of contracts expiring per month over the next 12
   months, and the top vendors by value — all from a single
   `/reports/value-analytics` endpoint.
+- **Obligations & milestones**: track deliverables/obligations within a
+  contract (e.g. "Submit SLA report", "Renewal-notice deadline") as milestones
+  with their own due dates and done/pending status. The contract detail lists
+  and manages them (overdue items flagged), and the Dashboard surfaces the
+  obligations due within 30 days or overdue across all contracts.
 - **Contract notes**: validators/admins can leave collaboration notes on a
   contract (author + timestamp; author or admin can delete); viewers read-only.
 - **Reminder log CSV export**: the reminder log (global on the Reminder Rules
