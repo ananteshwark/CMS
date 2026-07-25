@@ -86,6 +86,11 @@ class TagAssign(BaseModel):
     tag_ids: list[int]
 
 
+class SavedFilterIn(BaseModel):
+    name: str
+    params: dict = {}
+
+
 class ValidateRequest(ContractUpdate):
     # When true, save even though potential duplicates were reported
     force: bool = False

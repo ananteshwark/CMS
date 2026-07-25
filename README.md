@@ -131,6 +131,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   the existing stat tiles and expiry tables.
 - **Contract notes**: validators/admins can leave collaboration notes on a
   contract (author + timestamp; author or admin can delete); viewers read-only.
+- **Saved views**: on the Contracts list, save the current combination of
+  filters (status, department, type, tag, search text) as a named, per-user
+  preset and re-apply it in one click. Saved views are private to each user,
+  re-saving a name updates it in place, and each can be deleted from the
+  toolbar.
 - **Contract types & tags**: each contract has a **type** (NDA, MSA, SOW,
   Lease, …) chosen from an admin-configurable vocabulary, and any number of
   free-form **tags** (labels like "urgent" or "auto-renew", optionally

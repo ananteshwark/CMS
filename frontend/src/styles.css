@@ -48,6 +48,10 @@ table.grid tr:hover td { background: #f7fafc; }
   color: #4a5763; background: #f4f6f8; white-space: nowrap;
 }
 
+.saved-view { display: inline-flex; }
+.saved-view button { margin: 0; }
+.saved-view button:first-child { border-right: 1px solid rgba(255,255,255,0.35); }
+
 button, .btn {
   background: #1259a7; color: #fff; border: none; border-radius: 6px;
   padding: 7px 14px; font-size: 13px; cursor: pointer;

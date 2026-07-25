@@ -319,6 +319,19 @@ class ContractRecipient(Base):
     contract: Mapped[Contract] = relationship(back_populates="recipients")
 
 
+class SavedFilter(Base):
+    """A named, per-user set of Contracts-list filter values, so users can
+    save and re-apply their common views (e.g. "Legal expiring this quarter")."""
+    __tablename__ = "saved_filters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    params: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 # ---------------------------------------------------------------------------
 # Duplicate detection
 # ---------------------------------------------------------------------------

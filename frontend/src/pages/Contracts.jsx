@@ -16,15 +16,40 @@ export default function Contracts() {
   const [q, setQ] = useState('')
   const [inText, setInText] = useState(false)
   const [page, setPage] = useState(0)
+  const [savedFilters, setSavedFilters] = useState([])
   const [error, setError] = useState(null)
   const PAGE = 50
+
+  const loadSaved = () => api.get('/saved-filters').then(setSavedFilters).catch(() => {})
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
+    loadSaved()
   }, [])
   useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, q, inText])
+
+  // The filter state as a plain object — the shape persisted in saved views.
+  function currentParams() {
+    return {
+      status: status || '',
+      department_id: deptId || '',
+      contract_type: ctype || '',
+      tag_id: tagId || '',
+      q: q || '',
+      in_text: inText || false,
+    }
+  }
+
+  function applyParams(p) {
+    setStatus(p.status || '')
+    setDeptId(p.department_id != null ? String(p.department_id) : '')
+    setCtype(p.contract_type || '')
+    setTagId(p.tag_id != null ? String(p.tag_id) : '')
+    setQ(p.q || '')
+    setInText(!!p.in_text)
+  }
 
   function buildParams() {
     const p = new URLSearchParams()
@@ -36,6 +61,24 @@ export default function Contracts() {
     if (inText) p.set('in_text', 'true')
     return p
   }
+
+  async function saveCurrentView() {
+    const name = prompt('Save this filter view as:')
+    if (!name || !name.trim()) return
+    try {
+      await api.post('/saved-filters', { name: name.trim(), params: currentParams() })
+      loadSaved()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteSavedView(id) {
+    try {
+      await api.del(`/saved-filters/${id}`)
+      loadSaved()
+    } catch (e) { setError(e.message) }
+  }
+
+  const hasActiveFilter = !!(status || deptId || ctype || tagId || q || inText)
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -51,6 +94,18 @@ export default function Contracts() {
   return (
     <div>
       <h2>Contracts</h2>
+      <div className="toolbar">
+        <span className="hint" style={{ fontWeight: 600 }}>Saved views:</span>
+        {savedFilters.length === 0 && <span className="hint">none yet</span>}
+        {savedFilters.map((f) => (
+          <span key={f.id} className="saved-view">
+            <button className="secondary" style={{ borderRadius: '10px 0 0 10px' }} onClick={() => applyParams(f.params)}>{f.name}</button>
+            <button className="secondary" style={{ borderRadius: '0 10px 10px 0', padding: '7px 8px' }} title="Delete saved view" onClick={() => deleteSavedView(f.id)}>×</button>
+          </span>
+        ))}
+        <span className="spacer" />
+        <button className="secondary" disabled={!hasActiveFilter} onClick={saveCurrentView}>Save current view</button>
+      </div>
       <div className="toolbar">
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
