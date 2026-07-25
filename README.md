@@ -131,6 +131,14 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   the existing stat tiles and expiry tables.
 - **Contract notes**: validators/admins can leave collaboration notes on a
   contract (author + timestamp; author or admin can delete); viewers read-only.
+- **Contract types & tags**: each contract has a **type** (NDA, MSA, SOW,
+  Lease, …) chosen from an admin-configurable vocabulary, and any number of
+  free-form **tags** (labels like "urgent" or "auto-renew", optionally
+  colored). Both are editable on the contract detail screen, surfaced as
+  columns and filters on the Contracts list (filter by type or tag, and the
+  Excel export honors the active filter), and audited on change. Tags are
+  managed in Admin Settings (create/delete with in-use counts); deleting a tag
+  detaches it from every contract.
 - **Scheduled digest email**: an optional daily or weekly rollup emailed to
   admins/managers summarizing what needs attention — contracts awaiting
   validation, contracts expiring within 30 days, and documents that failed

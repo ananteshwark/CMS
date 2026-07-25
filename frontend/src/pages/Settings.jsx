@@ -14,6 +14,8 @@ export default function SettingsPage() {
   const [resetPw, setResetPw] = useState('')
   const [emailTestTo, setEmailTestTo] = useState('')
   const [systemStatus, setSystemStatus] = useState(null)
+  const [tags, setTags] = useState([])
+  const [newTag, setNewTag] = useState({ name: '', color: '' })
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -28,6 +30,7 @@ export default function SettingsPage() {
     api.get('/auth/users').then(setUsers).catch(() => {})
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
+    api.get('/tags').then(setTags).catch(() => {})
   }, [])
 
   useEffect(load, [load])
@@ -109,6 +112,24 @@ export default function SettingsPage() {
     try {
       const res = await api.post('/settings/email-test', { to: emailTestTo })
       setMessage(res.detail || 'Test email sent')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createTag() {
+    setError(null)
+    try {
+      await api.post('/tags', { name: newTag.name.trim(), color: newTag.color || null })
+      setNewTag({ name: '', color: '' })
+      api.get('/tags').then(setTags)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteTag(t) {
+    if (!confirm(`Delete tag "${t.name}"? It will be removed from ${t.contract_count} contract(s).`)) return
+    setError(null)
+    try {
+      await api.del(`/tags/${t.id}`)
+      api.get('/tags').then(setTags)
     } catch (e) { setError(e.message) }
   }
 
@@ -409,6 +430,36 @@ export default function SettingsPage() {
           </div>
         </div>
         <div style={{ marginTop: 12 }}><button onClick={saveSettings}>Save settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Contract types &amp; tags</h3>
+        <label>Contract-type vocabulary (comma- or newline-separated) — suggested in the type dropdowns</label>
+        <textarea rows={2} value={values.contract_types} onChange={set('contract_types')}
+          placeholder="NDA, MSA, SOW, Service Agreement, Purchase Order, Lease" />
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save contract types</button></div>
+
+        <h4 style={{ marginTop: 18, marginBottom: 6 }}>Tags</h4>
+        <p className="hint">Tags are free-form labels for organizing and filtering contracts. Deleting a tag removes it from all contracts.</p>
+        <table className="grid">
+          <thead><tr><th>Tag</th><th>Color</th><th>In use</th><th></th></tr></thead>
+          <tbody>
+            {tags.map((t) => (
+              <tr key={t.id}>
+                <td><span className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span></td>
+                <td>{t.color || '—'}</td>
+                <td>{t.contract_count}</td>
+                <td><button className="danger" onClick={() => deleteTag(t)}>Delete</button></td>
+              </tr>
+            ))}
+            {tags.length === 0 && <tr><td colSpan={4} className="hint">No tags yet.</td></tr>}
+          </tbody>
+        </table>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <input placeholder="New tag name" value={newTag.name} onChange={(e) => setNewTag({ ...newTag, name: e.target.value })} />
+          <input placeholder="Color (optional, e.g. #c0392b)" value={newTag.color} onChange={(e) => setNewTag({ ...newTag, color: e.target.value })} />
+          <button disabled={!newTag.name.trim()} onClick={createTag}>Add tag</button>
+        </div>
       </div>
 
       <div className="card">

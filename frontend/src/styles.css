@@ -42,6 +42,12 @@ table.grid tr:hover td { background: #f7fafc; }
 .badge.ARCHIVED, .badge.SKIPPED { background: #e3e7eb; color: #566; }
 .badge.warn { background: #ffe1c2; color: #8a4b00; }
 
+.tag-chip {
+  display: inline-block; padding: 1px 7px; margin: 1px 3px 1px 0;
+  border: 1px solid #9aa7b4; border-radius: 10px; font-size: 11px;
+  color: #4a5763; background: #f4f6f8; white-space: nowrap;
+}
+
 button, .btn {
   background: #1259a7; color: #fff; border: none; border-radius: 6px;
   padding: 7px 14px; font-size: 13px; cursor: pointer;

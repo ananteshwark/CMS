@@ -20,6 +20,10 @@ DEFAULTS = {
     "supported_extensions": ",".join(settings.SUPPORTED_EXTENSIONS),
     "reminder_run_time": settings.REMINDER_RUN_TIME,
     "confidence_threshold": str(settings.CONFIDENCE_THRESHOLD),
+    # Suggested contract-type vocabulary (comma/newline separated) for the
+    # type dropdown; contracts may still hold any value.
+    "contract_types": "NDA, MSA, SOW, Service Agreement, Purchase Order, Lease, "
+    "License, Amendment, Renewal",
     # When a department's rule mapping changes: 'existing_and_new' | 'new_only'
     "rule_change_scope": "existing_and_new",
     # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"

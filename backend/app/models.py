@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     Boolean,
+    Column,
     Date,
     DateTime,
     Enum,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
@@ -201,6 +203,9 @@ class Contract(Base):
     contract_service: Mapped[str | None] = mapped_column(String(500), nullable=True)
     service_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     contract_link: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Category of contract (NDA, MSA, SOW, Lease, …) — free value from an
+    # admin-configured vocabulary; used for grouping and filtering.
+    contract_type: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
 
     status: Mapped[ContractStatus] = mapped_column(
         Enum(ContractStatus), default=ContractStatus.PENDING_VALIDATION, index=True
@@ -248,6 +253,28 @@ class Contract(Base):
     vendor: Mapped[Vendor | None] = relationship(back_populates="contracts")
     department: Mapped[Department | None] = relationship()
     recipients: Mapped[list["ContractRecipient"]] = relationship(back_populates="contract")
+    tags: Mapped[list["Tag"]] = relationship(secondary="contract_tags")
+
+
+# Many-to-many link between contracts and tags.
+contract_tags = Table(
+    "contract_tags",
+    Base.metadata,
+    Column("contract_id", ForeignKey("contracts.sr_no"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id"), primary_key=True),
+)
+
+
+class Tag(Base):
+    """A free-form label for organizing/filtering contracts (e.g. "urgent",
+    "auto-renew", "confidential"). Many-to-many with contracts."""
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    color: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ContractAttachment(Base):

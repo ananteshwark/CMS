@@ -22,6 +22,7 @@ from ..models import (
     IngestionFile,
     IngestionStatus,
     LifecycleStatus,
+    Tag,
     User,
     UserRole,
     Vendor,
@@ -35,6 +36,7 @@ from ..schemas import (
     RecipientsUpdate,
     RejectRequest,
     ReminderOverride,
+    TagAssign,
     ValidateRequest,
 )
 from ..serializers import contract_out
@@ -101,7 +103,7 @@ def _snapshot(c: Contract) -> dict:
         "signing_entity", "vendor_id", "vendor_name_raw", "vendor_address", "start_date",
         "end_date", "contract_tenure", "department_id", "po_number", "contract_value",
         "currency", "iks_signing_authority", "vendor_signing_authority",
-        "contract_service", "service_summary",
+        "contract_service", "service_summary", "contract_type",
     ]}
 
 
@@ -172,7 +174,8 @@ def validation_queue(
 
 
 def _filtered_contract_query(
-    db, status=None, department_id=None, vendor_id=None, q=None, in_text=False, expiry_month=None
+    db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
+    expiry_month=None, contract_type=None, tag_id=None
 ):
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
     if status:
@@ -184,6 +187,10 @@ def _filtered_contract_query(
         query = query.filter(Contract.department_id == department_id)
     if vendor_id:
         query = query.filter(Contract.vendor_id == vendor_id)
+    if contract_type:
+        query = query.filter(Contract.contract_type == contract_type)
+    if tag_id:
+        query = query.filter(Contract.tags.any(Tag.id == tag_id))
     if q:
         like = f"%{q}%"
         clauses = (
@@ -215,12 +222,16 @@ def list_contracts(
     q: str | None = None,
     in_text: bool = False,  # also match the full extracted document text
     expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
+    contract_type: str | None = None,
+    tag_id: int | None = None,
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    query = _filtered_contract_query(db, status, department_id, vendor_id, q, in_text, expiry_month)
+    query = _filtered_contract_query(
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+    )
     total = query.count()
     rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()
     return {"total": total, "items": [contract_out(c) for c in rows]}
@@ -234,6 +245,8 @@ def export_contracts(
     q: str | None = None,
     in_text: bool = False,
     expiry_month: str | None = None,
+    contract_type: str | None = None,
+    tag_id: int | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
@@ -242,7 +255,9 @@ def export_contracts(
 
     from ..services.excel_export import contracts_to_register_xlsx
 
-    query = _filtered_contract_query(db, status, department_id, vendor_id, q, in_text, expiry_month)
+    query = _filtered_contract_query(
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+    )
     rows = query.order_by(Contract.sr_no).all()
     data = contracts_to_register_xlsx(rows, title="Filtered contracts")
     return Response(
@@ -250,6 +265,16 @@ def export_contracts(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="contracts_export.xlsx"'},
     )
+
+
+@router.get("/types")
+def contract_types(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """The admin-configured contract-type vocabulary for the type dropdowns."""
+    from ..services.settings_store import get_setting
+
+    raw = get_setting(db, "contract_types")
+    types = [t.strip() for t in raw.replace("\n", ",").split(",") if t.strip()]
+    return {"types": types}
 
 
 @router.post("")
@@ -621,6 +646,28 @@ def delete_note(
     log_action(db, "contract", sr_no, "DELETE_NOTE", user_id=user.id)
     db.commit()
     return {"ok": True}
+
+
+@router.put("/{sr_no}/tags")
+def set_contract_tags(
+    sr_no: int, payload: TagAssign, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Replace a contract's tags with the given set of tag ids."""
+    contract = _get_contract(db, sr_no)
+    ids = list(dict.fromkeys(payload.tag_ids))  # de-dupe, keep order
+    tags = db.query(Tag).filter(Tag.id.in_(ids), Tag.deleted_at.is_(None)).all() if ids else []
+    found = {t.id for t in tags}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise HTTPException(404, f"Unknown tag id(s): {', '.join(map(str, missing))}")
+    before = sorted(t.name for t in contract.tags if t.deleted_at is None)
+    contract.tags = tags
+    after = sorted(t.name for t in tags)
+    if before != after:
+        log_action(db, "contract", sr_no, "SET_TAGS", user_id=user.id,
+                   old_value=", ".join(before) or None, new_value=", ".join(after) or None)
+    db.commit()
+    return {"tags": [{"id": t.id, "name": t.name, "color": t.color} for t in tags]}
 
 
 @router.get("/{sr_no}/audit")

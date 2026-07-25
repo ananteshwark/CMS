@@ -66,6 +66,11 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "contract_service": c.contract_service,
         "service_summary": c.service_summary,
         "contract_link": c.contract_link,
+        "contract_type": c.contract_type,
+        "tags": [
+            {"id": t.id, "name": t.name, "color": t.color}
+            for t in c.tags if t.deleted_at is None
+        ],
         "status": c.status.value,
         "lifecycle_status": c.lifecycle_status.value,
         "derived_fields": c.derived_fields or [],

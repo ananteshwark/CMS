@@ -22,6 +22,7 @@ from .api import (
     reports_api,
     rules_api,
     settings_api,
+    tags_api,
     vendors_api,
 )
 
@@ -97,6 +98,7 @@ for router in (
     dashboard_api.router,
     reports_api.router,
     settings_api.router,
+    tags_api.router,
     audit_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)

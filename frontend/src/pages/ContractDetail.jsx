@@ -22,6 +22,10 @@ export default function ContractDetail() {
   const [notes, setNotes] = useState([])
   const [newNote, setNewNote] = useState('')
   const [schedule, setSchedule] = useState(null)
+  const [allTypes, setAllTypes] = useState([])
+  const [allTags, setAllTags] = useState([])
+  const [typeDraft, setTypeDraft] = useState('')
+  const [tagDraft, setTagDraft] = useState([])   // selected tag ids
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -31,6 +35,8 @@ export default function ContractDetail() {
         reminder_rule_id: data.reminder_rule_id || '',
         custom_offsets: (data.custom_offsets || []).join(', '),
       })
+      setTypeDraft(data.contract_type || '')
+      setTagDraft((data.tags || []).map((t) => t.id))
     }).catch((e) => setError(e.message))
     api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
     api.get(`/contracts/${srNo}/attachments`).then(setAttachments).catch(() => {})
@@ -38,7 +44,21 @@ export default function ContractDetail() {
     api.get(`/contracts/${srNo}/reminder-schedule`).then(setSchedule).catch(() => {})
     api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
     api.get('/rules').then(setRules).catch(() => {})
+    api.get('/contracts/types').then((r) => setAllTypes(r.types)).catch(() => {})
+    api.get('/tags').then(setAllTags).catch(() => {})
   }, [srNo])
+
+  async function saveCategorization() {
+    setError(null)
+    try {
+      if ((c.contract_type || '') !== typeDraft) {
+        await api.put(`/contracts/${srNo}`, { contract_type: typeDraft || null })
+      }
+      await api.put(`/contracts/${srNo}/tags`, { tag_ids: tagDraft })
+      setMessage('Type and tags updated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
 
   async function addNote() {
     if (!newNote.trim()) return
@@ -177,6 +197,10 @@ export default function ContractDetail() {
               <F label="Vendor signing authority" value={c.vendor_signing_authority} />
               <F label="Contract service" value={c.contract_service} />
               <F label="Service summary" value={c.service_summary} />
+              <F label="Contract type" value={c.contract_type} />
+              <F label="Tags" value={(c.tags && c.tags.length)
+                ? c.tags.map((t) => <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>)
+                : null} />
               <F label="Renewal of" value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
               <F label="Thread" value={c.thread_id} />
               {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
@@ -213,6 +237,36 @@ export default function ContractDetail() {
                 <input type="file" onChange={(e) => setAttachFile(e.target.files[0] || null)} />
                 <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
               </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Type &amp; tags</h3>
+            {canValidate ? (
+              <>
+                <label>Contract type</label>
+                <input list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder="e.g. NDA, MSA, SOW" />
+                <datalist id="contract-type-list">
+                  {allTypes.map((t) => <option key={t} value={t} />)}
+                </datalist>
+                <label style={{ marginTop: 8 }}>Tags</label>
+                {allTags.length === 0 && <p className="hint">No tags defined yet — create them in Admin Settings.</p>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {allTags.map((t) => (
+                    <label key={t.id} style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
+                      <input type="checkbox" style={{ width: 'auto' }}
+                        checked={tagDraft.includes(t.id)}
+                        onChange={(e) => setTagDraft(e.target.checked ? [...tagDraft, t.id] : tagDraft.filter((id) => id !== t.id))} />
+                      {t.name}
+                    </label>
+                  ))}
+                </div>
+                <div style={{ marginTop: 10 }}><button onClick={saveCategorization}>Save type &amp; tags</button></div>
+              </>
+            ) : (
+              <p className="hint">
+                Type: {c.contract_type || '—'} · Tags: {(c.tags || []).map((t) => t.name).join(', ') || '—'}
+              </p>
             )}
           </div>
 
