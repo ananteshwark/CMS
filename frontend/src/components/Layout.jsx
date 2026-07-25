@@ -1,7 +1,64 @@
-import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+
+function NotificationBell() {
+  const navigate = useNavigate()
+  const [unread, setUnread] = useState(0)
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState([])
+
+  const refresh = () => api.get('/notifications/unread-count').then((r) => setUnread(r.unread)).catch(() => {})
+
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 60000)  // poll each minute
+    return () => clearInterval(t)
+  }, [])
+
+  function toggle() {
+    const next = !open
+    setOpen(next)
+    if (next) api.get('/notifications?limit=20').then(setItems).catch(() => {})
+  }
+
+  async function openItem(n) {
+    try { await api.post(`/notifications/${n.id}/read`) } catch { /* ignore */ }
+    setOpen(false); refresh()
+    if (n.link) navigate(n.link)
+  }
+
+  async function markAll() {
+    try { await api.post('/notifications/read-all') } catch { /* ignore */ }
+    setItems((xs) => xs.map((x) => ({ ...x, read: true })))
+    refresh()
+  }
+
+  return (
+    <div className="bell">
+      <button className="secondary" onClick={toggle} style={{ width: '100%' }}>
+        🔔 Notifications{unread > 0 ? ` (${unread})` : ''}
+      </button>
+      {open && (
+        <div className="bell-menu">
+          <div className="toolbar" style={{ margin: '0 0 6px' }}>
+            <strong>Notifications</strong>
+            <span className="spacer" />
+            <button className="secondary" onClick={markAll} style={{ padding: '2px 8px' }}>Mark all read</button>
+          </div>
+          {items.length === 0 && <p className="hint">Nothing yet.</p>}
+          {items.map((n) => (
+            <div key={n.id} className={`bell-item${n.read ? '' : ' unread'}`} onClick={() => openItem(n)}>
+              <div>{n.message}</div>
+              <div className="hint" style={{ fontSize: 11 }}>{new Date(n.created_at).toLocaleString()}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function ChangePasswordModal({ onClose }) {
   const [current, setCurrent] = useState('')
@@ -67,6 +124,7 @@ export default function Layout({ children }) {
         <div className="userbox">
           <div>{user.name}</div>
           <div style={{ opacity: 0.7 }}>{user.role}</div>
+          <div style={{ marginTop: 6 }}><NotificationBell /></div>
           <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>Change password</button>
           <button className="secondary" onClick={logout} style={{ marginTop: 6 }}>Sign out</button>
         </div>

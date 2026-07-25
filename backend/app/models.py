@@ -347,6 +347,19 @@ class ContractRecipient(Base):
     contract: Mapped[Contract] = relationship(back_populates="recipients")
 
 
+class Notification(Base):
+    """An in-app notification for a specific user (e.g. a new assignment)."""
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    type: Mapped[str] = mapped_column(String(40))
+    message: Mapped[str] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(300), nullable=True)  # in-app path, e.g. /contracts/12
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class SavedFilter(Base):
     """A named, per-user set of Contracts-list filter values, so users can
     save and re-apply their common views (e.g. "Legal expiring this quarter")."""

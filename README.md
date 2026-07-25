@@ -204,6 +204,10 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   and recipients), with the new start date defaulting to the day after the old
   end date and the end date derived from the tenure. The renewal joins the same
   contract thread and enters the validation queue.
+- **In-app notifications**: a notification bell in the sidebar shows each
+  user's unread count and recent items; being assigned a contract creates an
+  in-app notification linking straight to it. Items can be opened (marked read
+  and navigated) or all marked read at once. Notifications are per-user.
 - **Assignee workflow**: assign a validator or admin as the owner of a
   contract (from the validation queue's per-row picker, the contract detail,
   or a bulk "Assign to…" action). The queue can be filtered to "Assigned to

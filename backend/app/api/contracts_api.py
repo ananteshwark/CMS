@@ -495,6 +495,10 @@ def bulk_action(
             log_action(db, "contract", sr_no, "BULK_ASSIGN_USER", user_id=user.id,
                        field="assignee", old_value=old,
                        new_value=bulk_assignee.name if bulk_assignee else None)
+            if bulk_assignee and bulk_assignee.id != user.id:
+                from ..services.user_notifications import create_notification
+                create_notification(db, bulk_assignee.id, "assignment",
+                                    f"You were assigned contract #{sr_no}", f"/contracts/{sr_no}")
             updated.append(sr_no)
 
     db.commit()
@@ -873,6 +877,10 @@ def set_contract_assignee(
         contract.assignee_id = assignee.id if assignee else None
         log_action(db, "contract", sr_no, "SET_ASSIGNEE", user_id=user.id,
                    field="assignee", old_value=old, new_value=assignee.name if assignee else None)
+        if assignee and assignee.id != user.id:
+            from ..services.user_notifications import create_notification
+            create_notification(db, assignee.id, "assignment",
+                                f"You were assigned contract #{sr_no}", f"/contracts/{sr_no}")
         db.commit()
     return {"assignee_id": contract.assignee_id,
             "assignee_name": assignee.name if assignee else None}
