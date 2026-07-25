@@ -20,6 +20,7 @@ _ADD_COLUMNS = [
     ("ingestion_files", "external_id", "VARCHAR(255)"),
     ("contracts", "extracted_text", "TEXT"),
     ("contracts", "contract_type", "VARCHAR(80)"),
+    ("contracts", "assignee_id", "INTEGER"),
 ]
 
 

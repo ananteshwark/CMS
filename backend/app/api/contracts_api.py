@@ -29,6 +29,7 @@ from ..models import (
     utcnow,
 )
 from ..schemas import (
+    AssigneeUpdate,
     BulkContractAction,
     ContractUpdate,
     LifecycleRequest,
@@ -138,6 +139,7 @@ def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user
 def validation_queue(
     department_id: int | None = None,
     vendor: str | None = None,
+    assignee_id: int | None = None,  # 0 = unassigned; >0 = that user
     sort: str = "detected_at",
     order: str = "desc",
     db: Session = Depends(get_db),
@@ -154,6 +156,11 @@ def validation_queue(
         query = query.filter(
             (Contract.vendor_name_raw.ilike(f"%{vendor}%"))
         )
+    if assignee_id is not None:
+        if assignee_id == 0:
+            query = query.filter(Contract.assignee_id.is_(None))
+        else:
+            query = query.filter(Contract.assignee_id == assignee_id)
     rows = query.all()
 
     def min_confidence(c: Contract) -> float:
@@ -383,11 +390,15 @@ def bulk_action(
     action = payload.action
     if action not in (
         "assign_department", "assign_rule", "reject", "validate",
-        "add_tags", "remove_tags", "set_type"
+        "add_tags", "remove_tags", "set_type", "assign_user"
     ):
         raise HTTPException(400, f"Unknown bulk action: {action}")
     if action == "assign_department" and not payload.department_id:
         raise HTTPException(400, "department_id is required for assign_department")
+
+    bulk_assignee = None
+    if action == "assign_user":
+        bulk_assignee = _resolve_assignee(db, payload.user_id)
 
     bulk_tags: list[Tag] = []
     if action in ("add_tags", "remove_tags"):
@@ -468,6 +479,17 @@ def bulk_action(
             log_action(db, "contract", sr_no, "BULK_SET_TYPE", user_id=user.id,
                        field="contract_type", old_value=contract.contract_type, new_value=new_type)
             contract.contract_type = new_type
+            updated.append(sr_no)
+        elif action == "assign_user":
+            new_id = bulk_assignee.id if bulk_assignee else None
+            if contract.assignee_id == new_id:
+                skipped.append({"sr_no": sr_no, "reason": "no assignee change"})
+                continue
+            old = contract.assignee.name if contract.assignee else None
+            contract.assignee_id = new_id
+            log_action(db, "contract", sr_no, "BULK_ASSIGN_USER", user_id=user.id,
+                       field="assignee", old_value=old,
+                       new_value=bulk_assignee.name if bulk_assignee else None)
             updated.append(sr_no)
 
     db.commit()
@@ -733,6 +755,36 @@ def delete_note(
     log_action(db, "contract", sr_no, "DELETE_NOTE", user_id=user.id)
     db.commit()
     return {"ok": True}
+
+
+def _resolve_assignee(db: Session, user_id: int | None) -> User | None:
+    """Validate that user_id is an active validator/admin (or None to unassign)."""
+    if user_id is None:
+        return None
+    u = db.get(User, user_id)
+    if u is None or u.deleted_at is not None or not u.is_active:
+        raise HTTPException(404, "User not found or inactive")
+    if u.role not in (UserRole.ADMIN, UserRole.VALIDATOR):
+        raise HTTPException(400, "Only validators or admins can be assignees")
+    return u
+
+
+@router.put("/{sr_no}/assignee")
+def set_contract_assignee(
+    sr_no: int, payload: AssigneeUpdate, db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Assign (or unassign, with user_id=null) a validator/admin as the contract owner."""
+    contract = _get_contract(db, sr_no)
+    assignee = _resolve_assignee(db, payload.user_id)
+    if contract.assignee_id != (assignee.id if assignee else None):
+        old = contract.assignee.name if contract.assignee else None
+        contract.assignee_id = assignee.id if assignee else None
+        log_action(db, "contract", sr_no, "SET_ASSIGNEE", user_id=user.id,
+                   field="assignee", old_value=old, new_value=assignee.name if assignee else None)
+        db.commit()
+    return {"assignee_id": contract.assignee_id,
+            "assignee_name": assignee.name if assignee else None}
 
 
 @router.put("/{sr_no}/tags")

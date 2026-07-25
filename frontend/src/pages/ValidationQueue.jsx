@@ -4,19 +4,22 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 
 export default function ValidationQueue() {
-  const { canValidate } = useAuth()
+  const { canValidate, user } = useAuth()
   const [rows, setRows] = useState([])
   const [departments, setDepartments] = useState([])
   const [sort, setSort] = useState('detected_at')
   const [order, setOrder] = useState('desc')
   const [deptId, setDeptId] = useState('')
   const [vendor, setVendor] = useState('')
+  const [assigneeFilter, setAssigneeFilter] = useState('')  // '' | 'me' | 'unassigned'
   const [selected, setSelected] = useState([])
   const [bulkDept, setBulkDept] = useState('')
   const [tags, setTags] = useState([])
   const [bulkTag, setBulkTag] = useState('')
   const [types, setTypes] = useState([])
   const [bulkType, setBulkType] = useState('')
+  const [assignees, setAssignees] = useState([])
+  const [bulkAssignee, setBulkAssignee] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -24,17 +27,28 @@ export default function ValidationQueue() {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
+    api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
   }, [])
 
   const load = useCallback(() => {
     const params = new URLSearchParams({ sort, order })
     if (deptId) params.set('department_id', deptId)
     if (vendor) params.set('vendor', vendor)
+    if (assigneeFilter === 'me' && user) params.set('assignee_id', user.id)
+    else if (assigneeFilter === 'unassigned') params.set('assignee_id', 0)
     api.get(`/contracts/validation-queue?${params}`).then((r) => {
       setRows(r)
       setSelected((sel) => sel.filter((id) => r.some((c) => c.sr_no === id)))
     }).catch((e) => setError(e.message))
-  }, [sort, order, deptId, vendor])
+  }, [sort, order, deptId, vendor, assigneeFilter, user])
+
+  async function assignOne(sr_no, userId) {
+    setError(null)
+    try {
+      await api.put(`/contracts/${sr_no}/assignee`, { user_id: userId })
+      load()
+    } catch (e) { setError(e.message) }
+  }
 
   useEffect(load, [load])
 
@@ -77,6 +91,11 @@ export default function ValidationQueue() {
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <input placeholder="Filter vendor…" value={vendor} onChange={(e) => setVendor(e.target.value)} />
+        <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+          <option value="">All assignees</option>
+          <option value="me">Assigned to me</option>
+          <option value="unassigned">Unassigned</option>
+        </select>
         <span className="hint">{rows.length} pending</span>
       </div>
       {error && <div className="error">{error}</div>}
@@ -111,6 +130,16 @@ export default function ValidationQueue() {
                 <button className="secondary" disabled={!bulkType} onClick={() => runBulk('set_type', { contract_type: bulkType })}>Set type</button>
               </>
             )}
+            {assignees.length > 0 && (
+              <>
+                <select value={bulkAssignee} onChange={(e) => setBulkAssignee(e.target.value)}>
+                  <option value="">Assign to…</option>
+                  <option value="none">— Unassign —</option>
+                  {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+                <button className="secondary" disabled={!bulkAssignee} onClick={() => runBulk('assign_user', { user_id: bulkAssignee === 'none' ? null : Number(bulkAssignee) })}>Assign</button>
+              </>
+            )}
             <button onClick={() => runBulk('validate')}>Validate complete</button>
             <button className="danger" onClick={() => {
               const reason = prompt('Reason for rejecting the selected contracts?')
@@ -127,7 +156,7 @@ export default function ValidationQueue() {
         <thead>
           <tr>
             {canValidate && <th><input type="checkbox" style={{ width: 'auto' }} checked={allSelected} onChange={toggleAll} /></th>}
-            <th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>Start</th><th>End</th>
+            <th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>Assignee</th><th>Start</th><th>End</th>
             <th>Min confidence</th><th>Completeness</th><th></th>
           </tr>
         </thead>
@@ -141,6 +170,14 @@ export default function ValidationQueue() {
               <td>{c.vendor_name}</td>
               <td>{c.contract_service}</td>
               <td>{c.department_name || '—'}</td>
+              <td>
+                {canValidate ? (
+                  <select value={c.assignee_id || ''} onChange={(e) => assignOne(c.sr_no, e.target.value ? Number(e.target.value) : null)}>
+                    <option value="">— Unassigned —</option>
+                    {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                ) : (c.assignee_name || '—')}
+              </td>
               <td>{c.start_date}</td>
               <td>{c.end_date}</td>
               <td>

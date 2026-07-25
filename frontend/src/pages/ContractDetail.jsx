@@ -27,6 +27,7 @@ export default function ContractDetail() {
   const [typeDraft, setTypeDraft] = useState('')
   const [tagDraft, setTagDraft] = useState([])   // selected tag ids
   const [preview, setPreview] = useState(null)   // { name, url, kind } | 'loading'
+  const [assignees, setAssignees] = useState([])
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -47,7 +48,17 @@ export default function ContractDetail() {
     api.get('/rules').then(setRules).catch(() => {})
     api.get('/contracts/types').then((r) => setAllTypes(r.types)).catch(() => {})
     api.get('/tags').then(setAllTags).catch(() => {})
+    api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
   }, [srNo])
+
+  async function setAssignee(userId) {
+    setError(null)
+    try {
+      await api.put(`/contracts/${srNo}/assignee`, { user_id: userId })
+      setMessage('Assignee updated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
 
   function closePreview() {
     setPreview((p) => {
@@ -250,6 +261,7 @@ export default function ContractDetail() {
               <F label="Tags" value={(c.tags && c.tags.length)
                 ? c.tags.map((t) => <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>)
                 : null} />
+              <F label="Assignee" value={c.assignee_name} />
               <F label="Renewal of" value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
               <F label="Thread" value={c.thread_id} />
               {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
@@ -299,7 +311,12 @@ export default function ContractDetail() {
             <h3>Type &amp; tags</h3>
             {canValidate ? (
               <>
-                <label>Contract type</label>
+                <label>Assignee</label>
+                <select value={c.assignee_id || ''} onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">— Unassigned —</option>
+                  {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+                <label style={{ marginTop: 8 }}>Contract type</label>
                 <input list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder="e.g. NDA, MSA, SOW" />
                 <datalist id="contract-type-list">
                   {allTypes.map((t) => <option key={t} value={t} />)}

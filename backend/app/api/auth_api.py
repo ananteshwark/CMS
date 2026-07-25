@@ -3,7 +3,14 @@ from sqlalchemy.orm import Session
 
 import secrets
 
-from ..auth import create_token, get_current_user, hash_password, require_admin, verify_password
+from ..auth import (
+    create_token,
+    get_current_user,
+    hash_password,
+    require_admin,
+    require_validator,
+    verify_password,
+)
 from ..audit import log_action
 from ..database import get_db
 from ..models import User, UserRole, utcnow
@@ -113,6 +120,23 @@ def change_password(payload: ChangePassword, db: Session = Depends(get_db), user
 @router.get("/users")
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return [user_out(u) for u in db.query(User).filter(User.deleted_at.is_(None)).all()]
+
+
+@router.get("/assignable-users")
+def assignable_users(db: Session = Depends(get_db), _: User = Depends(require_validator)):
+    """Active users who can own/validate contracts (for the assignee picker).
+    Available to validators, unlike the full admin-only user list."""
+    rows = (
+        db.query(User)
+        .filter(
+            User.deleted_at.is_(None),
+            User.is_active.is_(True),
+            User.role.in_([UserRole.ADMIN, UserRole.VALIDATOR]),
+        )
+        .order_by(User.name)
+        .all()
+    )
+    return [{"id": u.id, "name": u.name, "email": u.email, "role": u.role.value} for u in rows]
 
 
 @router.post("/users")

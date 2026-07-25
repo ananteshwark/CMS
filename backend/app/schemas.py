@@ -91,6 +91,10 @@ class SavedFilterIn(BaseModel):
     params: dict = {}
 
 
+class AssigneeUpdate(BaseModel):
+    user_id: int | None = None  # null unassigns
+
+
 class ValidateRequest(ContractUpdate):
     # When true, save even though potential duplicates were reported
     force: bool = False
@@ -150,6 +154,7 @@ class BulkContractAction(BaseModel):
     reason: str | None = None
     tag_ids: list[int] | None = None
     contract_type: str | None = None
+    user_id: int | None = None  # assignee for assign_user (null unassigns)
 
 
 class SettingsUpdate(BaseModel):

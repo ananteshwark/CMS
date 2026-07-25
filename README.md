@@ -185,6 +185,12 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   and recipients), with the new start date defaulting to the day after the old
   end date and the end date derived from the tenure. The renewal joins the same
   contract thread and enters the validation queue.
+- **Assignee workflow**: assign a validator or admin as the owner of a
+  contract (from the validation queue's per-row picker, the contract detail,
+  or a bulk "Assign to…" action). The queue can be filtered to "Assigned to
+  me" or "Unassigned", assignments are audited, and only active
+  validators/admins are assignable (surfaced via a validator-accessible
+  assignable-users endpoint).
 - **Bulk actions in the validation queue**: select many pending contracts and
   bulk-assign a department, bulk-add or bulk-remove a tag, bulk-reject, or
   bulk-validate (only rows with all mandatory fields validate; the rest are

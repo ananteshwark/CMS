@@ -227,6 +227,8 @@ class Contract(Base):
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Who is responsible for validating/owning this contract
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
 
     # Renewal chain: renewals point at the contract they renew; thread_id groups the chain
     renews_contract_id: Mapped[int | None] = mapped_column(
@@ -254,6 +256,7 @@ class Contract(Base):
     department: Mapped[Department | None] = relationship()
     recipients: Mapped[list["ContractRecipient"]] = relationship(back_populates="contract")
     tags: Mapped[list["Tag"]] = relationship(secondary="contract_tags")
+    assignee: Mapped["User | None"] = relationship(foreign_keys=[assignee_id])
 
 
 # Many-to-many link between contracts and tags.
