@@ -80,6 +80,36 @@ def email_test(payload: EmailTestRequest, db: Session = Depends(get_db), _: User
             "detail": "Dry-run mode is on — the email was logged, not sent." if dry_run else "Test email sent."}
 
 
+@router.get("/system-status")
+def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Operational snapshot of the background services for the admin panel:
+    which ingestion sources are enabled and currently running, and when the
+    scheduled jobs (reminders, digest) will next fire."""
+    from .. import runtime
+    from ..services.scheduler import jobs_status
+
+    watcher = runtime.watcher_instance
+    gdrive = runtime.gdrive_watcher_instance
+
+    return {
+        "watcher": {
+            "enabled": get_setting(db, "watch_enabled") == "true",
+            "running": bool(watcher is not None and getattr(watcher, "observer", None) is not None),
+            "roots": get_setting(db, "watch_roots"),
+        },
+        "gdrive": {
+            "enabled": get_setting(db, "gdrive_enabled") == "true",
+            "running": bool(gdrive is not None and getattr(gdrive, "_thread", None) is not None),
+        },
+        "digest": {
+            "enabled": get_setting(db, "digest_enabled") == "true",
+            "frequency": get_setting(db, "digest_frequency"),
+            "time": get_setting(db, "digest_time"),
+        },
+        "jobs": jobs_status(),
+    }
+
+
 @router.post("/digest-now")
 def send_digest_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Build and send the summary digest immediately (forced, ignoring the

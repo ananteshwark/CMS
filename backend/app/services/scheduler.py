@@ -105,6 +105,23 @@ def reschedule_digest():
     log.info("Digest schedule updated")
 
 
+def jobs_status() -> list[dict]:
+    """Next-run time (ISO, app timezone) for each scheduled job, for the
+    admin System Status panel. Empty when the scheduler isn't running."""
+    if _scheduler is None:
+        return []
+    labels = {_JOB_ID: "Daily reminder check", _DIGEST_JOB_ID: "Scheduled digest"}
+    out = []
+    for job in _scheduler.get_jobs():
+        nxt = job.next_run_time
+        out.append({
+            "id": job.id,
+            "label": labels.get(job.id, job.id),
+            "next_run": nxt.isoformat() if nxt else None,
+        })
+    return out
+
+
 def stop_scheduler():
     global _scheduler
     if _scheduler is not None:

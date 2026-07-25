@@ -13,6 +13,7 @@ export default function SettingsPage() {
   const [resetFor, setResetFor] = useState(null)   // user object being password-reset
   const [resetPw, setResetPw] = useState('')
   const [emailTestTo, setEmailTestTo] = useState('')
+  const [systemStatus, setSystemStatus] = useState(null)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -26,6 +27,7 @@ export default function SettingsPage() {
     api.get('/settings/email-templates').then(setEmailTemplates).catch(() => {})
     api.get('/auth/users').then(setUsers).catch(() => {})
     api.get('/departments').then(setDepartments).catch(() => {})
+    api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
   }, [])
 
   useEffect(load, [load])
@@ -130,6 +132,40 @@ export default function SettingsPage() {
       <h2>Admin Settings</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
+
+      {systemStatus && (
+        <div className="card">
+          <h3>System status</h3>
+          <p className="hint">Live state of the background services and scheduled jobs.</p>
+          <table className="grid">
+            <thead><tr><th>Service</th><th>State</th><th>Detail</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>Local folder watcher</td>
+                <td><StatusBadge on={systemStatus.watcher.running} onText="Running" offText={systemStatus.watcher.enabled ? 'Stopped' : 'Disabled'} /></td>
+                <td>{(systemStatus.watcher.roots || '—').split('\n').join(', ')}</td>
+              </tr>
+              <tr>
+                <td>Google Drive poller</td>
+                <td><StatusBadge on={systemStatus.gdrive.running} onText="Running" offText={systemStatus.gdrive.enabled ? 'Stopped' : 'Disabled'} /></td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>Scheduled digest</td>
+                <td><StatusBadge on={systemStatus.digest.enabled} onText="Enabled" offText="Disabled" /></td>
+                <td>{systemStatus.digest.enabled ? `${systemStatus.digest.frequency} at ${systemStatus.digest.time}` : '—'}</td>
+              </tr>
+              {(systemStatus.jobs || []).map((j) => (
+                <tr key={j.id}>
+                  <td>{j.label}</td>
+                  <td><span className="badge VALIDATED">Scheduled</span></td>
+                  <td>Next run: {j.next_run ? new Date(j.next_run).toLocaleString() : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <h3>Folder monitoring</h3>
@@ -471,6 +507,10 @@ export default function SettingsPage() {
       )}
     </div>
   )
+}
+
+function StatusBadge({ on, onText, offText }) {
+  return <span className={`badge ${on ? 'VALIDATED' : 'REJECTED'}`}>{on ? onText : offText}</span>
 }
 
 function EmailTemplateEditor({ templates, onSaved, onError }) {

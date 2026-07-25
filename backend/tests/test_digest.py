@@ -63,3 +63,14 @@ class TestDigestApi:
         assert body["summary"]["pending"] >= 1
         assert body["summary"]["expiring"] >= 1
         assert body["dry_run"] is True
+
+    def test_system_status_reports_services(self, client, admin_headers):
+        r = client.get("/api/settings/system-status", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        # background services are off in tests (CMS_BACKGROUND_SERVICES=false),
+        # but the shape must be present for the admin panel
+        for key in ("watcher", "gdrive", "digest", "jobs"):
+            assert key in body
+        assert isinstance(body["jobs"], list)
+        assert "enabled" in body["watcher"] and "running" in body["watcher"]
