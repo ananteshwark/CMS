@@ -143,10 +143,11 @@ class VendorMerge(BaseModel):
 
 class BulkContractAction(BaseModel):
     sr_nos: list[int]
-    action: str  # assign_department | assign_rule | reject | validate
+    action: str  # assign_department | assign_rule | reject | validate | add_tags | remove_tags
     department_id: int | None = None
     reminder_rule_id: int | None = None
     reason: str | None = None
+    tag_ids: list[int] | None = None
 
 
 class SettingsUpdate(BaseModel):

@@ -334,10 +334,22 @@ def bulk_action(
 ):
     """Apply an action to many contracts at once from the validation queue."""
     action = payload.action
-    if action not in ("assign_department", "assign_rule", "reject", "validate"):
+    if action not in (
+        "assign_department", "assign_rule", "reject", "validate", "add_tags", "remove_tags"
+    ):
         raise HTTPException(400, f"Unknown bulk action: {action}")
     if action == "assign_department" and not payload.department_id:
         raise HTTPException(400, "department_id is required for assign_department")
+
+    bulk_tags: list[Tag] = []
+    if action in ("add_tags", "remove_tags"):
+        ids = list(dict.fromkeys(payload.tag_ids or []))
+        if not ids:
+            raise HTTPException(400, "tag_ids is required for tag actions")
+        bulk_tags = db.query(Tag).filter(Tag.id.in_(ids), Tag.deleted_at.is_(None)).all()
+        missing = [i for i in ids if i not in {t.id for t in bulk_tags}]
+        if missing:
+            raise HTTPException(404, f"Unknown tag id(s): {', '.join(map(str, missing))}")
 
     updated: list[int] = []
     skipped: list[dict] = []
@@ -382,6 +394,24 @@ def bulk_action(
                     ingestion.status = IngestionStatus.VALIDATED
             log_action(db, "contract", sr_no, "BULK_VALIDATE", user_id=user.id)
             updated.append(sr_no)
+        elif action in ("add_tags", "remove_tags"):
+            before = sorted(t.name for t in contract.tags if t.deleted_at is None)
+            current = {t.id: t for t in contract.tags if t.deleted_at is None}
+            if action == "add_tags":
+                for t in bulk_tags:
+                    current[t.id] = t
+            else:
+                for t in bulk_tags:
+                    current.pop(t.id, None)
+            new_tags = list(current.values())
+            after = sorted(t.name for t in new_tags)
+            if before != after:
+                contract.tags = new_tags
+                log_action(db, "contract", sr_no, "BULK_SET_TAGS", user_id=user.id,
+                           old_value=", ".join(before) or None, new_value=", ".join(after) or None)
+                updated.append(sr_no)
+            else:
+                skipped.append({"sr_no": sr_no, "reason": "no tag change"})
 
     db.commit()
     return {"updated": updated, "skipped": skipped, "updated_count": len(updated)}

@@ -13,11 +13,14 @@ export default function ValidationQueue() {
   const [vendor, setVendor] = useState('')
   const [selected, setSelected] = useState([])
   const [bulkDept, setBulkDept] = useState('')
+  const [tags, setTags] = useState([])
+  const [bulkTag, setBulkTag] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
+    api.get('/tags').then(setTags).catch(() => {})
   }, [])
 
   const load = useCallback(() => {
@@ -86,6 +89,16 @@ export default function ValidationQueue() {
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             <button disabled={!bulkDept} onClick={() => runBulk('assign_department', { department_id: Number(bulkDept) })}>Assign</button>
+            {tags.length > 0 && (
+              <>
+                <select value={bulkTag} onChange={(e) => setBulkTag(e.target.value)}>
+                  <option value="">Tag…</option>
+                  {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+                <button className="secondary" disabled={!bulkTag} onClick={() => runBulk('add_tags', { tag_ids: [Number(bulkTag)] })}>Add tag</button>
+                <button className="secondary" disabled={!bulkTag} onClick={() => runBulk('remove_tags', { tag_ids: [Number(bulkTag)] })}>Remove tag</button>
+              </>
+            )}
             <button onClick={() => runBulk('validate')}>Validate complete</button>
             <button className="danger" onClick={() => {
               const reason = prompt('Reason for rejecting the selected contracts?')

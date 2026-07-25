@@ -165,8 +165,10 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   end date and the end date derived from the tenure. The renewal joins the same
   contract thread and enters the validation queue.
 - **Bulk actions in the validation queue**: select many pending contracts and
-  bulk-assign a department, bulk-reject, or bulk-validate (only rows with all
-  mandatory fields validate; the rest are reported as skipped).
+  bulk-assign a department, bulk-add or bulk-remove a tag, bulk-reject, or
+  bulk-validate (only rows with all mandatory fields validate; the rest are
+  reported as skipped). Tag changes are per-contract audited and a no-op row
+  is reported as skipped rather than updated.
 - **Low-confidence highlighting**: fields below the configurable threshold
   (default 0.8) get an amber highlight on the validation screen.
 - **Reminder rules**: offsets (e.g. 90/60/30/15/7/1 days before expiry),

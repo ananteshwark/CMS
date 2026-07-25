@@ -71,6 +71,42 @@ class TestTags:
         got = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
         assert got["tags"] == []
 
+    def test_bulk_add_and_remove_tags(self, client, admin_headers):
+        sr1, sr2 = self._contract(), self._contract()
+        tag = client.post("/api/tags", headers=admin_headers, json={"name": "Bulk"}).json()
+
+        # bulk add to both
+        r = client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1, sr2], "action": "add_tags", "tag_ids": [tag["id"]],
+        })
+        assert r.status_code == 200
+        assert r.json()["updated_count"] == 2
+        for sr in (sr1, sr2):
+            got = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+            assert [t["name"] for t in got["tags"]] == ["Bulk"]
+
+        # adding again is a no-op (reported as skipped, not updated)
+        r2 = client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1], "action": "add_tags", "tag_ids": [tag["id"]],
+        })
+        assert r2.json()["updated_count"] == 0
+        assert r2.json()["skipped"][0]["reason"] == "no tag change"
+
+        # bulk remove from one
+        r3 = client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1], "action": "remove_tags", "tag_ids": [tag["id"]],
+        })
+        assert r3.json()["updated_count"] == 1
+        assert client.get(f"/api/contracts/{sr1}", headers=admin_headers).json()["tags"] == []
+        # sr2 still tagged
+        assert [t["name"] for t in client.get(f"/api/contracts/{sr2}", headers=admin_headers).json()["tags"]] == ["Bulk"]
+
+        # unknown tag id is rejected; missing tag_ids too
+        assert client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1], "action": "add_tags", "tag_ids": [999999]}).status_code == 404
+        assert client.post("/api/contracts/bulk", headers=admin_headers, json={
+            "sr_nos": [sr1], "action": "add_tags", "tag_ids": []}).status_code == 400
+
     def test_deleted_tag_name_can_be_reused(self, client, admin_headers):
         t1 = client.post("/api/tags", headers=admin_headers, json={"name": "Seasonal"}).json()
         assert client.delete(f"/api/tags/{t1['id']}", headers=admin_headers).status_code == 200
