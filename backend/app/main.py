@@ -1,0 +1,135 @@
+"""FastAPI application entry point."""
+import logging
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from . import runtime
+from .config import settings
+from .database import Base, SessionLocal, engine
+from .models import PromptTemplate
+from .api import (
+    audit_api,
+    auth_api,
+    contracts_api,
+    dashboard_api,
+    departments_api,
+    duplicates_api,
+    ingestion_api,
+    notifications_api,
+    reports_api,
+    retention_api,
+    rules_api,
+    saved_filters_api,
+    settings_api,
+    tags_api,
+    vendors_api,
+)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+log = logging.getLogger(__name__)
+
+
+def ensure_default_prompt() -> None:
+    """Seed the versioned Claude extraction prompt on first boot."""
+    db = SessionLocal()
+    try:
+        if db.query(PromptTemplate).count() == 0:
+            path = Path(__file__).parent / "prompts" / "contract_extraction_v1.md"
+            db.add(PromptTemplate(
+                name="contract_extraction", version=1,
+                content=path.read_text(), is_active=True,
+            ))
+            db.commit()
+            log.info("Seeded default extraction prompt (v1)")
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    from .migrations import run_migrations
+    run_migrations()
+    ensure_default_prompt()
+
+    background_enabled = os.environ.get("CMS_BACKGROUND_SERVICES", "true").lower() == "true"
+    scheduler = None
+    if background_enabled:
+        from .services.extraction_worker import extraction_queue, start_worker
+        from .services.gdrive import GoogleDriveWatcher
+        from .services.scheduler import start_scheduler
+        from .services.watcher import FolderWatcher
+
+        start_worker()
+        runtime.watcher_instance = FolderWatcher(extraction_queue)
+        runtime.watcher_instance.start()
+        runtime.gdrive_watcher_instance = GoogleDriveWatcher(extraction_queue)
+        runtime.gdrive_watcher_instance.start()
+        scheduler = start_scheduler()
+    yield
+    if runtime.watcher_instance is not None:
+        runtime.watcher_instance.stop()
+    if runtime.gdrive_watcher_instance is not None:
+        runtime.gdrive_watcher_instance.stop()
+    if scheduler is not None:
+        from .services.scheduler import stop_scheduler
+        stop_scheduler()
+
+
+app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.APP_BASE_URL, "http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+for router in (
+    auth_api.router,
+    ingestion_api.router,
+    contracts_api.router,
+    duplicates_api.router,
+    vendors_api.router,
+    departments_api.router,
+    rules_api.router,
+    dashboard_api.router,
+    reports_api.router,
+    settings_api.router,
+    tags_api.router,
+    saved_filters_api.router,
+    retention_api.router,
+    notifications_api.router,
+    audit_api.router,
+):
+    app.include_router(router, prefix=settings.API_PREFIX)
+
+
+@app.get("/api/health")
+def health():
+    """Liveness — the process is up."""
+    return {"status": "ok"}
+
+
+@app.get("/api/health/ready")
+def readiness():
+    """Readiness — dependencies (the database) are reachable."""
+    from fastapi import Response
+    from sqlalchemy import text
+
+    from .database import engine
+
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"status": "ready", "database": "ok"}
+    except Exception as exc:
+        return Response(
+            content=f'{{"status": "not_ready", "database": "error: {exc}"}}',
+            media_type="application/json", status_code=503,
+        )

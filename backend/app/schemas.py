@@ -1,0 +1,194 @@
+"""Pydantic request/response schemas."""
+from datetime import date
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str  # Google Identity Services ID token (JWT)
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    name: str
+    password: str = Field(min_length=8)
+    role: str = "VIEWER"
+
+
+class UserUpdate(BaseModel):
+    name: str | None = None
+    role: str | None = None
+    is_active: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    new_password: str = Field(min_length=8)
+
+
+class ChangePassword(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8)
+
+
+class EmailTestRequest(BaseModel):
+    to: EmailStr
+
+
+class NoteIn(BaseModel):
+    body: str = Field(min_length=1)
+
+
+class DepartmentIn(BaseModel):
+    name: str
+    default_recipient_email: EmailStr | None = None
+    default_recipient_name: str | None = None
+
+
+class VendorIn(BaseModel):
+    name: str
+    addresses: list[str] = []
+    contacts: list[dict] = []
+    aliases: list[str] = []
+
+
+class ContractUpdate(BaseModel):
+    """Editable fields on the validation screen / contract detail."""
+    signing_entity: str | None = None
+    vendor_id: int | None = None
+    vendor_name_raw: str | None = None
+    new_vendor_name: str | None = None  # create-and-attach a new vendor
+    vendor_address: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    contract_tenure: str | None = None
+    department_id: int | None = None
+    po_number: str | None = None
+    contract_value: float | None = None
+    currency: str | None = None
+    iks_signing_authority: str | None = None
+    vendor_signing_authority: str | None = None
+    contract_service: str | None = None
+    service_summary: str | None = None
+    contract_type: str | None = None
+
+
+class TagIn(BaseModel):
+    name: str
+    color: str | None = None
+
+
+class TagAssign(BaseModel):
+    tag_ids: list[int]
+
+
+class SavedFilterIn(BaseModel):
+    name: str
+    params: dict = {}
+
+
+class AssigneeUpdate(BaseModel):
+    user_id: int | None = None  # null unassigns
+
+
+class SnoozeRequest(BaseModel):
+    days: int | None = None    # snooze this many days from today
+    until: date | None = None  # …or an explicit date; both null clears the snooze
+
+
+class RetentionAction(BaseModel):
+    entity_type: str  # contract | vendor | department
+    id: int
+
+
+class MilestoneIn(BaseModel):
+    title: str
+    description: str | None = None
+    due_date: date | None = None
+
+
+class MilestoneUpdate(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    due_date: date | None = None
+    status: str | None = None  # PENDING | DONE
+
+
+class ValidateRequest(ContractUpdate):
+    # When true, save even though potential duplicates were reported
+    force: bool = False
+
+
+class RejectRequest(BaseModel):
+    reason: str
+
+
+class LifecycleRequest(BaseModel):
+    status: str  # ACTIVE | EXPIRED | RENEWED | TERMINATED
+
+
+class RecipientIn(BaseModel):
+    name: str
+    email: EmailStr
+    is_primary: bool = False
+    user_id: int | None = None
+
+
+class RecipientsUpdate(BaseModel):
+    recipients: list[RecipientIn]
+
+
+class ReminderOverride(BaseModel):
+    reminder_rule_id: int | None = None
+    custom_offsets: list[int] | None = None
+
+
+class RuleIn(BaseModel):
+    name: str
+    offsets: list[int]
+    periodicity_days: int | None = None
+    post_expiry_days: int | None = None
+    escalation_after: int | None = None
+    escalation_email: EmailStr | None = None
+    channels: list[str] = ["email"]
+    department_ids: list[int] = []
+    # 'existing_and_new' applies the mapping to already-validated contracts too
+    apply_scope: str = "existing_and_new"
+
+
+class DuplicateResolveRequest(BaseModel):
+    resolution: str  # CONFIRMED_DUPLICATE | RENEWAL | NOT_DUPLICATE
+
+
+class VendorMerge(BaseModel):
+    source_ids: list[int]  # vendors folded into the target (path) vendor
+
+
+class BulkContractAction(BaseModel):
+    # assign_department | assign_rule | reject | validate | add_tags | remove_tags | set_type
+    sr_nos: list[int]
+    action: str
+    department_id: int | None = None
+    reminder_rule_id: int | None = None
+    reason: str | None = None
+    tag_ids: list[int] | None = None
+    contract_type: str | None = None
+    user_id: int | None = None  # assignee for assign_user (null unassigns)
+
+
+class SettingsUpdate(BaseModel):
+    values: dict[str, str]
+
+
+class PromptIn(BaseModel):
+    content: str
+    activate: bool = True
+
+
+class EmailTemplateIn(BaseModel):
+    subject: str
+    body: str

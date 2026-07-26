@@ -1,0 +1,596 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { api } from '../api'
+import { useAuth } from '../auth'
+
+export default function ContractDetail() {
+  const { srNo } = useParams()
+  const navigate = useNavigate()
+  const { canValidate, user, isAdmin } = useAuth()
+  const [c, setC] = useState(null)
+  const [audit, setAudit] = useState([])
+  const [reminderLog, setReminderLog] = useState([])
+  const [rules, setRules] = useState([])
+  const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
+  const [recipients, setRecipients] = useState([])
+  const [editingRecipients, setEditingRecipients] = useState(false)
+  const [override, setOverride] = useState({ reminder_rule_id: '', custom_offsets: '' })
+  const [attachments, setAttachments] = useState([])
+  const [attachKind, setAttachKind] = useState('amendment')
+  const [attachFile, setAttachFile] = useState(null)
+  const [notes, setNotes] = useState([])
+  const [newNote, setNewNote] = useState('')
+  const [schedule, setSchedule] = useState(null)
+  const [allTypes, setAllTypes] = useState([])
+  const [allTags, setAllTags] = useState([])
+  const [typeDraft, setTypeDraft] = useState('')
+  const [tagDraft, setTagDraft] = useState([])   // selected tag ids
+  const [preview, setPreview] = useState(null)   // { name, url, kind } | 'loading'
+  const [assignees, setAssignees] = useState([])
+  const [thread, setThread] = useState(null)
+  const [milestones, setMilestones] = useState([])
+  const [newMs, setNewMs] = useState({ title: '', due_date: '' })
+
+  const load = useCallback(() => {
+    api.get(`/contracts/${srNo}`).then((data) => {
+      setC(data)
+      setRecipients(data.recipients || [])
+      setOverride({
+        reminder_rule_id: data.reminder_rule_id || '',
+        custom_offsets: (data.custom_offsets || []).join(', '),
+      })
+      setTypeDraft(data.contract_type || '')
+      setTagDraft((data.tags || []).map((t) => t.id))
+    }).catch((e) => setError(e.message))
+    api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
+    api.get(`/contracts/${srNo}/attachments`).then(setAttachments).catch(() => {})
+    api.get(`/contracts/${srNo}/notes`).then(setNotes).catch(() => {})
+    api.get(`/contracts/${srNo}/reminder-schedule`).then(setSchedule).catch(() => {})
+    api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
+    api.get('/rules').then(setRules).catch(() => {})
+    api.get('/contracts/types').then((r) => setAllTypes(r.types)).catch(() => {})
+    api.get('/tags').then(setAllTags).catch(() => {})
+    api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
+    api.get(`/contracts/${srNo}/thread`).then(setThread).catch(() => {})
+    api.get(`/contracts/${srNo}/milestones`).then(setMilestones).catch(() => {})
+  }, [srNo])
+
+  async function addMilestone() {
+    if (!newMs.title.trim()) return
+    setError(null)
+    try {
+      await api.post(`/contracts/${srNo}/milestones`, {
+        title: newMs.title.trim(), due_date: newMs.due_date || null,
+      })
+      setNewMs({ title: '', due_date: '' })
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function toggleMilestone(m) {
+    try {
+      await api.patch(`/contracts/${srNo}/milestones/${m.id}`, { status: m.status === 'DONE' ? 'PENDING' : 'DONE' })
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteMilestone(id) {
+    try {
+      await api.del(`/contracts/${srNo}/milestones/${id}`)
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function snooze(body) {
+    setError(null)
+    try {
+      await api.post(`/contracts/${srNo}/snooze-reminders`, body)
+      setMessage(body.days || body.until ? 'Reminders snoozed' : 'Snooze cleared')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function setAssignee(userId) {
+    setError(null)
+    try {
+      await api.put(`/contracts/${srNo}/assignee`, { user_id: userId })
+      setMessage('Assignee updated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  function closePreview() {
+    setPreview((p) => {
+      if (p && p.url) URL.revokeObjectURL(p.url)
+      return null
+    })
+  }
+
+  async function openPreview(path, name) {
+    closePreview()
+    setPreview('loading')
+    try {
+      const { url, contentType } = await api.blobUrl(path)
+      const lower = (name || '').toLowerCase()
+      const kind = contentType.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/.test(lower) ? 'image'
+        : contentType.includes('pdf') || lower.endsWith('.pdf') ? 'pdf'
+          : 'other'
+      if (kind === 'other') {
+        URL.revokeObjectURL(url)
+        setPreview({ name, url: null, kind })
+      } else {
+        setPreview({ name, url, kind })
+      }
+    } catch (e) {
+      setPreview(null)
+      setError(e.message)
+    }
+  }
+
+  // Revoke any object URL when leaving the page
+  useEffect(() => () => { if (preview && preview.url) URL.revokeObjectURL(preview.url) }, [preview])
+
+  async function saveCategorization() {
+    setError(null)
+    try {
+      if ((c.contract_type || '') !== typeDraft) {
+        await api.put(`/contracts/${srNo}`, { contract_type: typeDraft || null })
+      }
+      await api.put(`/contracts/${srNo}/tags`, { tag_ids: tagDraft })
+      setMessage('Type and tags updated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function addNote() {
+    if (!newNote.trim()) return
+    try {
+      await api.post(`/contracts/${srNo}/notes`, { body: newNote.trim() })
+      setNewNote('')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteNote(id) {
+    try {
+      await api.del(`/contracts/${srNo}/notes/${id}`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function uploadAttachment() {
+    if (!attachFile) return
+    setError(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', attachFile)
+      const res = await fetch(`/api/contracts/${srNo}/attachments?kind=${attachKind}`, {
+        method: 'POST', headers: api.authHeader(), body: fd,
+      })
+      if (!res.ok) throw new Error('Upload failed')
+      setAttachFile(null)
+      setMessage('Attachment added')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteAttachment(id) {
+    try {
+      await api.del(`/contracts/${srNo}/attachments/${id}`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  useEffect(load, [load])
+
+  async function setLifecycle(status) {
+    try {
+      await api.post(`/contracts/${srNo}/lifecycle`, { status })
+      setMessage(`Marked ${status}. Pending reminders ${status === 'RENEWED' || status === 'TERMINATED' ? 'stopped' : 'resumed'}.`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function renew() {
+    try {
+      const draft = await api.post(`/contracts/${srNo}/renew`)
+      navigate(`/validation/${draft.sr_no}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function saveRecipients() {
+    try {
+      await api.put(`/contracts/${srNo}/recipients`, { recipients })
+      setEditingRecipients(false)
+      setMessage('Recipients updated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function saveOverride() {
+    try {
+      await api.put(`/contracts/${srNo}/reminder-override`, {
+        reminder_rule_id: override.reminder_rule_id ? Number(override.reminder_rule_id) : null,
+        custom_offsets: override.custom_offsets
+          ? override.custom_offsets.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n))
+          : null,
+      })
+      setMessage('Reminder override saved (recorded in audit trail)')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  if (error && !c) return <div className="error">{error}</div>
+  if (!c) return <p>Loading…</p>
+
+  const F = ({ label, value }) => (
+    <tr><th style={{ width: 220 }}>{label}</th><td>{value ?? '—'}</td></tr>
+  )
+
+  return (
+    <div>
+      <h2>
+        Contract #{c.sr_no}{' '}
+        <span className={`badge ${c.status}`}>{c.status}</span>{' '}
+        <span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span>
+      </h2>
+      {error && <div className="error">{error}</div>}
+      {message && <div className="success">{message}</div>}
+
+      <div className="toolbar">
+        {c.status === 'PENDING_VALIDATION' && canValidate && (
+          <Link className="btn" to={`/validation/${c.sr_no}`}>Open in validation screen</Link>
+        )}
+        {canValidate && c.status === 'VALIDATED' && (
+          <>
+            <Link className="btn secondary" to={`/validation/${c.sr_no}`}>Edit fields</Link>
+            <button onClick={renew}>Renew…</button>
+            <button className="secondary" onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
+            <button className="danger" onClick={() => setLifecycle('TERMINATED')}>Mark Terminated</button>
+            <button className="secondary" onClick={() => api.post(`/contracts/${srNo}/acknowledge-reminders`).then(load)}>
+              Acknowledge reminders
+            </button>
+          </>
+        )}
+        {canValidate && (c.status === 'REJECTED' || c.status === 'ARCHIVED') && (
+          <button onClick={() => api.post(`/contracts/${srNo}/restore`).then(() => { setMessage('Contract restored to the validation queue'); load() }).catch((e) => setError(e.message))}>
+            Restore to validation queue
+          </button>
+        )}
+        <span className="spacer" />
+        {c.contract_link && <>
+          <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Preview document</button>
+          <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Download</button>
+        </>}
+      </div>
+
+      {preview === 'loading' && <div className="card"><p className="hint">Loading preview…</p></div>}
+      {preview && preview !== 'loading' && (
+        <div className="card">
+          <div className="toolbar" style={{ marginTop: 0 }}>
+            <h3 style={{ margin: 0 }}>Preview — {preview.name}</h3>
+            <span className="spacer" />
+            <button className="secondary" onClick={closePreview}>Close</button>
+          </div>
+          {preview.kind === 'image' && <img src={preview.url} alt={preview.name} style={{ maxWidth: '100%', borderRadius: 6 }} />}
+          {preview.kind === 'pdf' && <iframe src={preview.url} title={preview.name} style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />}
+          {preview.kind === 'other' && <p className="hint">No inline preview available for this file type — use the download link.</p>}
+        </div>
+      )}
+
+      <div className="split">
+        <div className="pane card">
+          <h3>Register fields</h3>
+          <table className="grid">
+            <tbody>
+              <F label="Signing entity" value={c.signing_entity} />
+              <F label="Vendor" value={c.vendor_id ? <Link to={`/vendors/${c.vendor_id}`}>{c.vendor_name}</Link> : c.vendor_name} />
+              <F label="Vendor address" value={c.vendor_address} />
+              <F label="Start date" value={c.start_date} />
+              <F label="End date" value={c.end_date} />
+              <F label="Tenure" value={c.contract_tenure} />
+              <F label="Department" value={c.department_name} />
+              <F label="PO number" value={c.po_number} />
+              <F label="Value" value={c.contract_value != null ? `${c.currency} ${c.contract_value.toLocaleString('en-IN')}` : null} />
+              <F label="IKS signing authority" value={c.iks_signing_authority} />
+              <F label="Vendor signing authority" value={c.vendor_signing_authority} />
+              <F label="Contract service" value={c.contract_service} />
+              <F label="Service summary" value={c.service_summary} />
+              <F label="Contract type" value={c.contract_type} />
+              <F label="Tags" value={(c.tags && c.tags.length)
+                ? c.tags.map((t) => <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>)
+                : null} />
+              <F label="Assignee" value={c.assignee_name} />
+              <F label="Renewal of" value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
+              <F label="Thread" value={c.thread_id} />
+              {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="pane">
+          <div className="card">
+            <h3>Documents &amp; attachments</h3>
+            <p className="hint">Primary document: {c.contract_link ? c.contract_link.split('/').pop() : '— none —'}</p>
+            <table className="grid">
+              <thead><tr><th>File</th><th>Kind</th><th>Added by</th><th></th></tr></thead>
+              <tbody>
+                {attachments.map((a) => (
+                  <tr key={a.id}>
+                    <td>{a.filename}</td>
+                    <td><span className="badge">{a.kind}</span></td>
+                    <td>{a.uploaded_by || '—'}</td>
+                    <td>
+                      <div className="toolbar" style={{ margin: 0 }}>
+                        <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>Preview</button>
+                        <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>Download</button>
+                        {canValidate && <button className="danger" onClick={() => deleteAttachment(a.id)}>×</button>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {attachments.length === 0 && <tr><td colSpan={4} className="hint">No additional attachments.</td></tr>}
+              </tbody>
+            </table>
+            {canValidate && (
+              <div className="toolbar" style={{ marginTop: 8 }}>
+                <select value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
+                  <option value="amendment">Amendment</option>
+                  <option value="annexure">Annexure</option>
+                  <option value="signed">Signed copy</option>
+                  <option value="other">Other</option>
+                </select>
+                <input type="file" onChange={(e) => setAttachFile(e.target.files[0] || null)} />
+                <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Type &amp; tags</h3>
+            {canValidate ? (
+              <>
+                <label>Assignee</label>
+                <select value={c.assignee_id || ''} onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">— Unassigned —</option>
+                  {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+                <label style={{ marginTop: 8 }}>Contract type</label>
+                <input list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder="e.g. NDA, MSA, SOW" />
+                <datalist id="contract-type-list">
+                  {allTypes.map((t) => <option key={t} value={t} />)}
+                </datalist>
+                <label style={{ marginTop: 8 }}>Tags</label>
+                {allTags.length === 0 && <p className="hint">No tags defined yet — create them in Admin Settings.</p>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {allTags.map((t) => (
+                    <label key={t.id} style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
+                      <input type="checkbox" style={{ width: 'auto' }}
+                        checked={tagDraft.includes(t.id)}
+                        onChange={(e) => setTagDraft(e.target.checked ? [...tagDraft, t.id] : tagDraft.filter((id) => id !== t.id))} />
+                      {t.name}
+                    </label>
+                  ))}
+                </div>
+                <div style={{ marginTop: 10 }}><button onClick={saveCategorization}>Save type &amp; tags</button></div>
+              </>
+            ) : (
+              <p className="hint">
+                Type: {c.contract_type || '—'} · Tags: {(c.tags || []).map((t) => t.name).join(', ') || '—'}
+              </p>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Obligations &amp; milestones</h3>
+            {milestones.length === 0 && <p className="hint">No milestones yet.</p>}
+            {milestones.length > 0 && (
+              <table className="grid">
+                <thead><tr><th></th><th>Milestone</th><th>Due</th><th></th></tr></thead>
+                <tbody>
+                  {milestones.map((m) => (
+                    <tr key={m.id}>
+                      <td><input type="checkbox" style={{ width: 'auto' }} checked={m.status === 'DONE'} disabled={!canValidate} onChange={() => toggleMilestone(m)} /></td>
+                      <td style={m.status === 'DONE' ? { textDecoration: 'line-through', color: '#94a3b8' } : undefined}>{m.title}</td>
+                      <td>{m.due_date || '—'} {m.overdue && <span className="badge REJECTED">overdue</span>}</td>
+                      <td>{canValidate && <button className="danger" onClick={() => deleteMilestone(m.id)}>×</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {canValidate && (
+              <div className="toolbar" style={{ marginTop: 8 }}>
+                <input placeholder="New obligation / milestone…" value={newMs.title} onChange={(e) => setNewMs({ ...newMs, title: e.target.value })} />
+                <input type="date" value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
+                <button disabled={!newMs.title.trim()} onClick={addMilestone}>Add</button>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Notes</h3>
+            {canValidate && (
+              <div style={{ marginBottom: 10 }}>
+                <textarea rows={2} placeholder="Add a note for other validators…" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
+                <div style={{ marginTop: 6 }}><button disabled={!newNote.trim()} onClick={addNote}>Add note</button></div>
+              </div>
+            )}
+            {notes.length === 0 && <p className="hint">No notes yet.</p>}
+            {notes.map((n) => (
+              <div key={n.id} style={{ borderTop: '1px solid #eef2f6', padding: '8px 0' }}>
+                <div style={{ fontSize: 12, color: '#64748b' }}>
+                  <b>{n.author || 'system'}</b> · {new Date(n.created_at).toLocaleString()}
+                  {(isAdmin || n.author_id === user.id) && canValidate && (
+                    <button className="danger" style={{ float: 'right', padding: '1px 8px' }} onClick={() => deleteNote(n.id)}>×</button>
+                  )}
+                </div>
+                <div style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="card">
+            <h3>Reminder recipients</h3>
+            {!editingRecipients ? (
+              <>
+                <ul>
+                  {(c.recipients || []).map((r) => (
+                    <li key={r.id}>{r.name} &lt;{r.email}&gt; {r.is_primary && <strong>(primary)</strong>}</li>
+                  ))}
+                  {(c.recipients || []).length === 0 && <li className="hint">Using department default recipient</li>}
+                </ul>
+                {canValidate && <button className="secondary" onClick={() => setEditingRecipients(true)}>Edit recipients</button>}
+              </>
+            ) : (
+              <>
+                {recipients.map((r, i) => (
+                  <div key={i} className="toolbar">
+                    <input placeholder="Name" value={r.name} onChange={(e) => {
+                      const next = [...recipients]; next[i] = { ...r, name: e.target.value }; setRecipients(next)
+                    }} />
+                    <input placeholder="Email" value={r.email} onChange={(e) => {
+                      const next = [...recipients]; next[i] = { ...r, email: e.target.value }; setRecipients(next)
+                    }} />
+                    <label style={{ margin: 0, whiteSpace: 'nowrap' }}>
+                      <input type="radio" style={{ width: 'auto' }} checked={r.is_primary}
+                        onChange={() => setRecipients(recipients.map((x, j) => ({ ...x, is_primary: i === j })))} /> primary
+                    </label>
+                    <button className="danger" onClick={() => setRecipients(recipients.filter((_, j) => j !== i))}>×</button>
+                  </div>
+                ))}
+                <div className="toolbar">
+                  <button className="secondary" onClick={() => setRecipients([...recipients, { name: '', email: '', is_primary: recipients.length === 0 }])}>+ Add</button>
+                  <button onClick={saveRecipients}>Save</button>
+                  <button className="secondary" onClick={() => { setEditingRecipients(false); setRecipients(c.recipients || []) }}>Cancel</button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Reminder rule override</h3>
+            <label>Rule (blank = department default)</label>
+            <select value={override.reminder_rule_id} onChange={(e) => setOverride({ ...override, reminder_rule_id: e.target.value })} disabled={!canValidate}>
+              <option value="">— department default —</option>
+              {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            <label>Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
+            <input value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
+            {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>Save override</button></div>}
+            {schedule && (
+              <div style={{ marginTop: 12 }}>
+                <label style={{ marginBottom: 4 }}>Upcoming reminders {schedule.rule ? `(rule: ${schedule.rule})` : ''}</label>
+                {schedule.stopped ? (
+                  <p className="hint">Reminders stopped ({schedule.stopped_reason}).</p>
+                ) : (
+                  <>
+                    {schedule.snoozed_until && <p className="hint">Snoozed until {schedule.snoozed_until} — resumes after that date.</p>}
+                    {schedule.dates.length === 0 ? (
+                      <p className="hint">No upcoming reminders (no rule/offsets or no end date).</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {schedule.dates.slice(0, 12).map((d) => (
+                          <span key={d} className="badge PENDING_VALIDATION">{d}</span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+                {canValidate && !schedule.stopped && (
+                  <div className="toolbar" style={{ marginTop: 10 }}>
+                    <span className="hint">Snooze:</span>
+                    {[7, 30, 90].map((d) => (
+                      <button key={d} className="secondary" onClick={() => snooze({ days: d })}>{d}d</button>
+                    ))}
+                    <input type="date" onChange={(e) => e.target.value && snooze({ until: e.target.value })} />
+                    {schedule.snoozed_until && <button className="secondary" onClick={() => snooze({})}>Clear snooze</button>}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="toolbar" style={{ marginTop: 0 }}>
+              <h3 style={{ margin: 0 }}>Reminder log</h3>
+              <span className="spacer" />
+              {reminderLog.length > 0 && (
+                <button className="secondary" onClick={() => api.download(`/rules/reminder-log/export?contract_id=${srNo}`, `reminder_log_${srNo}.csv`)}>Export CSV</button>
+              )}
+            </div>
+            <table className="grid">
+              <thead><tr><th>Sent</th><th>Recipient</th><th>Days to expiry</th><th>Status</th></tr></thead>
+              <tbody>
+                {reminderLog.map((r) => (
+                  <tr key={r.id}>
+                    <td>{new Date(r.sent_at).toLocaleString()}</td>
+                    <td>{r.recipient}{r.escalated && <span className="badge warn"> escalated</span>}</td>
+                    <td>{r.days_to_expiry}</td>
+                    <td><span className={`badge ${r.delivery_status}`}>{r.delivery_status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {thread && thread.versions.length > 1 && (
+        <div className="card">
+          <h3>Renewal thread ({thread.versions.length} versions)</h3>
+          <p className="hint">Cells highlighted in violet changed from the previous version.</p>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>Field</th>
+                  {thread.versions.map((v) => (
+                    <th key={v.sr_no} style={v.is_current ? { background: '#eef4ff' } : undefined}>
+                      <Link to={`/contracts/${v.sr_no}`}>#{v.sr_no}</Link>
+                      {v.is_current && ' (this)'}
+                      <div style={{ fontWeight: 400 }}><span className={`badge ${v.lifecycle_status}`}>{v.lifecycle_status}</span></div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {thread.fields.map((f) => (
+                  <tr key={f}>
+                    <th style={{ textAlign: 'left' }}>{f}</th>
+                    {thread.versions.map((v) => (
+                      <td key={v.sr_no} style={v.changed.includes(f) ? { background: '#f0e8fc', fontWeight: 600 } : undefined}>
+                        {v.values[f] == null || v.values[f] === '' ? '—'
+                          : (f === 'contract_value' ? Number(v.values[f]).toLocaleString('en-IN') : String(v.values[f]))}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <h3>Audit trail</h3>
+        <table className="grid">
+          <thead><tr><th>When</th><th>Action</th><th>Field</th><th>Old value</th><th>New value</th><th>Who</th></tr></thead>
+          <tbody>
+            {audit.map((a) => (
+              <tr key={a.id}>
+                <td>{new Date(a.created_at).toLocaleString()}</td>
+                <td>{a.action}</td>
+                <td>{a.field || '—'}</td>
+                <td>{a.old_value ?? '∅'}</td>
+                <td>{a.new_value ?? '∅'}</td>
+                <td>{a.user || 'system'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}

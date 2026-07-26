@@ -1,0 +1,257 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..audit import log_action
+from ..auth import require_admin, require_viewer
+from ..database import get_db
+from ..models import EmailTemplate, PromptTemplate, User
+from ..schemas import EmailTemplateIn, EmailTestRequest, PromptIn, SettingsUpdate
+from ..services.settings_store import DEFAULTS, MASK, SECRET_KEYS, all_settings, get_setting, set_setting
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+
+_ALLOWED_KEYS = set(DEFAULTS.keys())
+
+
+@router.get("")
+def get_settings(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    # Secrets (API key, SMTP password) are masked — write-only via PUT
+    return all_settings(db)
+
+
+@router.put("")
+def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    unknown = set(payload.values) - _ALLOWED_KEYS
+    if unknown:
+        raise HTTPException(400, f"Unknown settings: {', '.join(sorted(unknown))}")
+    old = all_settings(db, mask_secrets=False)
+    for key, value in payload.values.items():
+        if key in SECRET_KEYS and value == MASK:
+            continue  # unchanged masked secret — keep the stored value
+        set_setting(db, key, value)
+        if old.get(key) != value:
+            is_secret = key in SECRET_KEYS
+            log_action(db, "settings", 0, "UPDATE", user_id=user.id, field=key,
+                       old_value=MASK if is_secret and old.get(key) else old.get(key),
+                       new_value=MASK if is_secret and value else value)
+    db.commit()
+
+    # Apply live: restart watcher(s) / reschedule reminder job as needed
+    from .. import runtime
+    if runtime.watcher_instance is not None and (
+        {"watch_roots", "supported_extensions", "file_stability_seconds", "watch_enabled"}
+        & set(payload.values)
+    ):
+        runtime.watcher_instance.restart()
+    if runtime.gdrive_watcher_instance is not None and (
+        {"gdrive_enabled", "gdrive_folder_ids", "gdrive_credentials_json",
+         "gdrive_poll_seconds", "gdrive_staging_dir", "supported_extensions"}
+        & set(payload.values)
+    ):
+        runtime.gdrive_watcher_instance.restart()
+    if "reminder_run_time" in payload.values:
+        from ..services.scheduler import reschedule
+        reschedule()
+    if {"digest_frequency", "digest_day_of_week", "digest_time"} & set(payload.values):
+        from ..services.scheduler import reschedule_digest
+        reschedule_digest()
+    return all_settings(db)
+
+
+@router.post("/email-test")
+def email_test(payload: EmailTestRequest, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Send a test email using the current SMTP settings (respects dry-run)."""
+    from ..services.notifications import get_channel
+
+    channel = get_channel("email")
+    if channel is None:
+        raise HTTPException(400, "Email channel is not available")
+    try:
+        channel.send(
+            [str(payload.to)],
+            "[CMS] Test email",
+            "<p>This is a test email from the Contract Management System. "
+            "If you received it, your SMTP settings are working.</p>",
+        )
+    except Exception as exc:
+        raise HTTPException(400, f"Send failed: {exc}")
+    dry_run = get_setting(db, "email_dry_run") == "true"
+    return {"ok": True, "dry_run": dry_run,
+            "detail": "Dry-run mode is on — the email was logged, not sent." if dry_run else "Test email sent."}
+
+
+@router.get("/system-status")
+def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Operational snapshot of the background services for the admin panel:
+    which ingestion sources are enabled and currently running, and when the
+    scheduled jobs (reminders, digest) will next fire."""
+    from .. import runtime
+    from ..services.scheduler import jobs_status
+
+    watcher = runtime.watcher_instance
+    gdrive = runtime.gdrive_watcher_instance
+
+    return {
+        "watcher": {
+            "enabled": get_setting(db, "watch_enabled") == "true",
+            "running": bool(watcher is not None and getattr(watcher, "observer", None) is not None),
+            "roots": get_setting(db, "watch_roots"),
+        },
+        "gdrive": {
+            "enabled": get_setting(db, "gdrive_enabled") == "true",
+            "running": bool(gdrive is not None and getattr(gdrive, "_thread", None) is not None),
+        },
+        "digest": {
+            "enabled": get_setting(db, "digest_enabled") == "true",
+            "frequency": get_setting(db, "digest_frequency"),
+            "time": get_setting(db, "digest_time"),
+        },
+        "jobs": jobs_status(),
+    }
+
+
+@router.post("/digest-now")
+def send_digest_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Build and send the summary digest immediately (forced, ignoring the
+    'nothing to report' skip), for previewing/testing the configuration."""
+    from ..services.digest import send_digest
+
+    result = send_digest(db, force=True)
+    result["dry_run"] = get_setting(db, "email_dry_run") == "true"
+    return result
+
+
+@router.post("/notify-test")
+def notify_test(channel: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Send a test message to a chat channel (slack|teams) to verify its webhook."""
+    from ..services.notifications import get_channel
+
+    if channel not in ("slack", "teams"):
+        raise HTTPException(400, "channel must be 'slack' or 'teams'")
+    url = get_setting(db, f"{channel}_webhook_url")
+    if not url:
+        raise HTTPException(400, f"No {channel} webhook URL is configured")
+    ch = get_channel(channel)
+    try:
+        ch.send([], "[CMS] Test notification",
+                "<p>This is a test message from the Contract Management System. "
+                "If you can see it, the webhook is working.</p>")
+    except Exception as exc:
+        raise HTTPException(400, f"Send failed: {exc}")
+    return {"ok": True, "channel": channel}
+
+
+@router.post("/event-webhook-test")
+def event_webhook_test(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """POST a sample contract.validated event to the configured webhook URL."""
+    import json
+    import urllib.request
+
+    from ..services.event_webhooks import sign_payload
+
+    url = get_setting(db, "event_webhook_url")
+    if not url:
+        raise HTTPException(400, "No event webhook URL is configured")
+    secret = get_setting(db, "event_webhook_secret")
+    event = {
+        "event": "contract.validated",
+        "timestamp": "2026-01-01T00:00:00+00:00",
+        "data": {"sr_no": 0, "vendor": "Example Vendor", "status": "VALIDATED",
+                 "note": "This is a test event from the Contract Management System."},
+    }
+    body = json.dumps(event).encode()
+    headers = {"Content-Type": "application/json", "X-CMS-Event": event["event"]}
+    if secret:
+        headers["X-CMS-Signature"] = sign_payload(secret, body)
+    try:
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        urllib.request.urlopen(req, timeout=15).close()
+    except Exception as exc:
+        raise HTTPException(400, f"Delivery failed: {exc}")
+    return {"ok": True, "signed": bool(secret)}
+
+
+@router.post("/gdrive/poll-now")
+def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Trigger an immediate Google Drive poll (useful right after configuring)."""
+    from ..services.extraction_worker import extraction_queue
+    from ..services.gdrive import GoogleDriveError, GoogleDriveWatcher
+
+    try:
+        imported = GoogleDriveWatcher(extraction_queue).poll_once()
+    except GoogleDriveError as exc:
+        raise HTTPException(400, str(exc))
+    return {"imported": imported}
+
+
+# ---------------------------------------------------------------------------
+# Claude extraction prompt templates (versioned, editable)
+# ---------------------------------------------------------------------------
+
+@router.get("/prompts")
+def list_prompts(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    rows = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).all()
+    return [
+        {"id": p.id, "name": p.name, "version": p.version, "is_active": p.is_active,
+         "content": p.content, "created_at": p.created_at.isoformat()}
+        for p in rows
+    ]
+
+
+@router.post("/prompts")
+def create_prompt_version(payload: PromptIn, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    latest = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).first()
+    version = (latest.version + 1) if latest else 1
+    prompt = PromptTemplate(
+        name="contract_extraction", version=version, content=payload.content,
+        is_active=payload.activate,
+    )
+    if payload.activate:
+        db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+    db.add(prompt)
+    db.flush()
+    log_action(db, "prompt_template", prompt.id, "CREATE", user_id=user.id,
+               new_value=f"version {version}")
+    db.commit()
+    return {"id": prompt.id, "version": prompt.version, "is_active": prompt.is_active}
+
+
+@router.post("/prompts/{prompt_id}/activate")
+def activate_prompt(prompt_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    prompt = db.get(PromptTemplate, prompt_id)
+    if prompt is None:
+        raise HTTPException(404, "Prompt version not found")
+    db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+    prompt.is_active = True
+    log_action(db, "prompt_template", prompt.id, "ACTIVATE", user_id=user.id)
+    db.commit()
+    return {"id": prompt.id, "version": prompt.version, "is_active": True}
+
+
+# ---------------------------------------------------------------------------
+# Reminder email templates (admin-editable, placeholder-based)
+# ---------------------------------------------------------------------------
+
+@router.get("/email-templates")
+def list_email_templates(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return [
+        {"id": t.id, "name": t.name, "subject": t.subject, "body": t.body}
+        for t in db.query(EmailTemplate).all()
+    ]
+
+
+@router.put("/email-templates/{name}")
+def upsert_email_template(
+    name: str, payload: EmailTemplateIn, db: Session = Depends(get_db), user: User = Depends(require_admin)
+):
+    template = db.query(EmailTemplate).filter(EmailTemplate.name == name).first()
+    if template is None:
+        template = EmailTemplate(name=name, subject=payload.subject, body=payload.body)
+        db.add(template)
+    else:
+        template.subject = payload.subject
+        template.body = payload.body
+    db.flush()
+    log_action(db, "email_template", template.id, "UPSERT", user_id=user.id, field=name)
+    db.commit()
+    return {"id": template.id, "name": template.name}

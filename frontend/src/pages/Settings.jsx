@@ -1,0 +1,676 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../api'
+
+export default function SettingsPage() {
+  const [values, setValues] = useState(null)
+  const [prompts, setPrompts] = useState([])
+  const [newPrompt, setNewPrompt] = useState('')
+  const [emailTemplates, setEmailTemplates] = useState([])
+  const [users, setUsers] = useState([])
+  const [departments, setDepartments] = useState([])
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'VALIDATOR' })
+  const [newDept, setNewDept] = useState({ name: '', default_recipient_email: '' })
+  const [resetFor, setResetFor] = useState(null)   // user object being password-reset
+  const [resetPw, setResetPw] = useState('')
+  const [emailTestTo, setEmailTestTo] = useState('')
+  const [systemStatus, setSystemStatus] = useState(null)
+  const [tags, setTags] = useState([])
+  const [newTag, setNewTag] = useState({ name: '', color: '' })
+  const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
+
+  const load = useCallback(() => {
+    api.get('/settings').then(setValues).catch((e) => setError(e.message))
+    api.get('/settings/prompts').then((p) => {
+      setPrompts(p)
+      const active = p.find((x) => x.is_active)
+      if (active) setNewPrompt(active.content)
+    }).catch(() => {})
+    api.get('/settings/email-templates').then(setEmailTemplates).catch(() => {})
+    api.get('/auth/users').then(setUsers).catch(() => {})
+    api.get('/departments').then(setDepartments).catch(() => {})
+    api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
+    api.get('/tags').then(setTags).catch(() => {})
+  }, [])
+
+  useEffect(load, [load])
+
+  async function saveSettings() {
+    try {
+      setValues(await api.put('/settings', { values }))
+      setMessage('Settings saved — watcher/scheduler updated live')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function pollDriveNow() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/gdrive/poll-now')
+      setMessage(`Google Drive poll complete — imported ${res.imported} new file(s)`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function savePromptVersion() {
+    try {
+      await api.post('/settings/prompts', { content: newPrompt, activate: true })
+      setMessage('New prompt version created and activated')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createUser() {
+    try {
+      await api.post('/auth/users', newUser)
+      setNewUser({ email: '', name: '', password: '', role: 'VALIDATOR' })
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function updateUser(id, patch) {
+    setError(null)
+    try {
+      await api.patch(`/auth/users/${id}`, patch)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteUser(u) {
+    if (!confirm(`Remove user ${u.email}? This soft-deletes the account.`)) return
+    setError(null)
+    try {
+      await api.del(`/auth/users/${u.id}`)
+      setMessage(`User ${u.email} removed`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function submitReset() {
+    setError(null)
+    try {
+      await api.post(`/auth/users/${resetFor.id}/reset-password`, { new_password: resetPw })
+      setResetFor(null); setResetPw('')
+      setMessage('Password reset')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function sendDigestNow() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/digest-now')
+      const s = res.summary || {}
+      if (res.sent) {
+        setMessage(`Digest ${res.dry_run ? 'logged (dry-run)' : 'sent'} — `
+          + `${s.pending} pending, ${s.expiring} expiring, ${s.milestones ?? 0} obligations, ${s.failed} failed`)
+      } else {
+        setMessage(`Digest not sent: ${res.reason}`)
+      }
+    } catch (e) { setError(e.message) }
+  }
+
+  async function sendEventWebhookTest() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/event-webhook-test')
+      setMessage(`Test event delivered${res.signed ? ' (signed)' : ''}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function sendChatTest(channel) {
+    setError(null)
+    try {
+      await api.post(`/settings/notify-test?channel=${channel}`)
+      setMessage(`Test message sent to ${channel}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function sendTestEmail() {
+    setError(null)
+    try {
+      const res = await api.post('/settings/email-test', { to: emailTestTo })
+      setMessage(res.detail || 'Test email sent')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createTag() {
+    setError(null)
+    try {
+      await api.post('/tags', { name: newTag.name.trim(), color: newTag.color || null })
+      setNewTag({ name: '', color: '' })
+      api.get('/tags').then(setTags)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteTag(t) {
+    if (!confirm(`Delete tag "${t.name}"? It will be removed from ${t.contract_count} contract(s).`)) return
+    setError(null)
+    try {
+      await api.del(`/tags/${t.id}`)
+      api.get('/tags').then(setTags)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createDept() {
+    try {
+      await api.post('/departments', {
+        name: newDept.name,
+        default_recipient_email: newDept.default_recipient_email || null,
+      })
+      setNewDept({ name: '', default_recipient_email: '' })
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  if (!values) return <p>Loading…</p>
+
+  const set = (key) => (e) => setValues({ ...values, [key]: e.target.value })
+
+  return (
+    <div>
+      <h2>Admin Settings</h2>
+      {error && <div className="error">{error}</div>}
+      {message && <div className="success">{message}</div>}
+
+      {systemStatus && (
+        <div className="card">
+          <h3>System status</h3>
+          <p className="hint">Live state of the background services and scheduled jobs.</p>
+          <table className="grid">
+            <thead><tr><th>Service</th><th>State</th><th>Detail</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>Local folder watcher</td>
+                <td><StatusBadge on={systemStatus.watcher.running} onText="Running" offText={systemStatus.watcher.enabled ? 'Stopped' : 'Disabled'} /></td>
+                <td>{(systemStatus.watcher.roots || '—').split('\n').join(', ')}</td>
+              </tr>
+              <tr>
+                <td>Google Drive poller</td>
+                <td><StatusBadge on={systemStatus.gdrive.running} onText="Running" offText={systemStatus.gdrive.enabled ? 'Stopped' : 'Disabled'} /></td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>Scheduled digest</td>
+                <td><StatusBadge on={systemStatus.digest.enabled} onText="Enabled" offText="Disabled" /></td>
+                <td>{systemStatus.digest.enabled ? `${systemStatus.digest.frequency} at ${systemStatus.digest.time}` : '—'}</td>
+              </tr>
+              {(systemStatus.jobs || []).map((j) => (
+                <tr key={j.id}>
+                  <td>{j.label}</td>
+                  <td><span className="badge VALIDATED">Scheduled</span></td>
+                  <td>Next run: {j.next_run ? new Date(j.next_run).toLocaleString() : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="card">
+        <h3>Folder monitoring</h3>
+        <label>Watched folders — one per line, each monitored recursively (new subfolders included)</label>
+        <textarea rows={3} value={values.watch_roots} onChange={set('watch_roots')}
+          placeholder={'/data/contracts\n/mnt/shared/legal-agreements'} />
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Watching enabled</label>
+            <select value={values.watch_enabled} onChange={set('watch_enabled')}>
+              <option value="true">Enabled</option><option value="false">Disabled</option>
+            </select>
+          </div>
+          <div>
+            <label>File-type filters (extensions)</label>
+            <input value={values.supported_extensions} onChange={set('supported_extensions')} />
+          </div>
+          <div>
+            <label>File stability wait (seconds)</label>
+            <input value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Google Sign-In (SSO)</h3>
+        <p className="hint">
+          Lets users sign in with their Google account. Create an OAuth 2.0 Client
+          ID (type “Web application”) in Google Cloud Console with this app's URL
+          as an authorized JavaScript origin, and paste the Client ID below. The
+          Client ID is public. Existing users are matched by email; unknown emails
+          are only created when auto-provision is on and an allowed domain is set.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+          <div>
+            <label>Google Sign-In</label>
+            <select value={values.google_auth_enabled} onChange={set('google_auth_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>OAuth Client ID</label>
+            <input value={values.google_client_id} onChange={set('google_client_id')}
+              placeholder="1234567890-abc.apps.googleusercontent.com" />
+          </div>
+          <div>
+            <label>Allowed email domain (optional, restricts sign-in)</label>
+            <input value={values.google_allowed_domain} onChange={set('google_allowed_domain')} placeholder="example.com" />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label>Auto-provision unknown users</label>
+              <select value={values.google_auto_provision} onChange={set('google_auto_provision')}>
+                <option value="false">Off</option><option value="true">On (requires domain)</option>
+              </select>
+            </div>
+            <div>
+              <label>Default role for new users</label>
+              <select value={values.google_default_role} onChange={set('google_default_role')}>
+                <option>VIEWER</option><option>VALIDATOR</option><option>ADMIN</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save Google Sign-In settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Google Drive monitoring</h3>
+        <p className="hint">
+          Monitors Drive folder(s) with a Google service account (read-only). New
+          files are downloaded and run through the same ingestion pipeline as the
+          local watched folders. Share each Drive folder with the service
+          account's email, then paste its credentials JSON below.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Drive monitoring</label>
+            <select value={values.gdrive_enabled} onChange={set('gdrive_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Poll interval (seconds, min 30)</label>
+            <input value={values.gdrive_poll_seconds} onChange={set('gdrive_poll_seconds')} />
+          </div>
+          <div>
+            <label>Local staging folder for downloads</label>
+            <input value={values.gdrive_staging_dir} onChange={set('gdrive_staging_dir')} />
+          </div>
+        </div>
+        <label>Drive folder IDs — one per line (the ID is the last path segment of the folder URL)</label>
+        <textarea rows={2} value={values.gdrive_folder_ids} onChange={set('gdrive_folder_ids')}
+          placeholder={'1AbCdEfGhIjKlMnOpQrStUvWxYz'} />
+        <label>Service-account credentials JSON {values.gdrive_credentials_json ? '(configured — leave masked to keep)' : ''}</label>
+        <textarea rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
+          placeholder='{"type":"service_account", ...}' style={{ fontFamily: 'monospace' }} autoComplete="off" />
+        <p className="hint">Stored server-side only, never returned to the browser.</p>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save Drive settings</button>
+          <button className="secondary" onClick={pollDriveNow}>Poll Drive now</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Claude API</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
+            <input type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
+              placeholder="sk-ant-…" autoComplete="new-password" />
+            <p className="hint">Stored server-side only and never returned to the browser. Clear the field to fall back to the environment variable.</p>
+          </div>
+          <div>
+            <label>Extraction model</label>
+            <input value={values.claude_model} onChange={set('claude_model')} placeholder="claude-opus-4-8" />
+          </div>
+        </div>
+        <label>Our organization entities — recognized as the signing entity, never the vendor</label>
+        <textarea rows={2} value={values.organization_entities} onChange={set('organization_entities')}
+          placeholder="Inventurus, TruBridge, Arai, WWMG, Western Washington" />
+        <p className="hint">
+          Comma- or newline-separated. When a contract party matches one of these names
+          (or a close variant), the extractor sets it as the signing entity and treats
+          the other party as the vendor.
+        </p>
+      </div>
+
+      <div className="card">
+        <h3>Email (SMTP)</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div><label>SMTP host</label><input value={values.smtp_host} onChange={set('smtp_host')} /></div>
+          <div><label>SMTP port</label><input value={values.smtp_port} onChange={set('smtp_port')} /></div>
+          <div><label>From address</label><input value={values.smtp_from} onChange={set('smtp_from')} /></div>
+          <div><label>SMTP user</label><input value={values.smtp_user} onChange={set('smtp_user')} /></div>
+          <div>
+            <label>SMTP password {values.smtp_password ? '(configured)' : ''}</label>
+            <input type="password" value={values.smtp_password} onChange={set('smtp_password')} autoComplete="new-password" />
+          </div>
+          <div>
+            <label>TLS</label>
+            <select value={values.smtp_tls} onChange={set('smtp_tls')}>
+              <option value="false">Off</option><option value="true">STARTTLS</option>
+            </select>
+          </div>
+          <div>
+            <label>Delivery mode</label>
+            <select value={values.email_dry_run} onChange={set('email_dry_run')}>
+              <option value="true">Dry run (log only)</option>
+              <option value="false">Send emails</option>
+            </select>
+          </div>
+        </div>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save email settings</button>
+          <span className="spacer" />
+          <input placeholder="test@recipient.com" value={emailTestTo} onChange={(e) => setEmailTestTo(e.target.value)} style={{ minWidth: 220 }} />
+          <button className="secondary" disabled={!emailTestTo} onClick={sendTestEmail}>Send test email</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Outbound event webhooks</h3>
+        <p className="hint">
+          POST a JSON event to an external system when a contract is validated,
+          rejected, renewed or terminated. If a signing secret is set, each
+          request carries an <code>X-CMS-Signature</code> (HMAC-SHA256) header so
+          the receiver can verify it. URL and secret are stored write-only.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+          <div>
+            <label>Event webhooks</label>
+            <select value={values.event_webhook_enabled} onChange={set('event_webhook_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Webhook URL {values.event_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input type="password" value={values.event_webhook_url} onChange={set('event_webhook_url')}
+              placeholder="https://api.example.com/cms-events" autoComplete="new-password" />
+          </div>
+          <div>
+            <label>Signing secret (optional) {values.event_webhook_secret ? '(configured)' : ''}</label>
+            <input type="password" value={values.event_webhook_secret} onChange={set('event_webhook_secret')} autoComplete="new-password" />
+          </div>
+          <div>
+            <label>Events (comma-separated; blank = all)</label>
+            <input value={values.event_webhook_events} onChange={set('event_webhook_events')}
+              placeholder="contract.validated, contract.terminated" />
+          </div>
+        </div>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save webhook settings</button>
+          <button className="secondary" onClick={sendEventWebhookTest}>Send test event</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Chat notifications (Slack / Teams)</h3>
+        <p className="hint">
+          Paste an incoming-webhook URL to deliver reminders (add the channel to a
+          reminder rule) and, optionally, the scheduled digest. URLs are stored
+          write-only and never returned to the browser.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
+          <div>
+            <label>Slack webhook URL {values.slack_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input type="password" value={values.slack_webhook_url} onChange={set('slack_webhook_url')}
+              placeholder="https://hooks.slack.com/services/…" autoComplete="new-password" />
+          </div>
+          <button className="secondary" onClick={() => sendChatTest('slack')}>Test Slack</button>
+          <div>
+            <label>Microsoft Teams webhook URL {values.teams_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input type="password" value={values.teams_webhook_url} onChange={set('teams_webhook_url')}
+              placeholder="https://outlook.office.com/webhook/…" autoComplete="new-password" />
+          </div>
+          <button className="secondary" onClick={() => sendChatTest('teams')}>Test Teams</button>
+        </div>
+        <label style={{ marginTop: 10 }}>Also post the scheduled digest to chat</label>
+        <select value={values.digest_chat_enabled} onChange={set('digest_chat_enabled')}>
+          <option value="false">Email only</option>
+          <option value="true">Email + chat</option>
+        </select>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save chat settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Extraction failure alerts</h3>
+        <p className="hint">Notify admins by email (and optionally a webhook) when a document fails extraction.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+          <div>
+            <label>Failure alerts</label>
+            <select value={values.failure_alerts_enabled} onChange={set('failure_alerts_enabled')}>
+              <option value="true">Enabled</option><option value="false">Disabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Alert recipients (comma-separated; blank = all admins)</label>
+            <input value={values.failure_alert_emails} onChange={set('failure_alert_emails')} placeholder="ops@example.com, lead@example.com" />
+          </div>
+        </div>
+        <label>Webhook URL (optional — receives a JSON POST per failure)</label>
+        <input value={values.failure_alert_webhook} onChange={set('failure_alert_webhook')} placeholder="https://hooks.example.com/cms-failures" />
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save alert settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Scheduled digest email</h3>
+        <p className="hint">
+          A recurring summary of what needs attention — contracts awaiting
+          validation, contracts expiring within 30 days, and documents that
+          failed extraction — emailed to the recipients below (blank = all
+          admins). Uses the SMTP settings above.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Digest</label>
+            <select value={values.digest_enabled} onChange={set('digest_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label>Frequency</label>
+            <select value={values.digest_frequency} onChange={set('digest_frequency')}>
+              <option value="daily">Daily</option><option value="weekly">Weekly</option>
+            </select>
+          </div>
+          <div>
+            <label>Day (weekly only)</label>
+            <select value={values.digest_day_of_week} onChange={set('digest_day_of_week')}
+              disabled={values.digest_frequency !== 'weekly'}>
+              {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+                .map((d, i) => <option key={i} value={i}>{d}</option>)}
+            </select>
+          </div>
+          <div>
+            <label>Send time (HH:MM, Asia/Kolkata)</label>
+            <input value={values.digest_time} onChange={set('digest_time')} placeholder="08:00" />
+          </div>
+        </div>
+        <label>Recipients (comma-separated; blank = all admins)</label>
+        <input value={values.digest_recipients} onChange={set('digest_recipients')} placeholder="manager@example.com, ops@example.com" />
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save digest settings</button>
+          <button className="secondary" onClick={sendDigestNow}>Send digest now</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Validation &amp; reminders</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Low-confidence highlight threshold (0–1)</label>
+            <input value={values.confidence_threshold} onChange={set('confidence_threshold')} />
+          </div>
+          <div>
+            <label>Daily reminder run time (HH:MM, Asia/Kolkata)</label>
+            <input value={values.reminder_run_time} onChange={set('reminder_run_time')} />
+          </div>
+          <div>
+            <label>Rule mapping changes apply to</label>
+            <select value={values.rule_change_scope} onChange={set('rule_change_scope')}>
+              <option value="existing_and_new">Existing and new contracts</option>
+              <option value="new_only">New contracts only</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ marginTop: 12 }}><button onClick={saveSettings}>Save settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Contract types &amp; tags</h3>
+        <label>Contract-type vocabulary (comma- or newline-separated) — suggested in the type dropdowns</label>
+        <textarea rows={2} value={values.contract_types} onChange={set('contract_types')}
+          placeholder="NDA, MSA, SOW, Service Agreement, Purchase Order, Lease" />
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save contract types</button></div>
+
+        <h4 style={{ marginTop: 18, marginBottom: 6 }}>Tags</h4>
+        <p className="hint">Tags are free-form labels for organizing and filtering contracts. Deleting a tag removes it from all contracts.</p>
+        <table className="grid">
+          <thead><tr><th>Tag</th><th>Color</th><th>In use</th><th></th></tr></thead>
+          <tbody>
+            {tags.map((t) => (
+              <tr key={t.id}>
+                <td><span className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span></td>
+                <td>{t.color || '—'}</td>
+                <td>{t.contract_count}</td>
+                <td><button className="danger" onClick={() => deleteTag(t)}>Delete</button></td>
+              </tr>
+            ))}
+            {tags.length === 0 && <tr><td colSpan={4} className="hint">No tags yet.</td></tr>}
+          </tbody>
+        </table>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <input placeholder="New tag name" value={newTag.name} onChange={(e) => setNewTag({ ...newTag, name: e.target.value })} />
+          <input placeholder="Color (optional, e.g. #c0392b)" value={newTag.color} onChange={(e) => setNewTag({ ...newTag, color: e.target.value })} />
+          <button disabled={!newTag.name.trim()} onClick={createTag}>Add tag</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Claude extraction prompt (versioned)</h3>
+        <p className="hint">
+          Current versions: {prompts.map((p) => `v${p.version}${p.is_active ? ' (active)' : ''}`).join(', ') || 'none'}.
+          Saving creates a new version and activates it. Use {'{document_text}'} as the placeholder.
+        </p>
+        <textarea rows={12} value={newPrompt} onChange={(e) => setNewPrompt(e.target.value)} style={{ fontFamily: 'monospace' }} />
+        <div style={{ marginTop: 10 }}><button onClick={savePromptVersion}>Save as new version</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Reminder email template</h3>
+        <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage('Template saved'); load() }} onError={setError} />
+      </div>
+
+      <div className="split">
+        <div className="pane card">
+          <h3>Departments (master list)</h3>
+          <table className="grid">
+            <thead><tr><th>Name</th><th>Default recipient</th></tr></thead>
+            <tbody>
+              {departments.map((d) => (
+                <tr key={d.id}><td>{d.name}</td><td>{d.default_recipient_email || '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="toolbar" style={{ marginTop: 10 }}>
+            <input placeholder="Department name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} />
+            <input placeholder="Default recipient email" value={newDept.default_recipient_email} onChange={(e) => setNewDept({ ...newDept, default_recipient_email: e.target.value })} />
+            <button disabled={!newDept.name} onClick={createDept}>Add</button>
+          </div>
+        </div>
+
+        <div className="pane card">
+          <h3>Users &amp; roles</h3>
+          <table className="grid">
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.name}</td>
+                  <td>{u.email}</td>
+                  <td>
+                    <select value={u.role} onChange={(e) => updateUser(u.id, { role: e.target.value })}>
+                      <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
+                    </select>
+                  </td>
+                  <td>
+                    <span className={`badge ${u.is_active ? 'VALIDATED' : 'REJECTED'}`}>
+                      {u.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="toolbar" style={{ margin: 0 }}>
+                      <button className="secondary" onClick={() => updateUser(u.id, { is_active: !u.is_active })}>
+                        {u.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                      <button className="secondary" onClick={() => { setResetFor(u); setResetPw('') }}>Reset password</button>
+                      <button className="danger" onClick={() => deleteUser(u)}>Remove</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 10 }}>
+            <div className="toolbar">
+              <input placeholder="Name" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} />
+              <input placeholder="Email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
+            </div>
+            <div className="toolbar">
+              <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+              <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+                <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
+              </select>
+              <button disabled={!newUser.email || newUser.password.length < 8} onClick={createUser}>Add user</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {resetFor && (
+        <div className="modal-backdrop">
+          <div className="modal" style={{ maxWidth: 420 }}>
+            <h3>Reset password — {resetFor.email}</h3>
+            <label>New password (min 8 characters)</label>
+            <input type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button disabled={resetPw.length < 8} onClick={submitReset}>Set password</button>
+              <button className="secondary" onClick={() => setResetFor(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function StatusBadge({ on, onText, offText }) {
+  return <span className={`badge ${on ? 'VALIDATED' : 'REJECTED'}`}>{on ? onText : offText}</span>
+}
+
+function EmailTemplateEditor({ templates, onSaved, onError }) {
+  const existing = templates.find((t) => t.name === 'expiry_reminder')
+  const [subject, setSubject] = useState(existing?.subject || '[CMS] Contract with {vendor} expires in {days_remaining} day(s)')
+  const [body, setBody] = useState(existing?.body || '')
+
+  useEffect(() => {
+    if (existing) { setSubject(existing.subject); setBody(existing.body) }
+  }, [existing])
+
+  async function save() {
+    try {
+      await api.put('/settings/email-templates/expiry_reminder', { subject, body })
+      onSaved()
+    } catch (e) { onError(e.message) }
+  }
+
+  return (
+    <div>
+      <p className="hint">
+        Placeholders: {'{vendor} {signing_entity} {department} {contract_service} {po_number} {contract_value} {currency} {end_date} {days_remaining} {contract_url} {document_link}'}
+      </p>
+      <label>Subject</label>
+      <input value={subject} onChange={(e) => setSubject(e.target.value)} />
+      <label>Body (HTML)</label>
+      <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: 'monospace' }} />
+      <div style={{ marginTop: 10 }}><button onClick={save}>Save template</button></div>
+    </div>
+  )
+}

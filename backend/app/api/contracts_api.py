@@ -1,0 +1,1318 @@
+import shutil
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from ..audit import log_action, log_field_changes
+from ..auth import require_validator, require_viewer
+from ..config import settings
+from ..database import get_db
+from ..models import (
+    AuditLog,
+    Contract,
+    ContractAttachment,
+    ContractNote,
+    ContractRecipient,
+    ContractStatus,
+    Department,
+    DuplicateCandidate,
+    ContractMilestone,
+    IngestionFile,
+    IngestionStatus,
+    LifecycleStatus,
+    MilestoneStatus,
+    Tag,
+    User,
+    UserRole,
+    Vendor,
+    utcnow,
+)
+from ..schemas import (
+    AssigneeUpdate,
+    BulkContractAction,
+    ContractUpdate,
+    LifecycleRequest,
+    MilestoneIn,
+    MilestoneUpdate,
+    NoteIn,
+    RecipientsUpdate,
+    RejectRequest,
+    ReminderOverride,
+    SnoozeRequest,
+    TagAssign,
+    ValidateRequest,
+)
+from ..serializers import contract_out
+from ..services.dates import derive_dates
+from ..services.duplicates import ContractFacts, find_duplicates
+from ..services.vendor_matching import normalize_vendor_name
+
+router = APIRouter(prefix="/contracts", tags=["contracts"])
+
+MANDATORY_FIELDS = [
+    ("signing_entity", "Signing Entity"),
+    ("vendor", "Vendor"),
+    ("start_date", "Start Date"),
+    ("end_date", "End Date"),
+    ("department_id", "Department"),
+    ("contract_service", "Contract Service"),
+]
+
+COMPLETENESS_FIELDS = [
+    "signing_entity", "vendor_address", "start_date", "end_date", "contract_tenure",
+    "department_id", "po_number", "contract_value", "iks_signing_authority",
+    "vendor_signing_authority", "contract_service", "service_summary",
+]
+
+
+def _completeness(c: Contract) -> float:
+    filled = sum(1 for f in COMPLETENESS_FIELDS if getattr(c, f) not in (None, ""))
+    filled += 1 if (c.vendor_id or c.vendor_name_raw) else 0
+    return round(100 * filled / (len(COMPLETENESS_FIELDS) + 1), 1)
+
+
+def _facts(c: Contract) -> ContractFacts:
+    return ContractFacts(
+        sr_no=c.sr_no,
+        vendor_name=c.vendor.name if c.vendor else c.vendor_name_raw,
+        signing_entity=c.signing_entity,
+        po_number=c.po_number,
+        contract_service=c.contract_service,
+        start_date=c.start_date,
+        end_date=c.end_date,
+    )
+
+
+def _missing_mandatory(contract: Contract) -> list[str]:
+    missing = []
+    for field, label in MANDATORY_FIELDS:
+        if field == "vendor":
+            if not contract.vendor_id and not contract.vendor_name_raw:
+                missing.append(label)
+        elif getattr(contract, field) in (None, ""):
+            missing.append(label)
+    return missing
+
+
+def _get_contract(db: Session, sr_no: int) -> Contract:
+    contract = db.get(Contract, sr_no)
+    if contract is None or contract.deleted_at is not None:
+        raise HTTPException(404, "Contract not found")
+    return contract
+
+
+def _snapshot(c: Contract) -> dict:
+    return {f: getattr(c, f) for f in [
+        "signing_entity", "vendor_id", "vendor_name_raw", "vendor_address", "start_date",
+        "end_date", "contract_tenure", "department_id", "po_number", "contract_value",
+        "currency", "iks_signing_authority", "vendor_signing_authority",
+        "contract_service", "service_summary", "contract_type",
+    ]}
+
+
+def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user: User) -> None:
+    old = _snapshot(contract)
+
+    data = payload.model_dump(exclude_unset=True, exclude={"force", "new_vendor_name"})
+    # Vendor attach / create
+    if payload.new_vendor_name:
+        vendor = Vendor(
+            name=payload.new_vendor_name,
+            normalized_name=normalize_vendor_name(payload.new_vendor_name),
+        )
+        db.add(vendor)
+        db.flush()
+        log_action(db, "vendor", vendor.id, "CREATE", user_id=user.id, new_value=vendor.name)
+        data["vendor_id"] = vendor.id
+
+    for field, value in data.items():
+        setattr(contract, field, value)
+
+    # Re-derive missing dates from tenure
+    start, end, derived = derive_dates(contract.start_date, contract.end_date, contract.contract_tenure)
+    contract.start_date, contract.end_date = start, end
+    if derived:
+        contract.derived_fields = sorted(set((contract.derived_fields or []) + derived))
+
+    log_field_changes(db, "contract", contract.sr_no, old, _snapshot(contract), user.id)
+
+
+@router.get("/validation-queue")
+def validation_queue(
+    department_id: int | None = None,
+    vendor: str | None = None,
+    assignee_id: int | None = None,  # 0 = unassigned; >0 = that user
+    sort: str = "detected_at",
+    order: str = "desc",
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    query = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.PENDING_VALIDATION)
+        .filter(Contract.deleted_at.is_(None))
+    )
+    if department_id:
+        query = query.filter(Contract.department_id == department_id)
+    if vendor:
+        query = query.filter(
+            (Contract.vendor_name_raw.ilike(f"%{vendor}%"))
+        )
+    if assignee_id is not None:
+        if assignee_id == 0:
+            query = query.filter(Contract.assignee_id.is_(None))
+        else:
+            query = query.filter(Contract.assignee_id == assignee_id)
+    rows = query.all()
+
+    def min_confidence(c: Contract) -> float:
+        vals = [v for v in (c.confidence or {}).values() if isinstance(v, (int, float))]
+        return min(vals) if vals else 0.0
+
+    keys = {
+        "detected_at": lambda c: c.created_at or datetime.min.replace(tzinfo=timezone.utc),
+        "department": lambda c: (c.department.name if c.department else ""),
+        "vendor": lambda c: (c.vendor.name if c.vendor else (c.vendor_name_raw or "")),
+        "confidence": min_confidence,
+    }
+    rows.sort(key=keys.get(sort, keys["detected_at"]), reverse=(order == "desc"))
+    return [
+        {**contract_out(c), "min_confidence": min_confidence(c), "completeness": _completeness(c)}
+        for c in rows
+    ]
+
+
+def _filtered_contract_query(
+    db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
+    expiry_month=None, contract_type=None, tag_id=None
+):
+    query = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    if status:
+        try:
+            query = query.filter(Contract.status == ContractStatus(status))
+        except ValueError:
+            raise HTTPException(400, f"Invalid status: {status}")
+    if department_id:
+        query = query.filter(Contract.department_id == department_id)
+    if vendor_id:
+        query = query.filter(Contract.vendor_id == vendor_id)
+    if contract_type:
+        query = query.filter(Contract.contract_type == contract_type)
+    if tag_id:
+        query = query.filter(Contract.tags.any(Tag.id == tag_id))
+    if q:
+        like = f"%{q}%"
+        clauses = (
+            Contract.vendor_name_raw.ilike(like)
+            | Vendor.name.ilike(like)
+            | Contract.po_number.ilike(like)
+            | Contract.contract_service.ilike(like)
+            | Contract.signing_entity.ilike(like)
+        )
+        if in_text:
+            clauses = clauses | Contract.extracted_text.ilike(like)
+        query = query.outerjoin(Vendor, Contract.vendor_id == Vendor.id).filter(clauses)
+    if expiry_month:
+        try:
+            year, month = map(int, expiry_month.split("-"))
+            month_start = date(year, month, 1)
+            month_end = date(year + (month == 12), month % 12 + 1, 1)
+        except (ValueError, TypeError):
+            raise HTTPException(400, "expiry_month must be in YYYY-MM format")
+        query = query.filter(Contract.end_date >= month_start, Contract.end_date < month_end)
+    return query
+
+
+@router.get("")
+def list_contracts(
+    status: str | None = None,
+    department_id: int | None = None,
+    vendor_id: int | None = None,
+    q: str | None = None,
+    in_text: bool = False,  # also match the full extracted document text
+    expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
+    contract_type: str | None = None,
+    tag_id: int | None = None,
+    limit: int = 200,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    query = _filtered_contract_query(
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+    )
+    total = query.count()
+    rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()
+    return {"total": total, "items": [contract_out(c) for c in rows]}
+
+
+@router.get("/export")
+def export_contracts(
+    status: str | None = None,
+    department_id: int | None = None,
+    vendor_id: int | None = None,
+    q: str | None = None,
+    in_text: bool = False,
+    expiry_month: str | None = None,
+    contract_type: str | None = None,
+    tag_id: int | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    """Export the currently-filtered contracts view to Excel (15-column register)."""
+    from fastapi.responses import Response
+
+    from ..services.excel_export import contracts_to_register_xlsx
+
+    query = _filtered_contract_query(
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+    )
+    rows = query.order_by(Contract.sr_no).all()
+    data = contracts_to_register_xlsx(rows, title="Filtered contracts")
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="contracts_export.xlsx"'},
+    )
+
+
+@router.get("/calendar.ics")
+def contracts_calendar(
+    status: str | None = None,
+    department_id: int | None = None,
+    vendor_id: int | None = None,
+    q: str | None = None,
+    in_text: bool = False,
+    expiry_month: str | None = None,
+    contract_type: str | None = None,
+    tag_id: int | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    """Export the filtered contracts' expiration dates as an iCalendar (.ics)
+    file to import into Google Calendar / Outlook."""
+    from fastapi.responses import Response
+
+    from ..services.ics import build_calendar
+
+    query = _filtered_contract_query(
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+    )
+    rows = query.filter(Contract.end_date.isnot(None)).order_by(Contract.end_date).all()
+    events = []
+    for c in rows:
+        vendor = (c.vendor.name if c.vendor else None) or c.vendor_name_raw or "(unknown vendor)"
+        desc_parts = [f"Contract #{c.sr_no}"]
+        if c.contract_service:
+            desc_parts.append(f"Service: {c.contract_service}")
+        if c.department:
+            desc_parts.append(f"Department: {c.department.name}")
+        if c.contract_value is not None:
+            desc_parts.append(f"Value: {c.currency} {c.contract_value}")
+        events.append({
+            "uid": f"contract-{c.sr_no}-expiry@cms",
+            "date": c.end_date,
+            "summary": f"Contract expires: {vendor} (#{c.sr_no})",
+            "description": "\n".join(desc_parts),
+        })
+    ics = build_calendar(events)
+    return Response(
+        content=ics,
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="contract_expirations.ics"'},
+    )
+
+
+@router.get("/types")
+def contract_types(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """The admin-configured contract-type vocabulary for the type dropdowns."""
+    from ..services.settings_store import get_setting
+
+    raw = get_setting(db, "contract_types")
+    types = [t.strip() for t in raw.replace("\n", ",").split(",") if t.strip()]
+    return {"types": types}
+
+
+@router.post("")
+def create_contract(
+    payload: ContractUpdate, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Manually create a contract (e.g. a paper contract with no ingested file).
+
+    Enters the normal validation workflow as PENDING_VALIDATION; mandatory fields
+    are enforced at validation time, so a partial draft can be saved here.
+    """
+    contract = Contract(
+        status=ContractStatus.PENDING_VALIDATION,
+        raw_extracted={},
+        confidence={},
+        derived_fields=[],
+        extraction_model="manual-entry",
+    )
+    db.add(contract)
+    db.flush()
+    _apply_update(db, contract, payload, user)  # vendor attach/create + date derivation + audit
+    log_action(db, "contract", contract.sr_no, "MANUAL_CREATE", user_id=user.id)
+    db.commit()
+    out = contract_out(contract, detail=True)
+    out["completeness"] = _completeness(contract)
+    return out
+
+
+@router.post("/{sr_no}/upload")
+def upload_document(
+    sr_no: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Attach a scanned/soft-copy document to a manually-created contract."""
+    contract = _get_contract(db, sr_no)
+    dest_dir = Path(settings.MANUAL_UPLOAD_DIR)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "document").name
+    dest = dest_dir / f"{sr_no}__{safe_name}"
+    with open(dest, "wb") as out:
+        shutil.copyfileobj(file.file, out)
+    old_link = contract.contract_link
+    contract.contract_link = str(dest.resolve())
+    log_action(db, "contract", contract.sr_no, "UPLOAD_DOCUMENT", user_id=user.id,
+               field="contract_link", old_value=old_link, new_value=contract.contract_link)
+    db.commit()
+    out = contract_out(contract, detail=True)
+    out["completeness"] = _completeness(contract)
+    return out
+
+
+@router.post("/bulk")
+def bulk_action(
+    payload: BulkContractAction, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Apply an action to many contracts at once from the validation queue."""
+    action = payload.action
+    if action not in (
+        "assign_department", "assign_rule", "reject", "validate",
+        "add_tags", "remove_tags", "set_type", "assign_user"
+    ):
+        raise HTTPException(400, f"Unknown bulk action: {action}")
+    if action == "assign_department" and not payload.department_id:
+        raise HTTPException(400, "department_id is required for assign_department")
+
+    bulk_assignee = None
+    if action == "assign_user":
+        bulk_assignee = _resolve_assignee(db, payload.user_id)
+
+    bulk_tags: list[Tag] = []
+    if action in ("add_tags", "remove_tags"):
+        ids = list(dict.fromkeys(payload.tag_ids or []))
+        if not ids:
+            raise HTTPException(400, "tag_ids is required for tag actions")
+        bulk_tags = db.query(Tag).filter(Tag.id.in_(ids), Tag.deleted_at.is_(None)).all()
+        missing = [i for i in ids if i not in {t.id for t in bulk_tags}]
+        if missing:
+            raise HTTPException(404, f"Unknown tag id(s): {', '.join(map(str, missing))}")
+
+    updated: list[int] = []
+    skipped: list[dict] = []
+    for sr_no in payload.sr_nos:
+        contract = db.get(Contract, sr_no)
+        if contract is None or contract.deleted_at is not None:
+            skipped.append({"sr_no": sr_no, "reason": "not found"})
+            continue
+
+        if action == "assign_department":
+            log_action(db, "contract", sr_no, "BULK_ASSIGN_DEPARTMENT", user_id=user.id,
+                       field="department_id", old_value=contract.department_id, new_value=payload.department_id)
+            contract.department_id = payload.department_id
+            updated.append(sr_no)
+        elif action == "assign_rule":
+            log_action(db, "contract", sr_no, "BULK_ASSIGN_RULE", user_id=user.id,
+                       field="reminder_rule_id", old_value=contract.reminder_rule_id, new_value=payload.reminder_rule_id)
+            contract.reminder_rule_id = payload.reminder_rule_id
+            updated.append(sr_no)
+        elif action == "reject":
+            contract.status = ContractStatus.REJECTED
+            contract.rejection_reason = payload.reason or "Bulk rejected"
+            log_action(db, "contract", sr_no, "BULK_REJECT", user_id=user.id, new_value=contract.rejection_reason)
+            updated.append(sr_no)
+        elif action == "validate":
+            if contract.status != ContractStatus.PENDING_VALIDATION:
+                skipped.append({"sr_no": sr_no, "reason": f"status is {contract.status.value}"})
+                continue
+            missing = _missing_mandatory(contract)
+            if missing:
+                skipped.append({"sr_no": sr_no, "reason": f"missing {', '.join(missing)}"})
+                continue
+            _run_duplicate_detection(db, contract)  # record candidates for later review
+            contract.status = ContractStatus.VALIDATED
+            contract.validated_by_id = user.id
+            contract.validated_at = datetime.now(timezone.utc)
+            if contract.thread_id is None:
+                contract.thread_id = contract.sr_no
+            if contract.ingestion_file_id:
+                ingestion = db.get(IngestionFile, contract.ingestion_file_id)
+                if ingestion:
+                    ingestion.status = IngestionStatus.VALIDATED
+            log_action(db, "contract", sr_no, "BULK_VALIDATE", user_id=user.id)
+            updated.append(sr_no)
+        elif action in ("add_tags", "remove_tags"):
+            before = sorted(t.name for t in contract.tags if t.deleted_at is None)
+            current = {t.id: t for t in contract.tags if t.deleted_at is None}
+            if action == "add_tags":
+                for t in bulk_tags:
+                    current[t.id] = t
+            else:
+                for t in bulk_tags:
+                    current.pop(t.id, None)
+            new_tags = list(current.values())
+            after = sorted(t.name for t in new_tags)
+            if before != after:
+                contract.tags = new_tags
+                log_action(db, "contract", sr_no, "BULK_SET_TAGS", user_id=user.id,
+                           old_value=", ".join(before) or None, new_value=", ".join(after) or None)
+                updated.append(sr_no)
+            else:
+                skipped.append({"sr_no": sr_no, "reason": "no tag change"})
+        elif action == "set_type":
+            new_type = (payload.contract_type or "").strip() or None
+            if contract.contract_type == new_type:
+                skipped.append({"sr_no": sr_no, "reason": "no type change"})
+                continue
+            log_action(db, "contract", sr_no, "BULK_SET_TYPE", user_id=user.id,
+                       field="contract_type", old_value=contract.contract_type, new_value=new_type)
+            contract.contract_type = new_type
+            updated.append(sr_no)
+        elif action == "assign_user":
+            new_id = bulk_assignee.id if bulk_assignee else None
+            if contract.assignee_id == new_id:
+                skipped.append({"sr_no": sr_no, "reason": "no assignee change"})
+                continue
+            old = contract.assignee.name if contract.assignee else None
+            contract.assignee_id = new_id
+            log_action(db, "contract", sr_no, "BULK_ASSIGN_USER", user_id=user.id,
+                       field="assignee", old_value=old,
+                       new_value=bulk_assignee.name if bulk_assignee else None)
+            if bulk_assignee and bulk_assignee.id != user.id:
+                from ..services.user_notifications import create_notification
+                create_notification(db, bulk_assignee.id, "assignment",
+                                    f"You were assigned contract #{sr_no}", f"/contracts/{sr_no}")
+            updated.append(sr_no)
+
+    db.commit()
+    return {"updated": updated, "skipped": skipped, "updated_count": len(updated)}
+
+
+@router.post("/import")
+def import_contracts(
+    file: UploadFile = File(...),
+    dry_run: bool = True,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Bulk-import contracts from a .xlsx/.csv register file.
+
+    Vendors and departments are matched by name (created if unknown). Rows with
+    all mandatory fields are imported as VALIDATED (migration of existing data);
+    incomplete rows land in the validation queue. `dry_run=true` previews without
+    persisting anything.
+    """
+    from ..services.contract_import import map_row, parse_rows
+    from ..services.vendor_matching import normalize_vendor_name
+
+    content = file.file.read()
+    try:
+        rows = parse_rows(content, file.filename or "")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if len(rows) > 20000:
+        raise HTTPException(400, "Import is limited to 20,000 rows per file")
+
+    vendor_by_norm: dict[str, Vendor] = {}
+    for v in db.query(Vendor).filter(Vendor.deleted_at.is_(None)).all():
+        vendor_by_norm.setdefault(v.normalized_name, v)
+    dept_by_name = {
+        d.name.lower(): d
+        for d in db.query(Department).filter(Department.deleted_at.is_(None)).all()
+    }
+
+    created = validated = pending = 0
+    errors: list[dict] = []
+    created_vendors: set[str] = set()
+    created_departments: set[str] = set()
+
+    for row in rows:
+        fields, row_errors = map_row(row)
+        if row_errors:
+            errors.append({"row": row["_row"], "errors": row_errors})
+            continue
+
+        vendor_name = fields.pop("vendor", None)
+        dept_name = fields.pop("department", None)
+        currency = fields.pop("currency", None) or "INR"
+
+        vendor_id = None
+        if vendor_name:
+            norm = normalize_vendor_name(vendor_name)
+            vendor = vendor_by_norm.get(norm)
+            if vendor is None:
+                vendor = Vendor(name=vendor_name, normalized_name=norm)
+                db.add(vendor)
+                db.flush()
+                vendor_by_norm[norm] = vendor
+                created_vendors.add(vendor_name)
+            vendor_id = vendor.id
+
+        department_id = None
+        if dept_name:
+            dept = dept_by_name.get(dept_name.lower())
+            if dept is None:
+                dept = Department(name=dept_name)
+                db.add(dept)
+                db.flush()
+                dept_by_name[dept_name.lower()] = dept
+                created_departments.add(dept_name)
+            department_id = dept.id
+
+        contract = Contract(
+            status=ContractStatus.PENDING_VALIDATION,
+            raw_extracted={}, confidence={}, derived_fields=[],
+            extraction_model="import", currency=currency,
+            vendor_id=vendor_id, vendor_name_raw=vendor_name, department_id=department_id,
+        )
+        for key, val in fields.items():
+            setattr(contract, key, val)
+        start, end, derived = derive_dates(contract.start_date, contract.end_date, contract.contract_tenure)
+        contract.start_date, contract.end_date, contract.derived_fields = start, end, derived
+        db.add(contract)
+        db.flush()
+
+        if not _missing_mandatory(contract):
+            contract.status = ContractStatus.VALIDATED
+            contract.validated_by_id = user.id
+            contract.validated_at = datetime.now(timezone.utc)
+            contract.thread_id = contract.sr_no
+            validated += 1
+        else:
+            pending += 1
+        created += 1
+
+    summary = {
+        "dry_run": dry_run,
+        "total_rows": len(rows),
+        "created": created,
+        "validated": validated,
+        "pending": pending,
+        "row_errors": errors,
+        "created_vendors": sorted(created_vendors),
+        "created_departments": sorted(created_departments),
+    }
+    if dry_run:
+        db.rollback()
+    else:
+        log_action(db, "contract", 0, "BULK_IMPORT", user_id=user.id,
+                   new_value=f"Imported {created} contract(s) from {file.filename}")
+        db.commit()
+    return summary
+
+
+@router.get("/{sr_no}")
+def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    contract = _get_contract(db, sr_no)
+    out = contract_out(contract, detail=True)
+    out["completeness"] = _completeness(contract)
+    return out
+
+
+@router.get("/{sr_no}/file")
+def get_contract_file(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    contract = _get_contract(db, sr_no)
+    if not contract.contract_link or not Path(contract.contract_link).exists():
+        raise HTTPException(404, "Document file not found on disk")
+    path = Path(contract.contract_link)
+    media_types = {
+        ".pdf": "application/pdf",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    return FileResponse(
+        str(path), media_type=media_types.get(path.suffix.lower(), "application/octet-stream"),
+        filename=path.name,
+    )
+
+
+@router.get("/{sr_no}/attachments")
+def list_attachments(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(ContractAttachment, User)
+        .outerjoin(User, ContractAttachment.uploaded_by_id == User.id)
+        .filter(ContractAttachment.contract_id == sr_no, ContractAttachment.deleted_at.is_(None))
+        .order_by(ContractAttachment.uploaded_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": a.id, "filename": a.filename, "kind": a.kind, "size_bytes": a.size_bytes,
+            "uploaded_by": u.name if u else None,
+            "uploaded_at": a.uploaded_at.isoformat() if a.uploaded_at else None,
+        }
+        for a, u in rows
+    ]
+
+
+@router.post("/{sr_no}/attachments")
+def add_attachment(
+    sr_no: int,
+    file: UploadFile = File(...),
+    kind: str = "other",
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    dest_dir = Path(settings.ATTACHMENTS_DIR) / str(sr_no)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "document").name
+    dest = dest_dir / safe_name
+    with open(dest, "wb") as out:
+        shutil.copyfileobj(file.file, out)
+    attachment = ContractAttachment(
+        contract_id=contract.sr_no, filename=safe_name, path=str(dest.resolve()),
+        kind=kind if kind in ("amendment", "annexure", "signed", "other") else "other",
+        size_bytes=dest.stat().st_size, uploaded_by_id=user.id,
+    )
+    db.add(attachment)
+    db.flush()
+    log_action(db, "contract", contract.sr_no, "ADD_ATTACHMENT", user_id=user.id,
+               new_value=f"{attachment.kind}: {safe_name}")
+    db.commit()
+    return {"id": attachment.id, "filename": attachment.filename, "kind": attachment.kind}
+
+
+@router.get("/{sr_no}/attachments/{attachment_id}/file")
+def download_attachment(
+    sr_no: int, attachment_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)
+):
+    attachment = db.get(ContractAttachment, attachment_id)
+    if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
+        raise HTTPException(404, "Attachment not found")
+    if not Path(attachment.path).exists():
+        raise HTTPException(404, "Attachment file missing on disk")
+    return FileResponse(attachment.path, filename=attachment.filename)
+
+
+@router.delete("/{sr_no}/attachments/{attachment_id}")
+def delete_attachment(
+    sr_no: int, attachment_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    attachment = db.get(ContractAttachment, attachment_id)
+    if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
+        raise HTTPException(404, "Attachment not found")
+    attachment.deleted_at = utcnow()  # soft delete
+    log_action(db, "contract", sr_no, "REMOVE_ATTACHMENT", user_id=user.id, old_value=attachment.filename)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{sr_no}/notes")
+def list_notes(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(ContractNote, User)
+        .outerjoin(User, ContractNote.author_id == User.id)
+        .filter(ContractNote.contract_id == sr_no, ContractNote.deleted_at.is_(None))
+        .order_by(ContractNote.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": n.id, "body": n.body, "author": u.name if u else None,
+            "author_id": n.author_id, "created_at": n.created_at.isoformat() if n.created_at else None,
+        }
+        for n, u in rows
+    ]
+
+
+@router.post("/{sr_no}/notes")
+def add_note(
+    sr_no: int, payload: NoteIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    _get_contract(db, sr_no)
+    note = ContractNote(contract_id=sr_no, author_id=user.id, body=payload.body.strip())
+    db.add(note)
+    db.flush()
+    log_action(db, "contract", sr_no, "ADD_NOTE", user_id=user.id)
+    db.commit()
+    return {"id": note.id, "body": note.body, "author": user.name,
+            "author_id": user.id, "created_at": note.created_at.isoformat()}
+
+
+@router.delete("/{sr_no}/notes/{note_id}")
+def delete_note(
+    sr_no: int, note_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    note = db.get(ContractNote, note_id)
+    if note is None or note.deleted_at is not None or note.contract_id != sr_no:
+        raise HTTPException(404, "Note not found")
+    if note.author_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(403, "Only the author or an administrator can delete this note")
+    note.deleted_at = utcnow()  # soft delete
+    log_action(db, "contract", sr_no, "DELETE_NOTE", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
+def _resolve_assignee(db: Session, user_id: int | None) -> User | None:
+    """Validate that user_id is an active validator/admin (or None to unassign)."""
+    if user_id is None:
+        return None
+    u = db.get(User, user_id)
+    if u is None or u.deleted_at is not None or not u.is_active:
+        raise HTTPException(404, "User not found or inactive")
+    if u.role not in (UserRole.ADMIN, UserRole.VALIDATOR):
+        raise HTTPException(400, "Only validators or admins can be assignees")
+    return u
+
+
+def _milestone_out(m: ContractMilestone) -> dict:
+    return {
+        "id": m.id,
+        "title": m.title,
+        "description": m.description,
+        "due_date": m.due_date.isoformat() if m.due_date else None,
+        "status": m.status.value,
+        "completed_at": m.completed_at.isoformat() if m.completed_at else None,
+        "overdue": bool(m.status == MilestoneStatus.PENDING and m.due_date and m.due_date < date.today()),
+    }
+
+
+@router.get("/{sr_no}/milestones")
+def list_milestones(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(ContractMilestone)
+        .filter(ContractMilestone.contract_id == sr_no, ContractMilestone.deleted_at.is_(None))
+        .order_by(ContractMilestone.due_date.is_(None), ContractMilestone.due_date, ContractMilestone.id)
+        .all()
+    )
+    return [_milestone_out(m) for m in rows]
+
+
+@router.post("/{sr_no}/milestones")
+def add_milestone(
+    sr_no: int, payload: MilestoneIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    _get_contract(db, sr_no)
+    if not payload.title.strip():
+        raise HTTPException(400, "Title is required")
+    m = ContractMilestone(contract_id=sr_no, title=payload.title.strip(),
+                          description=payload.description, due_date=payload.due_date)
+    db.add(m)
+    db.flush()
+    log_action(db, "contract", sr_no, "ADD_MILESTONE", user_id=user.id, new_value=m.title)
+    db.commit()
+    return _milestone_out(m)
+
+
+@router.patch("/{sr_no}/milestones/{milestone_id}")
+def update_milestone(
+    sr_no: int, milestone_id: int, payload: MilestoneUpdate,
+    db: Session = Depends(get_db), user: User = Depends(require_validator),
+):
+    m = db.get(ContractMilestone, milestone_id)
+    if m is None or m.deleted_at is not None or m.contract_id != sr_no:
+        raise HTTPException(404, "Milestone not found")
+    if payload.title is not None:
+        m.title = payload.title.strip()
+    if payload.description is not None:
+        m.description = payload.description
+    if payload.due_date is not None:
+        m.due_date = payload.due_date
+    if payload.status is not None:
+        try:
+            new_status = MilestoneStatus(payload.status)
+        except ValueError:
+            raise HTTPException(400, f"Invalid status: {payload.status}")
+        if new_status != m.status:
+            m.status = new_status
+            if new_status == MilestoneStatus.DONE:
+                m.completed_at = utcnow()
+                m.completed_by_id = user.id
+            else:
+                m.completed_at = None
+                m.completed_by_id = None
+            log_action(db, "contract", sr_no, "MILESTONE_STATUS", user_id=user.id,
+                       field=m.title, new_value=new_status.value)
+    db.commit()
+    return _milestone_out(m)
+
+
+@router.delete("/{sr_no}/milestones/{milestone_id}")
+def delete_milestone(
+    sr_no: int, milestone_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    m = db.get(ContractMilestone, milestone_id)
+    if m is None or m.deleted_at is not None or m.contract_id != sr_no:
+        raise HTTPException(404, "Milestone not found")
+    m.deleted_at = utcnow()
+    log_action(db, "contract", sr_no, "DELETE_MILESTONE", user_id=user.id, old_value=m.title)
+    db.commit()
+    return {"ok": True}
+
+
+@router.put("/{sr_no}/assignee")
+def set_contract_assignee(
+    sr_no: int, payload: AssigneeUpdate, db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Assign (or unassign, with user_id=null) a validator/admin as the contract owner."""
+    contract = _get_contract(db, sr_no)
+    assignee = _resolve_assignee(db, payload.user_id)
+    if contract.assignee_id != (assignee.id if assignee else None):
+        old = contract.assignee.name if contract.assignee else None
+        contract.assignee_id = assignee.id if assignee else None
+        log_action(db, "contract", sr_no, "SET_ASSIGNEE", user_id=user.id,
+                   field="assignee", old_value=old, new_value=assignee.name if assignee else None)
+        if assignee and assignee.id != user.id:
+            from ..services.user_notifications import create_notification
+            create_notification(db, assignee.id, "assignment",
+                                f"You were assigned contract #{sr_no}", f"/contracts/{sr_no}")
+        db.commit()
+    return {"assignee_id": contract.assignee_id,
+            "assignee_name": assignee.name if assignee else None}
+
+
+@router.put("/{sr_no}/tags")
+def set_contract_tags(
+    sr_no: int, payload: TagAssign, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Replace a contract's tags with the given set of tag ids."""
+    contract = _get_contract(db, sr_no)
+    ids = list(dict.fromkeys(payload.tag_ids))  # de-dupe, keep order
+    tags = db.query(Tag).filter(Tag.id.in_(ids), Tag.deleted_at.is_(None)).all() if ids else []
+    found = {t.id for t in tags}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise HTTPException(404, f"Unknown tag id(s): {', '.join(map(str, missing))}")
+    before = sorted(t.name for t in contract.tags if t.deleted_at is None)
+    contract.tags = tags
+    after = sorted(t.name for t in tags)
+    if before != after:
+        log_action(db, "contract", sr_no, "SET_TAGS", user_id=user.id,
+                   old_value=", ".join(before) or None, new_value=", ".join(after) or None)
+    db.commit()
+    return {"tags": [{"id": t.id, "name": t.name, "color": t.color} for t in tags]}
+
+
+@router.get("/{sr_no}/audit")
+def contract_audit(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_contract(db, sr_no)
+    rows = (
+        db.query(AuditLog, User)
+        .outerjoin(User, AuditLog.user_id == User.id)
+        .filter(AuditLog.entity_type == "contract", AuditLog.entity_id == sr_no)
+        .order_by(AuditLog.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": a.id,
+            "action": a.action,
+            "field": a.field,
+            "old_value": a.old_value,
+            "new_value": a.new_value,
+            "user": u.name if u else None,
+            "created_at": a.created_at.isoformat(),
+        }
+        for a, u in rows
+    ]
+
+
+@router.put("/{sr_no}")
+def update_contract(
+    sr_no: int,
+    payload: ContractUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    _apply_update(db, contract, payload, user)
+    db.commit()
+    out = contract_out(contract, detail=True)
+    out["completeness"] = _completeness(contract)
+    return out
+
+
+def _run_duplicate_detection(db: Session, contract: Contract) -> list[dict]:
+    existing = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.VALIDATED)
+        .filter(Contract.deleted_at.is_(None))
+        .all()
+    )
+    hits = find_duplicates(_facts(contract), [_facts(e) for e in existing])
+    results = []
+    for facts, reason, score in hits:
+        candidate = (
+            db.query(DuplicateCandidate)
+            .filter_by(contract_id=contract.sr_no, matched_contract_id=facts.sr_no)
+            .first()
+        )
+        if candidate is None:
+            candidate = DuplicateCandidate(
+                contract_id=contract.sr_no,
+                matched_contract_id=facts.sr_no,
+                reason=reason,
+                score=score,
+            )
+            db.add(candidate)
+            db.flush()
+        matched = db.get(Contract, facts.sr_no)
+        results.append({
+            "candidate_id": candidate.id,
+            "matched_contract": contract_out(matched),
+            "reason": reason,
+            "score": score,
+        })
+    return results
+
+
+@router.post("/{sr_no}/validate")
+def validate_contract(
+    sr_no: int,
+    payload: ValidateRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    if contract.status not in (ContractStatus.PENDING_VALIDATION, ContractStatus.VALIDATED):
+        raise HTTPException(400, f"Contract is {contract.status.value}; cannot validate")
+
+    _apply_update(db, contract, payload, user)
+
+    missing = _missing_mandatory(contract)
+    if missing:
+        db.commit()  # keep the edits even when validation is blocked
+        raise HTTPException(422, f"Mandatory fields missing: {', '.join(missing)}")
+
+    duplicates = _run_duplicate_detection(db, contract)
+    if duplicates and not payload.force:
+        db.commit()
+        return {"status": "DUPLICATES_FOUND", "duplicates": duplicates,
+                "contract": contract_out(contract, detail=True)}
+
+    contract.status = ContractStatus.VALIDATED
+    contract.validated_by_id = user.id
+    contract.validated_at = datetime.now(timezone.utc)
+    if contract.thread_id is None:
+        contract.thread_id = contract.sr_no
+    log_action(db, "contract", contract.sr_no, "VALIDATE", user_id=user.id)
+
+    if contract.ingestion_file_id:
+        ingestion = db.get(IngestionFile, contract.ingestion_file_id)
+        if ingestion:
+            ingestion.status = IngestionStatus.VALIDATED
+    db.commit()
+    from ..services.event_webhooks import emit_event
+    emit_event(db, "contract.validated", contract)
+    return {"status": "VALIDATED", "contract": contract_out(contract, detail=True),
+            "duplicates": duplicates}
+
+
+@router.post("/{sr_no}/reject")
+def reject_contract(
+    sr_no: int,
+    payload: RejectRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    contract.status = ContractStatus.REJECTED
+    contract.rejection_reason = payload.reason
+    log_action(db, "contract", contract.sr_no, "REJECT", user_id=user.id, new_value=payload.reason)
+    db.commit()
+    from ..services.event_webhooks import emit_event
+    emit_event(db, "contract.rejected", contract)
+    return contract_out(contract, detail=True)
+
+
+@router.post("/{sr_no}/renew")
+def renew_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Create a renewal draft pre-filled from an expiring contract, linked into
+    the same contract thread. The renewal enters the validation queue; the
+    source stays active until you mark it Renewed."""
+    from datetime import timedelta
+
+    source = _get_contract(db, sr_no)
+    if source.status != ContractStatus.VALIDATED:
+        raise HTTPException(400, "Only a validated contract can be renewed")
+
+    new_start = (source.end_date + timedelta(days=1)) if source.end_date else None
+    renewal = Contract(
+        signing_entity=source.signing_entity,
+        vendor_id=source.vendor_id,
+        vendor_name_raw=source.vendor_name_raw,
+        vendor_address=source.vendor_address,
+        department_id=source.department_id,
+        contract_service=source.contract_service,
+        service_summary=source.service_summary,
+        iks_signing_authority=source.iks_signing_authority,
+        vendor_signing_authority=source.vendor_signing_authority,
+        currency=source.currency,
+        contract_value=source.contract_value,
+        contract_tenure=source.contract_tenure,
+        start_date=new_start,
+        po_number=None,  # a renewal typically gets a new PO
+        reminder_rule_id=source.reminder_rule_id,
+        custom_offsets=source.custom_offsets,
+        status=ContractStatus.PENDING_VALIDATION,
+        raw_extracted={}, confidence={}, derived_fields=[],
+        extraction_model="renewal",
+        renews_contract_id=source.sr_no,
+        thread_id=source.thread_id or source.sr_no,
+    )
+    # Carry the tenure forward into a derived end date
+    start, end, derived = derive_dates(renewal.start_date, None, renewal.contract_tenure)
+    renewal.start_date, renewal.end_date, renewal.derived_fields = start, end, derived
+    db.add(renewal)
+    db.flush()
+
+    # Copy reminder recipients from the source
+    for r in source.recipients:
+        if r.deleted_at is None:
+            db.add(ContractRecipient(
+                contract_id=renewal.sr_no, name=r.name, email=r.email,
+                is_primary=r.is_primary, user_id=r.user_id,
+            ))
+
+    log_action(db, "contract", renewal.sr_no, "RENEW_FROM", user_id=user.id,
+               new_value=f"Renewal draft of contract #{source.sr_no}")
+    log_action(db, "contract", source.sr_no, "RENEWAL_CREATED", user_id=user.id,
+               new_value=f"Renewal draft #{renewal.sr_no} created")
+    db.commit()
+    out = contract_out(renewal, detail=True)
+    out["completeness"] = _completeness(renewal)
+    return out
+
+
+@router.post("/{sr_no}/restore")
+def restore_contract(
+    sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Bring a rejected or archived contract back into the validation queue."""
+    contract = _get_contract(db, sr_no)
+    if contract.status not in (ContractStatus.REJECTED, ContractStatus.ARCHIVED):
+        raise HTTPException(400, "Only rejected or archived contracts can be restored")
+    log_action(
+        db, "contract", contract.sr_no, "RESTORE", user_id=user.id,
+        field="status", old_value=contract.status.value,
+        new_value=ContractStatus.PENDING_VALIDATION.value,
+    )
+    contract.status = ContractStatus.PENDING_VALIDATION
+    contract.rejection_reason = None
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
+@router.post("/{sr_no}/lifecycle")
+def set_lifecycle(
+    sr_no: int,
+    payload: LifecycleRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    try:
+        new_status = LifecycleStatus(payload.status)
+    except ValueError:
+        raise HTTPException(400, f"Invalid lifecycle status: {payload.status}")
+    log_action(
+        db, "contract", contract.sr_no, "LIFECYCLE", user_id=user.id,
+        field="lifecycle_status", old_value=contract.lifecycle_status.value,
+        new_value=new_status.value,
+    )
+    contract.lifecycle_status = new_status
+    db.commit()
+    if new_status in (LifecycleStatus.RENEWED, LifecycleStatus.TERMINATED):
+        from ..services.event_webhooks import emit_event
+        emit_event(db, f"contract.{new_status.value.lower()}", contract)
+    return contract_out(contract, detail=True)
+
+
+@router.post("/{sr_no}/acknowledge-reminders")
+def acknowledge_reminders(
+    sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    contract = _get_contract(db, sr_no)
+    contract.reminders_acknowledged = True
+    log_action(db, "contract", contract.sr_no, "ACK_REMINDERS", user_id=user.id)
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
+@router.post("/{sr_no}/snooze-reminders")
+def snooze_reminders(
+    sr_no: int, payload: SnoozeRequest, db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    """Pause reminders until a future date (from `days` or `until`); both null clears it."""
+    contract = _get_contract(db, sr_no)
+    if payload.until is not None:
+        target = payload.until
+    elif payload.days is not None and payload.days > 0:
+        target = date.today() + timedelta(days=payload.days)
+    else:
+        target = None
+    if target is not None and target <= date.today():
+        raise HTTPException(400, "Snooze date must be in the future")
+    old = contract.reminders_snoozed_until
+    contract.reminders_snoozed_until = target
+    log_action(db, "contract", sr_no, "SNOOZE_REMINDERS", user_id=user.id, field="reminders_snoozed_until",
+               old_value=old.isoformat() if old else None, new_value=target.isoformat() if target else None)
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
+@router.put("/{sr_no}/recipients")
+def set_recipients(
+    sr_no: int,
+    payload: RecipientsUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    primaries = [r for r in payload.recipients if r.is_primary]
+    if payload.recipients and len(primaries) != 1:
+        raise HTTPException(400, "Exactly one primary recipient is required")
+    old = [f"{r.name} <{r.email}>" for r in contract.recipients if r.deleted_at is None]
+    for r in contract.recipients:
+        if r.deleted_at is None:
+            r.deleted_at = datetime.now(timezone.utc)
+    for r in payload.recipients:
+        db.add(ContractRecipient(
+            contract_id=contract.sr_no, name=r.name, email=r.email,
+            is_primary=r.is_primary, user_id=r.user_id,
+        ))
+    log_action(
+        db, "contract", contract.sr_no, "RECIPIENTS", user_id=user.id,
+        field="recipients", old_value=", ".join(old),
+        new_value=", ".join(f"{r.name} <{r.email}>" for r in payload.recipients),
+    )
+    db.commit()
+    db.refresh(contract)
+    return contract_out(contract, detail=True)
+
+
+_THREAD_FIELDS = [
+    ("vendor", lambda c: (c.vendor.name if c.vendor else None) or c.vendor_name_raw),
+    ("signing_entity", lambda c: c.signing_entity),
+    ("contract_type", lambda c: c.contract_type),
+    ("department", lambda c: c.department.name if c.department else None),
+    ("start_date", lambda c: c.start_date.isoformat() if c.start_date else None),
+    ("end_date", lambda c: c.end_date.isoformat() if c.end_date else None),
+    ("contract_tenure", lambda c: c.contract_tenure),
+    ("po_number", lambda c: c.po_number),
+    ("contract_value", lambda c: float(c.contract_value) if c.contract_value is not None else None),
+    ("currency", lambda c: c.currency),
+    ("contract_service", lambda c: c.contract_service),
+]
+
+
+@router.get("/{sr_no}/thread")
+def contract_thread(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Return every contract in this contract's renewal thread, in chronological
+    order, with the fields that changed from the previous version flagged — a
+    side-by-side diff across renewals/amendments."""
+    contract = _get_contract(db, sr_no)
+    tid = contract.thread_id or contract.sr_no
+    members = (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None))
+        .filter((Contract.thread_id == tid) | (Contract.sr_no == tid))
+        .all()
+    )
+    if contract.sr_no not in {m.sr_no for m in members}:
+        members.append(contract)
+    members.sort(key=lambda c: (c.start_date or date.min, c.sr_no))
+
+    versions = []
+    prev_values = None
+    for c in members:
+        values = {name: getter(c) for name, getter in _THREAD_FIELDS}
+        changed = (
+            [name for name in values if prev_values is not None and values[name] != prev_values[name]]
+        )
+        versions.append({
+            "sr_no": c.sr_no,
+            "status": c.status.value,
+            "lifecycle_status": c.lifecycle_status.value,
+            "is_current": c.sr_no == contract.sr_no,
+            "values": values,
+            "changed": changed,
+        })
+        prev_values = values
+
+    return {
+        "thread_id": tid,
+        "fields": [name for name, _ in _THREAD_FIELDS],
+        "versions": versions,
+    }
+
+
+@router.get("/{sr_no}/reminder-schedule")
+def reminder_schedule(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Preview the dates reminders will actually fire for this contract."""
+    from ..services.reminders import resolve_rule, upcoming_reminder_dates
+
+    contract = _get_contract(db, sr_no)
+    rule = resolve_rule(db, contract)
+    offsets = contract.custom_offsets or (rule.offsets if rule else None)
+    stopped = contract.lifecycle_status.value in ("RENEWED", "TERMINATED") or contract.reminders_acknowledged
+    snoozed_until = contract.reminders_snoozed_until
+    snoozed = bool(snoozed_until and snoozed_until > date.today())
+    dates = []
+    if offsets and contract.end_date and not stopped:
+        # If snoozed, only show dates from the resume date forward
+        from_date = snoozed_until if snoozed else None
+        dates = upcoming_reminder_dates(
+            contract.end_date, offsets,
+            rule.periodicity_days if rule else None,
+            rule.post_expiry_days if rule else None,
+            from_date=from_date,
+        )
+    return {
+        "rule": rule.name if rule else None,
+        "offsets": offsets or [],
+        "end_date": contract.end_date.isoformat() if contract.end_date else None,
+        "stopped": stopped,
+        "stopped_reason": (
+            contract.lifecycle_status.value if contract.lifecycle_status.value in ("RENEWED", "TERMINATED")
+            else ("acknowledged" if contract.reminders_acknowledged else None)
+        ),
+        "snoozed_until": snoozed_until.isoformat() if snoozed else None,
+        "dates": [d.isoformat() for d in dates],
+    }
+
+
+@router.put("/{sr_no}/reminder-override")
+def set_reminder_override(
+    sr_no: int,
+    payload: ReminderOverride,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_validator),
+):
+    contract = _get_contract(db, sr_no)
+    log_field_changes(
+        db, "contract", contract.sr_no,
+        {"reminder_rule_id": contract.reminder_rule_id, "custom_offsets": contract.custom_offsets},
+        {"reminder_rule_id": payload.reminder_rule_id, "custom_offsets": payload.custom_offsets},
+        user.id, action="REMINDER_OVERRIDE",
+    )
+    contract.reminder_rule_id = payload.reminder_rule_id
+    contract.custom_offsets = payload.custom_offsets
+    db.commit()
+    return contract_out(contract, detail=True)

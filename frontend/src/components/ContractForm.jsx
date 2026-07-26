@@ -1,0 +1,182 @@
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+
+const CONFIDENCE_KEY = {
+  signing_entity: 'signing_entity',
+  vendor_name_raw: 'vendor',
+  vendor_address: 'vendor_address',
+  start_date: 'start_date',
+  end_date: 'end_date',
+  contract_tenure: 'contract_tenure',
+  po_number: 'po_number',
+  contract_value: 'contract_value',
+  currency: 'currency',
+  iks_signing_authority: 'iks_signing_authority',
+  vendor_signing_authority: 'vendor_signing_authority',
+  contract_service: 'contract_service',
+  service_summary: 'service_summary',
+}
+
+export function fieldClass(contract, field, threshold = 0.8) {
+  const classes = []
+  const key = CONFIDENCE_KEY[field]
+  const conf = contract.confidence?.[key]
+  if (typeof conf === 'number' && conf < threshold) classes.push('field-low-confidence')
+  if ((contract.derived_fields || []).includes(field)) classes.push('field-derived')
+  return classes.join(' ')
+}
+
+function Field({ contract, field, label, children, threshold }) {
+  const key = CONFIDENCE_KEY[field]
+  const conf = contract.confidence?.[key]
+  const derived = (contract.derived_fields || []).includes(field)
+  return (
+    <div className={fieldClass(contract, field, threshold)}>
+      <label>
+        {label}
+        {typeof conf === 'number' && conf < threshold && (
+          <span className="hint warn"> · low confidence ({(conf * 100).toFixed(0)}%)</span>
+        )}
+        {derived && (
+          <span className="hint derived">
+            {' · '}{field === 'start_date' || field === 'end_date' ? 'auto-derived from tenure' : 'auto-adjusted'} — please review
+          </span>
+        )}
+      </label>
+      {children}
+    </div>
+  )
+}
+
+export function VendorPicker({ value, rawName, onPick, onCreate }) {
+  const [query, setQuery] = useState(rawName || '')
+  const [options, setOptions] = useState([])
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState(null)
+  const box = useRef(null)
+
+  useEffect(() => {
+    if (!value) return
+    api.get('/vendors').then((vendors) => {
+      const v = vendors.find((x) => x.id === value)
+      if (v) { setPicked(v); setQuery(v.name) }
+    }).catch(() => {})
+  }, [value])
+
+  useEffect(() => {
+    if (!open) return
+    const t = setTimeout(() => {
+      api.get(`/vendors?q=${encodeURIComponent(query)}`).then(setOptions).catch(() => {})
+    }, 250)
+    return () => clearTimeout(t)
+  }, [query, open])
+
+  return (
+    <div ref={box} style={{ position: 'relative' }}>
+      <input
+        value={query}
+        placeholder="Search vendor master…"
+        onFocus={() => setOpen(true)}
+        onChange={(e) => { setQuery(e.target.value); setPicked(null); setOpen(true) }}
+        onBlur={() => setTimeout(() => setOpen(false), 200)}
+      />
+      {picked && <div className="hint">Attached to vendor #{picked.id} ({picked.name})</div>}
+      {!picked && <div className="hint warn">Not attached — pick an existing vendor or create a new one</div>}
+      {open && (
+        <div style={{
+          position: 'absolute', zIndex: 20, background: '#fff', border: '1px solid #c6d0da',
+          borderRadius: 6, width: '100%', maxHeight: 220, overflow: 'auto', boxShadow: '0 6px 18px rgba(0,0,0,.12)',
+        }}>
+          {options.map((v) => (
+            <div key={v.id} style={{ padding: '7px 10px', cursor: 'pointer' }}
+              onMouseDown={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}>
+              {v.name} <span className="hint">({v.contract_count ?? 0} contracts)</span>
+            </div>
+          ))}
+          {query && (
+            <div style={{ padding: '7px 10px', cursor: 'pointer', borderTop: '1px solid #e6ebf0', color: '#1259a7' }}
+              onMouseDown={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}>
+              + Create new vendor “{query}”
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function ContractForm({ contract, form, setForm, departments, threshold = 0.8 }) {
+  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value === '' ? null : e.target.value })
+
+  return (
+    <div>
+      <Field contract={contract} field="signing_entity" label="Signing Entity *" threshold={threshold}>
+        <input value={form.signing_entity || ''} onChange={set('signing_entity')} />
+      </Field>
+
+      <Field contract={contract} field="vendor_name_raw" label="Vendor *" threshold={threshold}>
+        <VendorPicker
+          value={form.vendor_id}
+          rawName={contract.vendor_name}
+          onPick={(v) => setForm({ ...form, vendor_id: v.id, new_vendor_name: null })}
+          onCreate={(name) => setForm({ ...form, vendor_id: null, new_vendor_name: name })}
+        />
+      </Field>
+
+      <Field contract={contract} field="vendor_address" label="Vendor Address" threshold={threshold}>
+        <textarea rows={2} value={form.vendor_address || ''} onChange={set('vendor_address')} />
+      </Field>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+        <Field contract={contract} field="start_date" label="Start Date *" threshold={threshold}>
+          <input type="date" value={form.start_date || ''} onChange={set('start_date')} />
+        </Field>
+        <Field contract={contract} field="end_date" label="End Date *" threshold={threshold}>
+          <input type="date" value={form.end_date || ''} onChange={set('end_date')} />
+        </Field>
+        <Field contract={contract} field="contract_tenure" label="Contract Tenure" threshold={threshold}>
+          <input value={form.contract_tenure || ''} onChange={set('contract_tenure')} placeholder="e.g. 3 years" />
+        </Field>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div>
+          <label>Department *</label>
+          <select value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">— select —</option>
+            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </div>
+        <Field contract={contract} field="po_number" label="PO Number" threshold={threshold}>
+          <input value={form.po_number || ''} onChange={set('po_number')} />
+        </Field>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
+        <Field contract={contract} field="contract_value" label="Contract Value" threshold={threshold}>
+          <input type="number" step="0.01" value={form.contract_value ?? ''} onChange={set('contract_value')} />
+        </Field>
+        <Field contract={contract} field="currency" label="Currency" threshold={threshold}>
+          <input value={form.currency || 'INR'} onChange={set('currency')} />
+        </Field>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <Field contract={contract} field="iks_signing_authority" label="IKS Signing Authority" threshold={threshold}>
+          <input value={form.iks_signing_authority || ''} onChange={set('iks_signing_authority')} />
+        </Field>
+        <Field contract={contract} field="vendor_signing_authority" label="Vendor Signing Authority" threshold={threshold}>
+          <input value={form.vendor_signing_authority || ''} onChange={set('vendor_signing_authority')} />
+        </Field>
+      </div>
+
+      <Field contract={contract} field="contract_service" label="Contract Service *" threshold={threshold}>
+        <input value={form.contract_service || ''} onChange={set('contract_service')} />
+      </Field>
+
+      <Field contract={contract} field="service_summary" label="Service Summary" threshold={threshold}>
+        <textarea rows={3} value={form.service_summary || ''} onChange={set('service_summary')} />
+      </Field>
+    </div>
+  )
+}

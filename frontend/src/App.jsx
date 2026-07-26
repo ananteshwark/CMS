@@ -1,0 +1,54 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import Layout from './components/Layout'
+import { useAuth } from './auth'
+import Login from './pages/Login'
+import Dashboard from './pages/Dashboard'
+import IngestionLog from './pages/IngestionLog'
+import ValidationQueue from './pages/ValidationQueue'
+import ValidationScreen from './pages/ValidationScreen'
+import DuplicateReview from './pages/DuplicateReview'
+import Vendors from './pages/Vendors'
+import VendorHistory from './pages/VendorHistory'
+import Contracts from './pages/Contracts'
+import ManualContract from './pages/ManualContract'
+import Import from './pages/Import'
+import ContractDetail from './pages/ContractDetail'
+import Rules from './pages/Rules'
+import Reports from './pages/Reports'
+import Audit from './pages/Audit'
+import Retention from './pages/Retention'
+import SettingsPage from './pages/Settings'
+
+export default function App() {
+  const { user } = useAuth()
+  if (!user) {
+    return (
+      <Routes>
+        <Route path="*" element={<Login />} />
+      </Routes>
+    )
+  }
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/ingestion" element={<IngestionLog />} />
+        <Route path="/validation" element={<ValidationQueue />} />
+        <Route path="/validation/:srNo" element={<ValidationScreen />} />
+        <Route path="/duplicates" element={<DuplicateReview />} />
+        <Route path="/vendors" element={<Vendors />} />
+        <Route path="/vendors/:vendorId" element={<VendorHistory />} />
+        <Route path="/contracts" element={<Contracts />} />
+        <Route path="/contracts/import" element={<Import />} />
+        <Route path="/contracts/new" element={<ManualContract />} />
+        <Route path="/contracts/:srNo" element={<ContractDetail />} />
+        <Route path="/rules" element={<Rules />} />
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/audit" element={<Audit />} />
+        <Route path="/retention" element={<Retention />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" />} />
+      </Routes>
+    </Layout>
+  )
+}

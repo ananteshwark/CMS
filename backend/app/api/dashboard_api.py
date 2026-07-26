@@ -1,0 +1,183 @@
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from ..auth import require_viewer
+from ..database import get_db
+from ..models import (
+    Contract,
+    ContractStatus,
+    Department,
+    IngestionFile,
+    IngestionStatus,
+    LifecycleStatus,
+    User,
+)
+from ..serializers import contract_out, ingestion_out
+
+router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+@router.get("/upcoming-milestones")
+def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Pending contract milestones that are overdue or due within `days`."""
+    from ..models import ContractMilestone, MilestoneStatus
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    rows = (
+        db.query(ContractMilestone, Contract)
+        .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
+        .filter(ContractMilestone.deleted_at.is_(None))
+        .filter(ContractMilestone.status == MilestoneStatus.PENDING)
+        .filter(ContractMilestone.due_date.isnot(None))
+        .filter(ContractMilestone.due_date <= horizon)
+        .filter(Contract.deleted_at.is_(None))
+        .order_by(ContractMilestone.due_date)
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "id": m.id,
+            "contract_id": m.contract_id,
+            "vendor": (c.vendor.name if c.vendor else None) or c.vendor_name_raw,
+            "title": m.title,
+            "due_date": m.due_date.isoformat(),
+            "overdue": m.due_date < today,
+        }
+        for m, c in rows
+    ]
+
+
+@router.get("/workload")
+def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Validator workload: pending-validation contracts grouped by assignee,
+    with the count aging past 7 days, plus the unassigned backlog."""
+    today = date.today()
+    stale_before = today - timedelta(days=7)
+
+    pending = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.PENDING_VALIDATION)
+        .filter(Contract.deleted_at.is_(None))
+        .all()
+    )
+
+    buckets: dict = {}
+    for c in pending:
+        key = c.assignee_id  # None = unassigned
+        b = buckets.setdefault(key, {"pending": 0, "stale": 0, "with_end_date": 0})
+        b["pending"] += 1
+        created = c.created_at.date() if c.created_at else today
+        if created < stale_before:
+            b["stale"] += 1
+        if c.end_date is not None:
+            b["with_end_date"] += 1
+
+    names = {
+        u.id: u.name
+        for u in db.query(User).filter(User.id.in_([k for k in buckets if k is not None])).all()
+    } if buckets else {}
+
+    rows = []
+    for key, b in buckets.items():
+        rows.append({
+            "assignee_id": key,
+            "assignee_name": names.get(key) if key is not None else None,
+            "unassigned": key is None,
+            **b,
+        })
+    rows.sort(key=lambda r: (r["unassigned"], -r["pending"]))
+    return {
+        "total_pending": len(pending),
+        "unassigned_pending": sum(b["pending"] for k, b in buckets.items() if k is None),
+        "rows": rows,
+    }
+
+
+@router.get("")
+def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    today = date.today()
+    active = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.VALIDATED)
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
+    )
+
+    def expiring(days: int):
+        return (
+            active.filter(Contract.end_date.isnot(None))
+            .filter(Contract.end_date >= today)
+            .filter(Contract.end_date <= today + timedelta(days=days))
+            .all()
+        )
+
+    exp30, exp60, exp90 = expiring(30), expiring(60), expiring(90)
+
+    def grouped_by_dept(contracts):
+        groups: dict[str, list] = {}
+        for c in contracts:
+            key = c.department.name if c.department else "(unassigned)"
+            groups.setdefault(key, []).append(contract_out(c))
+        return groups
+
+    dept_stats = (
+        db.query(
+            Department.name,
+            func.count(Contract.sr_no),
+            func.coalesce(func.sum(Contract.contract_value), 0),
+        )
+        .outerjoin(Contract, (Contract.department_id == Department.id) & Contract.deleted_at.is_(None))
+        .filter(Department.deleted_at.is_(None))
+        .group_by(Department.name)
+        .all()
+    )
+
+    # Expiries per month for the next 12 months (for the trend chart)
+    month_keys: list[str] = []
+    y, mo = today.year, today.month
+    for _ in range(12):
+        month_keys.append(f"{y:04d}-{mo:02d}")
+        mo += 1
+        if mo > 12:
+            mo = 1
+            y += 1
+    month_counts = {k: 0 for k in month_keys}
+    for c in active.filter(Contract.end_date.isnot(None)).filter(Contract.end_date >= today).all():
+        key = c.end_date.strftime("%Y-%m")
+        if key in month_counts:
+            month_counts[key] += 1
+    expiry_by_month = [{"month": k, "count": month_counts[k]} for k in month_keys]
+
+    recent_ingestion = (
+        db.query(IngestionFile).order_by(IngestionFile.detected_at.desc()).limit(15).all()
+    )
+    failed = (
+        db.query(IngestionFile)
+        .filter(IngestionFile.status == IngestionStatus.FAILED)
+        .order_by(IngestionFile.detected_at.desc())
+        .limit(15)
+        .all()
+    )
+
+    return {
+        "pending_validation": db.query(Contract)
+        .filter(Contract.status == ContractStatus.PENDING_VALIDATION, Contract.deleted_at.is_(None))
+        .count(),
+        "total_validated": active.count(),
+        "expiring": {
+            "30": {"count": len(exp30), "by_department": grouped_by_dept(exp30)},
+            "60": {"count": len(exp60), "by_department": grouped_by_dept(exp60)},
+            "90": {"count": len(exp90), "by_department": grouped_by_dept(exp90)},
+        },
+        "departments": [
+            {"name": name, "contract_count": count, "total_value": float(value)}
+            for name, count, value in dept_stats
+        ],
+        "expiry_by_month": expiry_by_month,
+        "recent_ingestion": [ingestion_out(f) for f in recent_ingestion],
+        "failed_extractions": [ingestion_out(f) for f in failed],
+    }

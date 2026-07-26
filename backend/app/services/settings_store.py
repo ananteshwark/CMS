@@ -1,0 +1,109 @@
+"""DB-backed runtime settings (admin-editable), overriding env defaults.
+
+Secret values (API key, SMTP password) are write-only through the API: GET
+returns a mask and PUT ignores the mask sentinel, so secrets never round-trip
+to the frontend.
+"""
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..models import AppSetting
+
+MASK = "********"
+SECRET_KEYS = {
+    "anthropic_api_key", "smtp_password", "gdrive_credentials_json",
+    "slack_webhook_url", "teams_webhook_url",
+    "event_webhook_url", "event_webhook_secret",
+}
+
+DEFAULTS = {
+    # One folder per line; every folder is watched recursively
+    "watch_roots": settings.WATCH_ROOT,
+    "watch_enabled": str(settings.WATCH_ENABLED).lower(),
+    "file_stability_seconds": str(settings.FILE_STABILITY_SECONDS),
+    "supported_extensions": ",".join(settings.SUPPORTED_EXTENSIONS),
+    "reminder_run_time": settings.REMINDER_RUN_TIME,
+    "confidence_threshold": str(settings.CONFIDENCE_THRESHOLD),
+    # Suggested contract-type vocabulary (comma/newline separated) for the
+    # type dropdown; contracts may still hold any value.
+    "contract_types": "NDA, MSA, SOW, Service Agreement, Purchase Order, Lease, "
+    "License, Amendment, Renewal",
+    # When a department's rule mapping changes: 'existing_and_new' | 'new_only'
+    "rule_change_scope": "existing_and_new",
+    # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"
+    "anthropic_api_key": "",
+    "claude_model": settings.CLAUDE_MODEL,
+    # Names (and variants) that identify OUR organization as the signing entity,
+    # never the vendor. Comma- or newline-separated; injected into the prompt.
+    "organization_entities": "Inventurus, TruBridge, Arai, WWMG, Western Washington",
+    # Email / SMTP
+    "smtp_host": settings.SMTP_HOST,
+    "smtp_port": str(settings.SMTP_PORT),
+    "smtp_user": settings.SMTP_USER,
+    "smtp_password": "",
+    "smtp_from": settings.SMTP_FROM,
+    "smtp_tls": str(settings.SMTP_TLS).lower(),
+    "email_dry_run": str(settings.EMAIL_DRY_RUN).lower(),
+    # Chat notifications (incoming webhooks; URLs contain secret tokens)
+    "slack_webhook_url": "",
+    "teams_webhook_url": "",
+    # Also post the scheduled digest summary to configured chat channels
+    "digest_chat_enabled": "false",
+    # Outbound contract-event webhooks
+    "event_webhook_enabled": "false",
+    "event_webhook_url": "",              # POST target (write-only secret)
+    "event_webhook_secret": "",           # HMAC-SHA256 signing secret (optional)
+    "event_webhook_events": "",           # blank = all; else comma list of event types
+    # Scheduled summary ("digest") email
+    "digest_enabled": "false",
+    "digest_frequency": "daily",       # 'daily' | 'weekly'
+    "digest_day_of_week": "0",         # weekly only: 0=Mon … 6=Sun
+    "digest_time": "08:00",            # HH:MM in the app timezone
+    "digest_recipients": "",           # blank = all active admins
+    # Extraction-failure alerts
+    "failure_alerts_enabled": "true",
+    "failure_alert_emails": "",       # blank = all active admins
+    "failure_alert_webhook": "",      # optional URL to POST failure events
+    # Google Sign-In for app users (client ID is public — not a secret)
+    "google_auth_enabled": "false",
+    "google_client_id": settings.GOOGLE_CLIENT_ID,
+    "google_allowed_domain": "",       # e.g. "example.com" restricts sign-in
+    "google_auto_provision": "false",  # create unknown users (requires allowed_domain)
+    "google_default_role": "VIEWER",   # role for auto-provisioned users
+    # Google Drive monitoring (second ingestion source)
+    "gdrive_enabled": "false",
+    "gdrive_folder_ids": "",              # one Drive folder id per line
+    "gdrive_credentials_json": "",        # service-account JSON (write-only secret)
+    "gdrive_poll_seconds": "300",
+    "gdrive_staging_dir": settings.GDRIVE_STAGING,
+}
+
+
+def get_setting(db: Session, key: str) -> str:
+    row = db.get(AppSetting, key)
+    if row is not None:
+        return row.value
+    return DEFAULTS.get(key, "")
+
+
+def set_setting(db: Session, key: str, value: str) -> None:
+    row = db.get(AppSetting, key)
+    if row is None:
+        db.add(AppSetting(key=key, value=value))
+    else:
+        row.value = value
+
+
+def all_settings(db: Session, mask_secrets: bool = True) -> dict:
+    result = dict(DEFAULTS)
+    for row in db.query(AppSetting).all():
+        result[row.key] = row.value
+    if mask_secrets:
+        for key in SECRET_KEYS:
+            result[key] = MASK if result.get(key) else ""
+    return result
+
+
+def get_watch_roots(db: Session) -> list[str]:
+    raw = get_setting(db, "watch_roots")
+    return [line.strip() for line in raw.replace(",", "\n").splitlines() if line.strip()]
