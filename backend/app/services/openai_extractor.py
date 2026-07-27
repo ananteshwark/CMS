@@ -13,6 +13,7 @@ from .extraction_common import (
     finalize_result,
     parse_json,
     retry_call,
+    usage_from,
 )
 
 log = logging.getLogger(__name__)
@@ -49,7 +50,11 @@ def run_openai(prompt: str, model: str, api_key: str | None) -> dict:
             raise ExtractionError("Extraction output truncated (max tokens)")
         if getattr(choice.message, "refusal", None):
             raise ExtractionError(f"Model declined to process this document: {choice.message.refusal}")
-        return finalize_result(parse_json(choice.message.content), resp.model or model)
+        usage = usage_from(
+            getattr(resp.usage, "prompt_tokens", None),
+            getattr(resp.usage, "completion_tokens", None),
+        )
+        return finalize_result(parse_json(choice.message.content), resp.model or model, usage)
 
     try:
         return retry_call(

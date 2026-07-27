@@ -12,6 +12,7 @@ from .extraction_common import (
     finalize_result,
     parse_json,
     retry_call,
+    usage_from,
 )
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,12 @@ def run_gemini(prompt: str, model: str, api_key: str | None) -> dict:
             text = resp.text
         except Exception as exc:  # blocked / empty candidate
             raise ExtractionError(f"Gemini returned no usable text: {exc}") from exc
-        return finalize_result(parse_json(text), model_name)
+        meta = getattr(resp, "usage_metadata", None)
+        usage = usage_from(
+            getattr(meta, "prompt_token_count", None),
+            getattr(meta, "candidates_token_count", None),
+        )
+        return finalize_result(parse_json(text), model_name, usage)
 
     return retry_call(
         do_call,

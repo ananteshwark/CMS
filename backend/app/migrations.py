@@ -22,6 +22,8 @@ _ADD_COLUMNS = [
     ("contracts", "contract_type", "VARCHAR(80)"),
     ("contracts", "assignee_id", "INTEGER"),
     ("contracts", "reminders_snoozed_until", "DATE"),
+    ("ingestion_files", "input_tokens", "INTEGER"),
+    ("ingestion_files", "output_tokens", "INTEGER"),
 ]
 
 

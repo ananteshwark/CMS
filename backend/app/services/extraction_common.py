@@ -105,14 +105,33 @@ JSON_FORMAT_INSTRUCTION = (
 )
 
 
-def finalize_result(parsed: dict, model: str) -> dict:
-    """Normalize a provider's parsed JSON into the worker's expected shape."""
+def finalize_result(parsed: dict, model: str, usage: dict | None = None) -> dict:
+    """Normalize a provider's parsed JSON into the worker's expected shape.
+
+    `usage` is an optional {"input_tokens", "output_tokens"} dict captured from
+    the provider response so token consumption can be recorded per file.
+    """
     if not isinstance(parsed, dict) or "data" not in parsed:
         raise ExtractionError("Model response was not in the expected {data, confidence} shape")
     data = parsed.get("data") or {}
     if data.get("currency") in (None, ""):
         data["currency"] = "INR"
-    return {"data": data, "confidence": parsed.get("confidence", {}), "model": model}
+    return {
+        "data": data,
+        "confidence": parsed.get("confidence", {}),
+        "model": model,
+        "usage": usage or {"input_tokens": None, "output_tokens": None},
+    }
+
+
+def usage_from(input_tokens, output_tokens) -> dict:
+    """Coerce provider token counts to ints (or None)."""
+    def _int(v):
+        try:
+            return int(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    return {"input_tokens": _int(input_tokens), "output_tokens": _int(output_tokens)}
 
 
 def parse_json(text: str) -> dict:

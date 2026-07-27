@@ -27,6 +27,13 @@ def ingestion_out(f: IngestionFile) -> dict:
         "error": f.error,
         "duplicate_of_id": f.duplicate_of_id,
         "contract_id": f.contract_id,
+        "input_tokens": getattr(f, "input_tokens", None),
+        "output_tokens": getattr(f, "output_tokens", None),
+        "total_tokens": (
+            (f.input_tokens or 0) + (f.output_tokens or 0)
+            if (getattr(f, "input_tokens", None) is not None or getattr(f, "output_tokens", None) is not None)
+            else None
+        ),
         "detected_at": f.detected_at.isoformat() if f.detected_at else None,
         "processed_at": f.processed_at.isoformat() if f.processed_at else None,
     }

@@ -62,6 +62,9 @@ def process_file(ingestion_id: int) -> None:
             return
 
         record.status = IngestionStatus.EXTRACTED
+        usage = result.get("usage") or {}
+        record.input_tokens = usage.get("input_tokens")
+        record.output_tokens = usage.get("output_tokens")
         db.commit()
 
         data = result["data"]

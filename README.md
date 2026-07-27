@@ -295,6 +295,11 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   JSON outputs; Gemini uses JSON response mode. The `openai` and
   `google-generativeai` packages are optional and imported lazily — only needed
   when their provider is selected.
+- **Token usage tracking**: the input/output tokens consumed by the AI provider
+  when processing each file are captured from the provider response and stored
+  on the ingestion record. The Ingestion Log shows per-file token counts (with
+  an in/out breakdown on hover) and a running total across all processed files
+  (`/ingestion/token-usage`), for cost visibility.
 - **API keys**: the Claude key still falls back to `ANTHROPIC_API_KEY`
   server-side; all provider keys (Anthropic/OpenAI/Gemini) are configured in
   Admin Settings and stored write-only — the API returns a mask, never the key,

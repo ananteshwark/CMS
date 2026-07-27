@@ -166,6 +166,9 @@ class IngestionFile(Base):
         Enum(IngestionStatus), default=IngestionStatus.QUEUED, index=True
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Tokens consumed by the AI provider when processing this file
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Points at the original ingestion record when this file is a hash duplicate
     duplicate_of_id: Mapped[int | None] = mapped_column(
         ForeignKey("ingestion_files.id"), nullable=True

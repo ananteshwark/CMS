@@ -32,6 +32,25 @@ def list_ingestion(
     return {"total": total, "items": [ingestion_out(f) for f in rows]}
 
 
+@router.get("/token-usage")
+def token_usage(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Aggregate AI token consumption across all processed files."""
+    from sqlalchemy import func
+    inp, out = (
+        db.query(
+            func.coalesce(func.sum(IngestionFile.input_tokens), 0),
+            func.coalesce(func.sum(IngestionFile.output_tokens), 0),
+        ).one()
+    )
+    files = db.query(IngestionFile).filter(IngestionFile.input_tokens.isnot(None)).count()
+    return {
+        "input_tokens": int(inp),
+        "output_tokens": int(out),
+        "total_tokens": int(inp) + int(out),
+        "files_processed": int(files),
+    }
+
+
 @router.get("/{ingestion_id}")
 def get_ingestion(ingestion_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     record = db.get(IngestionFile, ingestion_id)

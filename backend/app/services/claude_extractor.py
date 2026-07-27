@@ -22,6 +22,7 @@ from .extraction_common import (  # re-exported for backward compatibility
     build_extraction_prompt,
     finalize_result,
     retry_call,
+    usage_from,
 )
 
 log = logging.getLogger(__name__)
@@ -59,7 +60,11 @@ def run_claude(prompt: str, model: str, api_key: str | None) -> dict:
             raise ExtractionError("Extraction output truncated (max_tokens)")
 
         text = next(b.text for b in response.content if b.type == "text")
-        return finalize_result(json.loads(text), response.model)
+        usage = usage_from(
+            getattr(response.usage, "input_tokens", None),
+            getattr(response.usage, "output_tokens", None),
+        )
+        return finalize_result(json.loads(text), response.model, usage)
 
     try:
         return retry_call(
