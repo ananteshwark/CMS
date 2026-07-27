@@ -308,20 +308,63 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
-        <h3>Claude API</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <h3>AI document processing</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label>Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
-            <input type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
-              placeholder="sk-ant-…" autoComplete="new-password" />
-            <p className="hint">Stored server-side only and never returned to the browser. Clear the field to fall back to the environment variable.</p>
+            <label>Extraction provider</label>
+            <select value={values.extraction_provider} onChange={set('extraction_provider')}>
+              <option value="claude">Claude (Anthropic)</option>
+              <option value="openai">ChatGPT (OpenAI)</option>
+              <option value="gemini">Gemini (Google)</option>
+            </select>
+            <p className="hint">Documents are processed with the selected provider using its API key below.</p>
           </div>
-          <div>
-            <label>Extraction model</label>
-            <input value={values.claude_model} onChange={set('claude_model')} placeholder="claude-opus-4-8" />
-          </div>
+          <div />
         </div>
-        <label>Our organization entities — recognized as the signing entity, never the vendor</label>
+
+        {values.extraction_provider === 'claude' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label>Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
+              <input type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
+                placeholder="sk-ant-…" autoComplete="new-password" />
+            </div>
+            <div>
+              <label>Claude model</label>
+              <input value={values.claude_model} onChange={set('claude_model')} placeholder="claude-opus-4-8" />
+            </div>
+          </div>
+        )}
+        {values.extraction_provider === 'openai' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label>OpenAI API key {values.openai_api_key ? '(configured — leave masked to keep)' : ''}</label>
+              <input type="password" value={values.openai_api_key} onChange={set('openai_api_key')}
+                placeholder="sk-…" autoComplete="new-password" />
+            </div>
+            <div>
+              <label>OpenAI model</label>
+              <input value={values.openai_model} onChange={set('openai_model')} placeholder="gpt-4o" />
+            </div>
+          </div>
+        )}
+        {values.extraction_provider === 'gemini' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label>Gemini API key {values.gemini_api_key ? '(configured — leave masked to keep)' : ''}</label>
+              <input type="password" value={values.gemini_api_key} onChange={set('gemini_api_key')}
+                placeholder="AIza…" autoComplete="new-password" />
+            </div>
+            <div>
+              <label>Gemini model</label>
+              <input value={values.gemini_model} onChange={set('gemini_model')} placeholder="gemini-1.5-pro" />
+            </div>
+          </div>
+        )}
+        <p className="hint">API keys are stored server-side only and never returned to the browser.</p>
+        <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
+
+        <label style={{ marginTop: 12 }}>Our organization entities — recognized as the signing entity, never the vendor</label>
         <textarea rows={2} value={values.organization_entities} onChange={set('organization_entities')}
           placeholder="Inventurus, TruBridge, Arai, WWMG, Western Washington" />
         <p className="hint">

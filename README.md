@@ -14,7 +14,7 @@ record-level), maintains **vendor-wise contract history**, and sends configurabl
 | Database   | PostgreSQL (SQLite for local dev) |
 | Scheduling | APScheduler (daily reminder run, Asia/Kolkata) |
 | Watching   | `watchdog` (recursive folder monitoring + startup reconciliation) |
-| Extraction | Anthropic Claude API (structured JSON outputs), pypdf / python-docx / pytesseract OCR |
+| Extraction | Pluggable AI provider — Anthropic Claude / OpenAI (ChatGPT) / Google Gemini (structured JSON outputs), pypdf / python-docx / pytesseract OCR |
 | Frontend   | React 18 + Vite + React Router |
 | Auth       | JWT (PBKDF2-hashed passwords), role-based: Admin / Validator / Viewer |
 
@@ -74,7 +74,7 @@ docker compose up --build     # Postgres + backend on :8000
 | Module | Where |
 |--------|-------|
 | 1 — Folder monitoring & ingestion | `backend/app/services/watcher.py` (local), `backend/app/services/gdrive.py` (Google Drive), Ingestion Log screen |
-| 2 — Claude extraction | `backend/app/services/claude_extractor.py`, versioned prompt in `app/prompts/` + Admin Settings |
+| 2 — AI extraction | `backend/app/services/extraction.py` (provider dispatcher) + `claude_extractor.py` / `openai_extractor.py` / `gemini_extractor.py`, versioned prompt in `app/prompts/` + Admin Settings |
 | 3 — Human validation | `backend/app/api/contracts_api.py`, Validation Queue / Validation screens |
 | 4 — Duplicate detection | `backend/app/services/duplicates.py`, Duplicate Review screen |
 | 5 — Vendor history | `backend/app/api/vendors_api.py`, Vendor Master / History screens |
@@ -285,10 +285,21 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   validation and reminders all apply. Each Drive file is imported once
   (tracked by its Drive file id); the Ingestion Log shows a Source column
   (Local / Google Drive), and admins can trigger an immediate poll.
-- **Claude API key**: read from `ANTHROPIC_API_KEY` server-side, or configured
-  in Admin Settings (stored write-only — the API returns a mask, never the
-  key, and it is never exposed to the frontend). Model, SMTP host/port/
-  credentials and dry-run mode are also admin-configurable at runtime.
+- **AI extraction provider (Claude / ChatGPT / Gemini)**: choose the document-
+  processing engine in Admin Settings — Anthropic Claude, OpenAI (ChatGPT), or
+  Google Gemini — each with its own API key and model. A provider-agnostic
+  dispatcher (`app/services/extraction.py`) assembles the prompt (including the
+  organization-entity guidance and JSON-shape instruction) and delegates to the
+  selected backend, which returns the same `{data, confidence}` structure so the
+  rest of the pipeline is unchanged. Claude and OpenAI use native structured
+  JSON outputs; Gemini uses JSON response mode. The `openai` and
+  `google-generativeai` packages are optional and imported lazily — only needed
+  when their provider is selected.
+- **API keys**: the Claude key still falls back to `ANTHROPIC_API_KEY`
+  server-side; all provider keys (Anthropic/OpenAI/Gemini) are configured in
+  Admin Settings and stored write-only — the API returns a mask, never the key,
+  and it is never exposed to the frontend. Models, SMTP host/port/credentials
+  and dry-run mode are also admin-configurable at runtime.
 
 ## Tests
 

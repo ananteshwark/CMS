@@ -13,7 +13,7 @@ from ..models import (
     PromptTemplate,
     utcnow,
 )
-from .claude_extractor import ExtractionError, extract_contract_data
+from .extraction import ExtractionError, extract_contract_data
 from .dates import derive_dates, parse_date
 from .text_extraction import TextExtractionError, extract_text
 

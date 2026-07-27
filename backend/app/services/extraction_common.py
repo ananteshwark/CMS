@@ -1,0 +1,148 @@
+"""Shared pieces for contract extraction across AI providers (Claude / OpenAI /
+Gemini): the register field list, the JSON schema, prompt assembly, a result
+finalizer, and a small retry helper. Provider-specific API calls live in the
+per-provider modules; the dispatcher in `extraction.py` wires them together.
+"""
+import json
+import logging
+import time
+
+from ..config import settings
+
+log = logging.getLogger(__name__)
+
+# Field list mirrors the organization's 15-column contract register.
+EXTRACTED_FIELDS = [
+    "signing_entity",
+    "vendor",
+    "vendor_address",
+    "start_date",
+    "end_date",
+    "contract_tenure",
+    "department",
+    "po_number",
+    "contract_value",
+    "currency",
+    "iks_signing_authority",
+    "vendor_signing_authority",
+    "contract_service",
+    "service_summary",
+]
+
+_STRING_OR_NULL = {"type": ["string", "null"]}
+
+EXTRACTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "data": {
+            "type": "object",
+            "properties": {
+                "signing_entity": _STRING_OR_NULL,
+                "vendor": _STRING_OR_NULL,
+                "vendor_address": _STRING_OR_NULL,
+                "start_date": _STRING_OR_NULL,
+                "end_date": _STRING_OR_NULL,
+                "contract_tenure": _STRING_OR_NULL,
+                "department": _STRING_OR_NULL,
+                "po_number": _STRING_OR_NULL,
+                "contract_value": {"type": ["number", "null"]},
+                "currency": _STRING_OR_NULL,
+                "iks_signing_authority": _STRING_OR_NULL,
+                "vendor_signing_authority": _STRING_OR_NULL,
+                "contract_service": _STRING_OR_NULL,
+                "service_summary": _STRING_OR_NULL,
+            },
+            "required": EXTRACTED_FIELDS,
+            "additionalProperties": False,
+        },
+        "confidence": {
+            "type": "object",
+            "properties": {f: {"type": "number"} for f in EXTRACTED_FIELDS},
+            "required": EXTRACTED_FIELDS,
+            "additionalProperties": False,
+        },
+    },
+    "required": ["data", "confidence"],
+    "additionalProperties": False,
+}
+
+
+class ExtractionError(Exception):
+    pass
+
+
+def build_extraction_prompt(template: str, document_text: str, org_entities: str) -> str:
+    """Assemble the final prompt: inject the known organization-entity names so the
+    model classifies them as the signing entity (not the vendor), then the document.
+
+    If the template already contains an `{organization_entities}` placeholder it is
+    filled in place; otherwise (older prompt versions) an equivalent instruction is
+    prepended, so the guidance applies to any active prompt version.
+    """
+    org_entities = (org_entities or "").strip()
+    text = template
+    if "{organization_entities}" in text:
+        text = text.replace("{organization_entities}", org_entities or "(none configured)")
+    elif org_entities:
+        text = (
+            "IMPORTANT: The following names (and close variants/abbreviations) refer "
+            "to OUR organization — the signing entity — and must NEVER be recorded as "
+            "the vendor: " + org_entities + ". When one party to the contract matches "
+            "one of these, set it as `signing_entity` and record the OTHER party as "
+            "`vendor`.\n\n"
+        ) + text
+    return text.replace("{document_text}", document_text[:400_000])
+
+
+# Appended to the prompt for every provider so the JSON contract is explicit,
+# even for providers where the structured-output schema isn't enforced natively.
+JSON_FORMAT_INSTRUCTION = (
+    "\n\nReturn ONLY a JSON object with exactly two keys: \"data\" and \"confidence\". "
+    "\"data\" contains these fields (use null when a value is not present in the "
+    "document; never guess): " + ", ".join(EXTRACTED_FIELDS) + ". \"confidence\" "
+    "contains the same field names, each a number from 0 to 1 indicating your "
+    "confidence in that value. Do not include any prose outside the JSON."
+)
+
+
+def finalize_result(parsed: dict, model: str) -> dict:
+    """Normalize a provider's parsed JSON into the worker's expected shape."""
+    if not isinstance(parsed, dict) or "data" not in parsed:
+        raise ExtractionError("Model response was not in the expected {data, confidence} shape")
+    data = parsed.get("data") or {}
+    if data.get("currency") in (None, ""):
+        data["currency"] = "INR"
+    return {"data": data, "confidence": parsed.get("confidence", {}), "model": model}
+
+
+def parse_json(text: str) -> dict:
+    """Parse a model's text response as JSON, tolerating markdown code fences."""
+    text = (text or "").strip()
+    if text.startswith("```"):
+        # strip a leading ```json / ``` fence and trailing fence
+        text = text.split("\n", 1)[1] if "\n" in text else text
+        if text.endswith("```"):
+            text = text[: -3]
+        text = text.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ExtractionError(f"Model did not return valid JSON: {exc}") from exc
+
+
+def retry_call(do_call, transient_types: tuple, provider: str):
+    """Run `do_call` with exponential backoff on the given transient exception types.
+    Non-transient errors (including ExtractionError) propagate immediately."""
+    last_error = None
+    for attempt in range(settings.EXTRACTION_MAX_RETRIES):
+        try:
+            return do_call()
+        except transient_types as exc:
+            last_error = exc
+            wait = 2**attempt
+            log.warning("%s transient error (attempt %d): %s — retrying in %ss",
+                        provider, attempt + 1, exc, wait)
+            time.sleep(wait)
+    raise ExtractionError(
+        f"{provider} failed after {settings.EXTRACTION_MAX_RETRIES} attempts: {last_error}"
+    )

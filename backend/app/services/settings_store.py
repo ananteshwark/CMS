@@ -11,7 +11,8 @@ from ..models import AppSetting
 
 MASK = "********"
 SECRET_KEYS = {
-    "anthropic_api_key", "smtp_password", "gdrive_credentials_json",
+    "anthropic_api_key", "openai_api_key", "gemini_api_key",
+    "smtp_password", "gdrive_credentials_json",
     "slack_webhook_url", "teams_webhook_url",
     "event_webhook_url", "event_webhook_secret",
 }
@@ -30,9 +31,17 @@ DEFAULTS = {
     "License, Amendment, Renewal",
     # When a department's rule mapping changes: 'existing_and_new' | 'new_only'
     "rule_change_scope": "existing_and_new",
+    # AI extraction provider: 'claude' | 'openai' | 'gemini'
+    "extraction_provider": "claude",
     # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"
     "anthropic_api_key": "",
     "claude_model": settings.CLAUDE_MODEL,
+    # OpenAI (ChatGPT) API
+    "openai_api_key": "",
+    "openai_model": "gpt-4o",
+    # Google Gemini API
+    "gemini_api_key": "",
+    "gemini_model": "gemini-1.5-pro",
     # Names (and variants) that identify OUR organization as the signing entity,
     # never the vendor. Comma- or newline-separated; injected into the prompt.
     "organization_entities": "Inventurus, TruBridge, Arai, WWMG, Western Washington",
