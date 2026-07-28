@@ -54,6 +54,31 @@ class TestDispatch:
         extraction.extract_contract_data("D", "{document_text}")
         assert calls["provider"] == "gemini" and calls["model"] == "gemini-1.5-flash"
 
+    def test_selects_custom_with_base_url(self, client, admin_headers, monkeypatch):
+        calls = {}
+
+        def backend(prompt, model, api_key, base_url):
+            calls.update(provider="custom", model=model, api_key=api_key,
+                         base_url=base_url, prompt=prompt)
+            return {"data": {"vendor": "X"}, "confidence": {}, "model": model}
+
+        monkeypatch.setattr("app.services.custom_extractor.run_custom", backend)
+        _set_provider(client, admin_headers, {
+            "extraction_provider": "custom",
+            "custom_api_base": "http://localhost:8000/v1",
+            "custom_api_key": "local-key",
+            "custom_model": "my-slm-7b",
+        })
+        out = extraction.extract_contract_data("DOC TEXT", "{document_text}")
+        assert calls["provider"] == "custom"
+        assert calls["base_url"] == "http://localhost:8000/v1"
+        assert calls["model"] == "my-slm-7b"
+        assert calls["api_key"] == "local-key"
+        assert "DOC TEXT" in calls["prompt"]
+        assert out["data"]["vendor"] == "X"
+        # reset for other tests
+        _set_provider(client, admin_headers, {"extraction_provider": "claude"})
+
     def test_defaults_to_claude_for_unknown_provider(self, client, admin_headers, monkeypatch):
         calls = self._patch_backends(monkeypatch)
         _set_provider(client, admin_headers, {"extraction_provider": "bogus"})
@@ -65,10 +90,12 @@ class TestDispatch:
     def test_masks_all_provider_keys(self, client, admin_headers):
         _set_provider(client, admin_headers, {
             "openai_api_key": "sk-secret", "gemini_api_key": "AIza-secret",
+            "custom_api_key": "local-secret",
         })
         got = client.get("/api/settings", headers=admin_headers).json()
         assert got["openai_api_key"] == "********"
         assert got["gemini_api_key"] == "********"
+        assert got["custom_api_key"] == "********"
 
 
 class TestCommonHelpers:

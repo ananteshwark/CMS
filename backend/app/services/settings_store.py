@@ -11,7 +11,7 @@ from ..models import AppSetting
 
 MASK = "********"
 SECRET_KEYS = {
-    "anthropic_api_key", "openai_api_key", "gemini_api_key",
+    "anthropic_api_key", "openai_api_key", "gemini_api_key", "custom_api_key",
     "smtp_password", "gdrive_credentials_json",
     "slack_webhook_url", "teams_webhook_url",
     "event_webhook_url", "event_webhook_secret",
@@ -31,7 +31,7 @@ DEFAULTS = {
     "License, Amendment, Renewal",
     # When a department's rule mapping changes: 'existing_and_new' | 'new_only'
     "rule_change_scope": "existing_and_new",
-    # AI extraction provider: 'claude' | 'openai' | 'gemini'
+    # AI extraction provider: 'claude' | 'openai' | 'gemini' | 'custom'
     "extraction_provider": "claude",
     # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"
     "anthropic_api_key": "",
@@ -42,6 +42,12 @@ DEFAULTS = {
     # Google Gemini API
     "gemini_api_key": "",
     "gemini_model": "gemini-1.5-pro",
+    # Custom / self-hosted OpenAI-compatible LLM (vLLM, Ollama, LM Studio,
+    # LocalAI, text-generation-inference, …). Base URL points at the server's
+    # OpenAI-compatible endpoint, e.g. http://localhost:8000/v1
+    "custom_api_base": "",
+    "custom_api_key": "",   # optional — many local servers accept any token
+    "custom_model": "",     # model name the endpoint serves
     # Names (and variants) that identify OUR organization as the signing entity,
     # never the vendor. Comma- or newline-separated; injected into the prompt.
     "organization_entities": "Inventurus, TruBridge, Arai, WWMG, Western Washington",

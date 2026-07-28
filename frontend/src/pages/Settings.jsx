@@ -316,6 +316,7 @@ export default function SettingsPage() {
               <option value="claude">Claude (Anthropic)</option>
               <option value="openai">ChatGPT (OpenAI)</option>
               <option value="gemini">Gemini (Google)</option>
+              <option value="custom">Custom (self-hosted LLM)</option>
             </select>
             <p className="hint">Documents are processed with the selected provider using its API key below.</p>
           </div>
@@ -360,6 +361,34 @@ export default function SettingsPage() {
               <input value={values.gemini_model} onChange={set('gemini_model')} placeholder="gemini-1.5-pro" />
             </div>
           </div>
+        )}
+        {values.extraction_provider === 'custom' && (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label>Base URL (OpenAI-compatible endpoint)</label>
+                <input value={values.custom_api_base} onChange={set('custom_api_base')}
+                  placeholder="http://localhost:8000/v1" />
+              </div>
+              <div>
+                <label>Model name</label>
+                <input value={values.custom_model} onChange={set('custom_model')}
+                  placeholder="my-model-7b" />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label>API key {values.custom_api_key ? '(configured — leave masked to keep)' : '(optional)'}</label>
+                <input type="password" value={values.custom_api_key} onChange={set('custom_api_key')}
+                  placeholder="leave blank if your server needs no key" autoComplete="new-password" />
+              </div>
+              <div />
+            </div>
+            <p className="hint">
+              Point this at your own model server exposing the OpenAI Chat Completions API
+              (vLLM, Ollama, LM Studio, LocalAI, TGI, …). The base URL usually ends in <code>/v1</code>.
+            </p>
+          </>
         )}
         <p className="hint">API keys are stored server-side only and never returned to the browser.</p>
         <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
