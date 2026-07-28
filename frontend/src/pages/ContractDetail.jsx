@@ -297,6 +297,8 @@ export default function ContractDetail() {
               <F label="Vendor signing authority" value={c.vendor_signing_authority} />
               <F label="Contract service" value={c.contract_service} />
               <F label="Service summary" value={c.service_summary} />
+              <F label="Payment term" value={c.payment_term} />
+              <F label="Notice period" value={c.notice_period} />
               <F label="Contract type" value={c.contract_type} />
               <F label="Tags" value={(c.tags && c.tags.length)
                 ? c.tags.map((t) => <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>)

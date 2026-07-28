@@ -72,6 +72,8 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "vendor_signing_authority": c.vendor_signing_authority,
         "contract_service": c.contract_service,
         "service_summary": c.service_summary,
+        "payment_term": c.payment_term,
+        "notice_period": c.notice_period,
         "contract_link": c.contract_link,
         "contract_type": c.contract_type,
         "tags": [

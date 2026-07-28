@@ -97,6 +97,8 @@ def process_file(ingestion_id: int) -> None:
             vendor_signing_authority=data.get("vendor_signing_authority"),
             contract_service=data.get("contract_service"),
             service_summary=data.get("service_summary"),
+            payment_term=data.get("payment_term"),
+            notice_period=data.get("notice_period"),
             contract_link=record.path,  # auto-filled by the system, never extracted
             status=ContractStatus.PENDING_VALIDATION,
             raw_extracted=data,

@@ -74,6 +74,8 @@ class ContractUpdate(BaseModel):
     vendor_signing_authority: str | None = None
     contract_service: str | None = None
     service_summary: str | None = None
+    payment_term: str | None = None
+    notice_period: str | None = None
     contract_type: str | None = None
 
 

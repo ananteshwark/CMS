@@ -15,6 +15,8 @@ const CONFIDENCE_KEY = {
   vendor_signing_authority: 'vendor_signing_authority',
   contract_service: 'contract_service',
   service_summary: 'service_summary',
+  payment_term: 'payment_term',
+  notice_period: 'notice_period',
 }
 
 export function fieldClass(contract, field, threshold = 0.8) {
@@ -177,6 +179,15 @@ export default function ContractForm({ contract, form, setForm, departments, thr
       <Field contract={contract} field="service_summary" label="Service Summary" threshold={threshold}>
         <textarea rows={3} value={form.service_summary || ''} onChange={set('service_summary')} />
       </Field>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <Field contract={contract} field="payment_term" label="Payment Term" threshold={threshold}>
+          <input value={form.payment_term || ''} onChange={set('payment_term')} placeholder="e.g. Net 30" />
+        </Field>
+        <Field contract={contract} field="notice_period" label="Notice Period" threshold={threshold}>
+          <input value={form.notice_period || ''} onChange={set('notice_period')} placeholder="e.g. 30 days" />
+        </Field>
+      </div>
     </div>
   )
 }

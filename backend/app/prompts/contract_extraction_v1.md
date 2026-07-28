@@ -21,6 +21,10 @@ Rules:
   vendor_signing_authority is the signatory for the vendor.
 - service_summary: write a 2-3 sentence plain-language summary of the scope of
   services covered by the contract.
+- payment_term: the payment terms stated in the contract, verbatim if possible
+  (e.g. "Net 30", "50% advance, 50% on delivery", "within 45 days of invoice").
+- notice_period: the notice period required to terminate or not renew the
+  contract, verbatim if possible (e.g. "30 days", "90 days written notice").
 - For every field, also provide a confidence score between 0 and 1 in the
   "confidence" object (1 = explicitly and unambiguously stated, 0 = not found).
   Use the same key names as the data fields.

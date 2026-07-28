@@ -27,6 +27,8 @@ EXTRACTED_FIELDS = [
     "vendor_signing_authority",
     "contract_service",
     "service_summary",
+    "payment_term",
+    "notice_period",
 ]
 
 _STRING_OR_NULL = {"type": ["string", "null"]}
@@ -51,6 +53,8 @@ EXTRACTION_SCHEMA = {
                 "vendor_signing_authority": _STRING_OR_NULL,
                 "contract_service": _STRING_OR_NULL,
                 "service_summary": _STRING_OR_NULL,
+                "payment_term": _STRING_OR_NULL,
+                "notice_period": _STRING_OR_NULL,
             },
             "required": EXTRACTED_FIELDS,
             "additionalProperties": False,

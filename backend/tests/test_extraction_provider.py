@@ -98,6 +98,32 @@ class TestDispatch:
         assert got["custom_api_key"] == "********"
 
 
+class TestRegisterFields:
+    def test_payment_term_and_notice_period_are_extracted_fields(self):
+        from app.services.extraction_common import EXTRACTED_FIELDS, EXTRACTION_SCHEMA
+
+        for field in ("payment_term", "notice_period"):
+            assert field in EXTRACTED_FIELDS
+            assert field in EXTRACTION_SCHEMA["properties"]["data"]["properties"]
+            assert field in EXTRACTION_SCHEMA["properties"]["data"]["required"]
+
+    def test_new_fields_round_trip_through_update_and_serializer(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="TermVendor", status=ContractStatus.PENDING_VALIDATION,
+                     raw_extracted={}, confidence={})
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+
+        r = client.put(f"/api/contracts/{sr}", headers=admin_headers,
+                       json={"payment_term": "Net 30", "notice_period": "90 days"})
+        assert r.status_code == 200, r.text
+        got = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+        assert got["payment_term"] == "Net 30"
+        assert got["notice_period"] == "90 days"
+
+
 class TestCommonHelpers:
     def test_parse_json_strips_code_fence(self):
         assert parse_json('```json\n{"a": 1}\n```') == {"a": 1}

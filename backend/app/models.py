@@ -205,6 +205,10 @@ class Contract(Base):
     vendor_signing_authority: Mapped[str | None] = mapped_column(String(500), nullable=True)
     contract_service: Mapped[str | None] = mapped_column(String(500), nullable=True)
     service_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Payment terms (e.g. "Net 30", "50% advance, 50% on delivery") and the
+    # termination notice period (e.g. "30 days") stated in the contract.
+    payment_term: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    notice_period: Mapped[str | None] = mapped_column(String(255), nullable=True)
     contract_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Category of contract (NDA, MSA, SOW, Lease, …) — free value from an
     # admin-configured vocabulary; used for grouping and filtering.

@@ -1,4 +1,4 @@
-"""Excel exports in the organization's 15-column register format."""
+"""Excel exports in the organization's contract register format."""
 import io
 
 from openpyxl import Workbook
@@ -19,6 +19,8 @@ REGISTER_COLUMNS = [
     "Vendor Signing Authority",
     "Contract Service",
     "Service Summary",
+    "Payment Term",
+    "Notice Period",
     "Contract Link",
 ]
 
@@ -47,6 +49,8 @@ def contracts_to_register_xlsx(contracts, title: str = "Contract Register") -> b
             c.vendor_signing_authority,
             c.contract_service,
             c.service_summary,
+            c.payment_term,
+            c.notice_period,
             c.contract_link,
         ])
 

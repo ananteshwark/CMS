@@ -109,7 +109,8 @@ def _snapshot(c: Contract) -> dict:
         "signing_entity", "vendor_id", "vendor_name_raw", "vendor_address", "start_date",
         "end_date", "contract_tenure", "department_id", "po_number", "contract_value",
         "currency", "iks_signing_authority", "vendor_signing_authority",
-        "contract_service", "service_summary", "contract_type",
+        "contract_service", "service_summary", "payment_term", "notice_period",
+        "contract_type",
     ]}
 
 

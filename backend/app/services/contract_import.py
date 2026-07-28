@@ -33,6 +33,9 @@ HEADER_MAP = {
     "service": "contract_service",
     "service summary": "service_summary",
     "summary": "service_summary",
+    "payment term": "payment_term",
+    "payment terms": "payment_term",
+    "notice period": "notice_period",
 }
 
 DATE_FIELDS = ("start_date", "end_date")
@@ -106,7 +109,8 @@ def map_row(row: dict) -> tuple[dict, list[str]]:
 
     for key in ("signing_entity", "vendor", "vendor_address", "contract_tenure",
                 "department", "po_number", "currency", "iks_signing_authority",
-                "vendor_signing_authority", "contract_service", "service_summary"):
+                "vendor_signing_authority", "contract_service", "service_summary",
+                "payment_term", "notice_period"):
         if row.get(key):
             fields[key] = row[key]
 
