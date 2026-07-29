@@ -259,6 +259,38 @@ class TestDepartments:
         assert client.put(f"/api/departments/{did}", headers=admin_headers,
                           json={"name": "X"}).status_code == 404
 
+    def test_multiple_recipient_emails(self, client, admin_headers):
+        r = client.post("/api/departments", headers=admin_headers, json={
+            "name": f"Multi-{uuid.uuid4().hex[:6]}",
+            "default_recipient_email": "a@example.com, b@example.com\n c@example.com",
+        })
+        assert r.status_code == 200, r.text
+        # normalized to a comma-separated list
+        assert r.json()["default_recipient_email"] == "a@example.com, b@example.com, c@example.com"
+
+    def test_rejects_invalid_recipient_email(self, client, admin_headers):
+        r = client.post("/api/departments", headers=admin_headers, json={
+            "name": f"Bad-{uuid.uuid4().hex[:6]}",
+            "default_recipient_email": "a@example.com, not-an-email",
+        })
+        assert r.status_code == 422
+
+    def test_department_recipients_resolve_for_reminders(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, Department
+        from app.services.reminders import resolve_recipients
+        db = SessionLocal()
+        dept = Department(name=f"Recip-{uuid.uuid4().hex[:6]}",
+                          default_recipient_email="one@example.com, two@example.com")
+        db.add(dept); db.flush()
+        c = Contract(vendor_name_raw="RV", status=ContractStatus.VALIDATED,
+                     department_id=dept.id, raw_extracted={}, confidence={})
+        db.add(c); db.commit()
+        emails, primary = resolve_recipients(db, c)
+        db.close()
+        assert emails == ["one@example.com", "two@example.com"]
+        assert primary == "one@example.com"
+
 
 class TestManualContract:
     def test_create_and_validate(self, client, admin_headers):

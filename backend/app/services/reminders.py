@@ -133,8 +133,8 @@ def resolve_recipients(db: Session, contract: Contract) -> tuple[list[str], str 
     if not emails and contract.department_id:
         dept = db.get(Department, contract.department_id)
         if dept and dept.default_recipient_email:
-            emails = [dept.default_recipient_email]
-            primary = dept.default_recipient_email
+            emails = [e.strip() for e in dept.default_recipient_email.replace("\n", ",").split(",") if e.strip()]
+            primary = emails[0] if emails else None
     return emails, primary
 
 

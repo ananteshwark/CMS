@@ -1,7 +1,27 @@
 """Pydantic request/response schemas."""
 from datetime import date
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+def _validate_email_list(value: str | None) -> str | None:
+    """Validate a comma/newline-separated list of email addresses and return it
+    normalized to a comma-separated string. Empty/blank -> None."""
+    if not value or not value.strip():
+        return None
+    from email_validator import EmailNotValidError, validate_email
+
+    cleaned = []
+    for part in value.replace("\n", ",").split(","):
+        addr = part.strip()
+        if not addr:
+            continue
+        try:
+            validate_email(addr, check_deliverability=False)
+        except EmailNotValidError as exc:
+            raise ValueError(f"Invalid email address '{addr}': {exc}") from exc
+        cleaned.append(addr)
+    return ", ".join(cleaned) or None
 
 
 class LoginRequest(BaseModel):
@@ -45,8 +65,11 @@ class NoteIn(BaseModel):
 
 class DepartmentIn(BaseModel):
     name: str
-    default_recipient_email: EmailStr | None = None
+    # One or more addresses, comma/newline-separated (reminders CC all of them).
+    default_recipient_email: str | None = None
     default_recipient_name: str | None = None
+
+    _normalize_emails = field_validator("default_recipient_email")(_validate_email_list)
 
 
 class VendorIn(BaseModel):

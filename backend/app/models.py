@@ -94,7 +94,8 @@ class Department(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), unique=True)
     # Default reminder recipients for contracts of this department
-    default_recipient_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # One or more addresses (comma/newline-separated); reminders CC all of them.
+    default_recipient_email: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     default_recipient_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

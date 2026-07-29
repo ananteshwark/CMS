@@ -29,10 +29,17 @@ _ADD_COLUMNS = [
     ("contracts", "line_items", "JSON"),
 ]
 
+# (table, column, Postgres type) column-type widenings applied on Postgres only.
+# SQLite ignores VARCHAR length (TEXT affinity), so it needs no change there.
+_WIDEN_COLUMNS = [
+    ("departments", "default_recipient_email", "VARCHAR(1000)"),
+]
+
 
 def run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
+    is_postgres = engine.dialect.name == "postgresql"
     with engine.begin() as conn:
         for table, column, ddl in _ADD_COLUMNS:
             if table not in tables:
@@ -45,3 +52,13 @@ def run_migrations() -> None:
                 log.info("Migration: added %s.%s", table, column)
             except Exception:
                 log.exception("Migration failed adding %s.%s", table, column)
+
+        if is_postgres:
+            for table, column, pg_type in _WIDEN_COLUMNS:
+                if table not in tables:
+                    continue
+                try:
+                    conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {pg_type}"))
+                    log.info("Migration: widened %s.%s to %s", table, column, pg_type)
+                except Exception:
+                    log.exception("Migration failed widening %s.%s", table, column)

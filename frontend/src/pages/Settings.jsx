@@ -666,7 +666,7 @@ export default function SettingsPage() {
                         onChange={(e) => setEditDept({ ...editDept, name: e.target.value })} />
                     </td>
                     <td>
-                      <input placeholder="Default recipient email" value={editDept.default_recipient_email}
+                      <input placeholder="email1@x.com, email2@x.com" value={editDept.default_recipient_email}
                         onChange={(e) => setEditDept({ ...editDept, default_recipient_email: e.target.value })} />
                     </td>
                     <td>
@@ -698,9 +698,10 @@ export default function SettingsPage() {
           </table>
           <div className="toolbar" style={{ marginTop: 10 }}>
             <input placeholder="Department name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} />
-            <input placeholder="Default recipient email" value={newDept.default_recipient_email} onChange={(e) => setNewDept({ ...newDept, default_recipient_email: e.target.value })} />
+            <input placeholder="email1@x.com, email2@x.com" value={newDept.default_recipient_email} onChange={(e) => setNewDept({ ...newDept, default_recipient_email: e.target.value })} />
             <button disabled={!newDept.name} onClick={createDept}>Add</button>
           </div>
+          <p className="hint">Default recipient email accepts multiple addresses, comma-separated — reminders CC all of them.</p>
         </div>
 
         <div className="pane card">
