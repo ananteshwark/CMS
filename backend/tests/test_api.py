@@ -299,6 +299,7 @@ class TestManualContract:
             "signing_entity": "TruBridge", "new_vendor_name": "Manual Vendor Co",
             "start_date": "2025-01-01", "end_date": "2025-12-31",
             "department_id": dept["id"], "contract_service": "Manual service",
+            "po_number": "PO-MANUAL-1",
         })
         assert r.status_code == 200, r.text
         c = r.json()
@@ -320,12 +321,73 @@ class TestManualContract:
         assert r.json()["contract_link"].endswith("contract.pdf")
 
 
+class TestMandatoryPO:
+    def test_po_number_required_for_validation(self, client, admin_headers):
+        dept = client.post("/api/departments", headers=admin_headers,
+                           json={"name": f"PO-{uuid.uuid4().hex[:6]}"}).json()
+        c = client.post("/api/contracts", headers=admin_headers, json={
+            "signing_entity": "TruBridge", "new_vendor_name": "PO Vendor Co",
+            "start_date": "2025-01-01", "end_date": "2025-12-31",
+            "department_id": dept["id"], "contract_service": "svc",
+        }).json()
+        sr = c["sr_no"]
+        # no PO -> blocked
+        r = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+        assert r.status_code == 422
+        assert "PO Number" in r.json()["detail"]
+        # with PO -> validates
+        r2 = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers,
+                         json={"force": True, "po_number": "PO-1"})
+        assert r2.status_code == 200 and r2.json()["status"] == "VALIDATED"
+
+
+class TestIngestionConfidence:
+    def _seed(self, status="PENDING_VALIDATION", confidence=None):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, IngestionFile, IngestionStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="ConfVendor", status=ContractStatus[status],
+                     raw_extracted={}, confidence=confidence or {})
+        db.add(c); db.flush()
+        f = IngestionFile(path="/tmp/x.pdf", filename=f"conf-{uuid.uuid4().hex[:6]}.pdf",
+                          sha256=uuid.uuid4().hex, status=IngestionStatus.PENDING_VALIDATION,
+                          contract_id=c.sr_no)
+        db.add(f); db.commit()
+        fid, sr, name = f.id, c.sr_no, f.filename
+        db.close()
+        return fid, sr, name
+
+    def test_min_confidence_and_low_flag_in_list(self, client, admin_headers):
+        fid, sr, name = self._seed(confidence={"vendor": 0.9, "start_date": 0.4})
+        items = client.get(f"/api/ingestion?q={name}", headers=admin_headers).json()["items"]
+        row = next(r for r in items if r["id"] == fid)
+        assert row["min_confidence"] == 0.4
+        assert row["low_confidence"] is True
+
+    def test_retry_low_confidence_supersedes_pending_contract(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract
+        fid, sr, name = self._seed(confidence={"vendor": 0.3})
+        r = client.post(f"/api/ingestion/{fid}/retry", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "QUEUED" and r.json()["contract_id"] is None
+        db = SessionLocal()
+        superseded = db.get(Contract, sr)
+        assert superseded.deleted_at is not None
+        db.close()
+
+    def test_cannot_retry_after_validation(self, client, admin_headers):
+        fid, sr, name = self._seed(status="VALIDATED", confidence={"vendor": 0.3})
+        r = client.post(f"/api/ingestion/{fid}/retry", headers=admin_headers)
+        assert r.status_code == 400
+
+
 class TestContractImport:
     CSV = (
-        "Sr No,Signing Entity,Vendor,Start Date,End Date,Department,Contract Service,Contract Value\n"
-        "1,TruBridge,Imported Vendor A,01/01/2025,31/12/2025,ImportDept,Support,50000\n"
-        "2,TruBridge,Imported Vendor B,2025-02-01,2026-01-31,ImportDept,Audit,\n"      # missing nothing mandatory -> validated
-        "3,,,badstuff,,,,\n"                                                            # errors
+        "Sr No,Signing Entity,Vendor,Start Date,End Date,Department,Contract Service,Contract Value,PO Number\n"
+        "1,TruBridge,Imported Vendor A,01/01/2025,31/12/2025,ImportDept,Support,50000,PO-A\n"   # complete -> validated
+        "2,TruBridge,Imported Vendor B,2025-02-01,2026-01-31,ImportDept,Audit,,PO-B\n"
+        "3,,,badstuff,,,,,\n"                                                                   # errors
     )
 
     def test_dry_run_then_import(self, client, admin_headers):

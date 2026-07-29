@@ -161,7 +161,7 @@ export default function ContractForm({ contract, form, setForm, departments, thr
             {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         </div>
-        <Field contract={contract} field="po_number" label="PO Number" threshold={threshold}>
+        <Field contract={contract} field="po_number" label="PO Number *" threshold={threshold}>
           <input value={form.po_number || ''} onChange={set('po_number')} />
         </Field>
       </div>

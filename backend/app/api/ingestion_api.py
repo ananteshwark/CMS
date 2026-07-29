@@ -3,11 +3,26 @@ from sqlalchemy.orm import Session
 
 from ..auth import require_validator, require_viewer
 from ..database import get_db
-from ..models import IngestionFile, IngestionStatus, User
+from ..models import Contract, ContractStatus, IngestionFile, IngestionStatus, User, utcnow
 from ..serializers import ingestion_out
 from ..services.extraction_worker import extraction_queue
 
 router = APIRouter(prefix="/ingestion", tags=["ingestion"])
+
+
+def _min_confidence(confidence) -> float | None:
+    vals = [v for v in (confidence or {}).values() if isinstance(v, (int, float))]
+    return min(vals) if vals else None
+
+
+def _confidence_by_contract(db: Session, rows: list[IngestionFile]) -> dict[int, float | None]:
+    ids = [f.contract_id for f in rows if f.contract_id]
+    if not ids:
+        return {}
+    return {
+        c.sr_no: _min_confidence(c.confidence)
+        for c in db.query(Contract).filter(Contract.sr_no.in_(ids)).all()
+    }
 
 
 @router.get("")
@@ -29,7 +44,9 @@ def list_ingestion(
         query = query.filter(IngestionFile.filename.ilike(f"%{q}%"))
     total = query.count()
     rows = query.limit(min(limit, 500)).offset(offset).all()
-    return {"total": total, "items": [ingestion_out(f) for f in rows]}
+    conf = _confidence_by_contract(db, rows)
+    return {"total": total,
+            "items": [ingestion_out(f, min_confidence=conf.get(f.contract_id)) for f in rows]}
 
 
 @router.get("/token-usage")
@@ -56,20 +73,32 @@ def get_ingestion(ingestion_id: int, db: Session = Depends(get_db), _: User = De
     record = db.get(IngestionFile, ingestion_id)
     if record is None:
         raise HTTPException(404, "Ingestion record not found")
-    return ingestion_out(record)
+    contract = db.get(Contract, record.contract_id) if record.contract_id else None
+    return ingestion_out(record, min_confidence=_min_confidence(contract.confidence) if contract else None)
 
 
 @router.post("/{ingestion_id}/retry")
 def retry_ingestion(
     ingestion_id: int, db: Session = Depends(get_db), _: User = Depends(require_validator)
 ):
+    """Re-run extraction. Allowed for failed files, and for a low-confidence (or
+    any still-unvalidated) extraction so a better model can re-process it — the
+    stale pending contract is superseded by the fresh extraction."""
     record = db.get(IngestionFile, ingestion_id)
     if record is None:
         raise HTTPException(404, "Ingestion record not found")
+
     if record.status != IngestionStatus.FAILED:
-        raise HTTPException(400, "Only failed extractions can be retried")
+        contract = db.get(Contract, record.contract_id) if record.contract_id else None
+        if contract is not None and contract.deleted_at is None:
+            if contract.status != ContractStatus.PENDING_VALIDATION:
+                raise HTTPException(400, "This contract has already been validated; cannot re-extract")
+            contract.deleted_at = utcnow()  # supersede the pending draft with a fresh extraction
+
     record.status = IngestionStatus.QUEUED
     record.error = None
+    record.contract_id = None
+    record.processed_at = None
     db.commit()
     extraction_queue.put(record.id)
     return ingestion_out(record)

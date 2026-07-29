@@ -59,6 +59,7 @@ MANDATORY_FIELDS = [
     ("end_date", "End Date"),
     ("department_id", "Department"),
     ("contract_service", "Contract Service"),
+    ("po_number", "PO Number"),
 ]
 
 COMPLETENESS_FIELDS = [

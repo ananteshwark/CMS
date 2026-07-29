@@ -156,7 +156,8 @@ export default function ValidationQueue() {
         <thead>
           <tr>
             {canValidate && <th><input type="checkbox" style={{ width: 'auto' }} checked={allSelected} onChange={toggleAll} /></th>}
-            <th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>Assignee</th><th>Start</th><th>End</th>
+            <th>#</th><th>Signing entity</th><th>Vendor</th><th>Service</th><th>Department</th><th>PO number</th><th>Type</th>
+            <th>Value</th><th>Assignee</th><th>Start</th><th>End</th>
             <th>Min confidence</th><th>Completeness</th><th></th>
           </tr>
         </thead>
@@ -167,9 +168,13 @@ export default function ValidationQueue() {
                 <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(c.sr_no)} onChange={() => toggle(c.sr_no)} /></td>
               )}
               <td>{c.sr_no}</td>
+              <td>{c.signing_entity || '—'}</td>
               <td>{c.vendor_name}</td>
               <td>{c.contract_service}</td>
               <td>{c.department_name || '—'}</td>
+              <td className={!c.po_number ? 'field-low-confidence' : undefined}>{c.po_number || '—'}</td>
+              <td>{c.contract_type || '—'}</td>
+              <td>{c.contract_value != null ? `${c.currency || ''} ${c.contract_value.toLocaleString('en-IN')}` : '—'}</td>
               <td>
                 {canValidate ? (
                   <select value={c.assignee_id || ''} onChange={(e) => assignOne(c.sr_no, e.target.value ? Number(e.target.value) : null)}>

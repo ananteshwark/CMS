@@ -13,7 +13,7 @@ def user_out(u: User) -> dict:
     }
 
 
-def ingestion_out(f: IngestionFile) -> dict:
+def ingestion_out(f: IngestionFile, min_confidence: float | None = None) -> dict:
     return {
         "id": f.id,
         "filename": f.filename,
@@ -27,6 +27,10 @@ def ingestion_out(f: IngestionFile) -> dict:
         "error": f.error,
         "duplicate_of_id": f.duplicate_of_id,
         "contract_id": f.contract_id,
+        # Lowest per-field extraction confidence of the linked contract (0-1), so
+        # the ingestion log can flag low-confidence extractions for retry.
+        "min_confidence": min_confidence,
+        "low_confidence": (min_confidence is not None and min_confidence < 0.8),
         "input_tokens": getattr(f, "input_tokens", None),
         "output_tokens": getattr(f, "output_tokens", None),
         "total_tokens": (

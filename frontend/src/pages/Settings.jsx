@@ -1,6 +1,40 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 
+// Suggested models per provider, roughly most→least capable. Larger models give
+// better extraction accuracy; "Custom…" allows any other model id.
+const MODEL_OPTIONS = {
+  claude: ['claude-opus-4-8', 'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'],
+  openai: ['gpt-4o', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4.1-mini'],
+  gemini: ['gemini-1.5-pro', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-flash'],
+}
+
+function ModelSelect({ options, value, onChange }) {
+  const known = options.includes(value)
+  const [custom, setCustom] = useState(value !== '' && value != null && !known)
+
+  if (custom) {
+    return (
+      <div className="toolbar" style={{ margin: 0 }}>
+        <input value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="model id" />
+        <button type="button" className="secondary" onClick={() => { setCustom(false); onChange(options[0]) }}>
+          Pick from list
+        </button>
+      </div>
+    )
+  }
+  return (
+    <select value={known ? value : ''} onChange={(e) => {
+      if (e.target.value === '__custom__') { setCustom(true); onChange('') }
+      else onChange(e.target.value)
+    }}>
+      {!known && <option value="" disabled>— select a model —</option>}
+      {options.map((m) => <option key={m} value={m}>{m}</option>)}
+      <option value="__custom__">Custom / other…</option>
+    </select>
+  )
+}
+
 export default function SettingsPage() {
   const [values, setValues] = useState(null)
   const [prompts, setPrompts] = useState([])
@@ -340,7 +374,8 @@ export default function SettingsPage() {
               <option value="gemini">Gemini (Google)</option>
               <option value="custom">Custom (self-hosted LLM)</option>
             </select>
-            <p className="hint">Documents are processed with the selected provider using its API key below.</p>
+            <p className="hint">Documents are processed with the selected provider using its API key below.
+              For better accuracy, pick a larger model — then re-run any low-confidence files from the Ingestion Log (Retry).</p>
           </div>
           <div />
         </div>
@@ -354,7 +389,8 @@ export default function SettingsPage() {
             </div>
             <div>
               <label>Claude model</label>
-              <input value={values.claude_model} onChange={set('claude_model')} placeholder="claude-opus-4-8" />
+              <ModelSelect options={MODEL_OPTIONS.claude} value={values.claude_model}
+                onChange={(v) => setValues({ ...values, claude_model: v })} />
             </div>
           </div>
         )}
@@ -367,7 +403,8 @@ export default function SettingsPage() {
             </div>
             <div>
               <label>OpenAI model</label>
-              <input value={values.openai_model} onChange={set('openai_model')} placeholder="gpt-4o" />
+              <ModelSelect options={MODEL_OPTIONS.openai} value={values.openai_model}
+                onChange={(v) => setValues({ ...values, openai_model: v })} />
             </div>
           </div>
         )}
@@ -380,7 +417,8 @@ export default function SettingsPage() {
             </div>
             <div>
               <label>Gemini model</label>
-              <input value={values.gemini_model} onChange={set('gemini_model')} placeholder="gemini-1.5-pro" />
+              <ModelSelect options={MODEL_OPTIONS.gemini} value={values.gemini_model}
+                onChange={(v) => setValues({ ...values, gemini_model: v })} />
             </div>
           </div>
         )}

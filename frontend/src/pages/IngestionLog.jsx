@@ -62,7 +62,7 @@ export default function IngestionLog() {
       <table className="grid">
         <thead>
           <tr>
-            <th>File</th><th>Source</th><th>Subfolder</th><th>Status</th><th>Tokens</th><th>Detected</th><th>Processed</th>
+            <th>File</th><th>Source</th><th>Subfolder</th><th>Status</th><th>Confidence</th><th>Tokens</th><th>Detected</th><th>Processed</th>
             <th>Contract</th><th>Error / notes</th><th></th>
           </tr>
         </thead>
@@ -73,6 +73,14 @@ export default function IngestionLog() {
               <td><span className="badge">{f.source === 'GDRIVE' ? 'Google Drive' : 'Local'}</span></td>
               <td>{f.subfolder}</td>
               <td><span className={`badge ${f.status}`}>{f.status}</span></td>
+              <td>
+                {f.min_confidence != null ? (
+                  <span className={`badge ${f.low_confidence ? 'warn' : 'VALIDATED'}`}
+                    title={f.low_confidence ? 'Low confidence — consider retrying (optionally with a more accurate model)' : ''}>
+                    {(f.min_confidence * 100).toFixed(0)}%
+                  </span>
+                ) : '—'}
+              </td>
               <td>
                 {f.total_tokens != null ? (
                   <span title={`${f.input_tokens ?? '?'} in / ${f.output_tokens ?? '?'} out`}>
@@ -88,8 +96,11 @@ export default function IngestionLog() {
                 {f.duplicate_of_id && <div className="hint">Original ingestion: #{f.duplicate_of_id}</div>}
               </td>
               <td>
-                {f.status === 'FAILED' && canValidate && (
-                  <button onClick={() => retry(f.id)}>Retry</button>
+                {canValidate && (f.status === 'FAILED' || f.low_confidence) && (
+                  <button onClick={() => retry(f.id)}
+                    title={f.low_confidence ? 'Re-extract this low-confidence file (uses the currently configured model — switch to a more accurate one in Admin Settings for better results)' : 'Retry extraction'}>
+                    Retry
+                  </button>
                 )}
               </td>
             </tr>
