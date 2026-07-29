@@ -33,6 +33,11 @@ DEFAULTS = {
     "rule_change_scope": "existing_and_new",
     # AI extraction provider: 'claude' | 'openai' | 'gemini' | 'custom'
     "extraction_provider": "claude",
+    # Optional second extractor: a different provider used on demand (Retry with
+    # 2nd AI) when the primary extraction came out poorly. Reuses that provider's
+    # key/model configured below.
+    "secondary_extraction_enabled": "false",
+    "secondary_extraction_provider": "openai",
     # Claude API — empty means "use the ANTHROPIC_API_KEY environment variable"
     "anthropic_api_key": "",
     "claude_model": settings.CLAUDE_MODEL,

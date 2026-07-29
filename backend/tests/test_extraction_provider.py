@@ -46,6 +46,23 @@ class TestDispatch:
         assert "DOC TEXT" in calls["prompt"]
         assert out["data"]["vendor"] == "X"
 
+    def test_secondary_provider_used_when_requested(self, client, admin_headers, monkeypatch):
+        calls = self._patch_backends(monkeypatch)
+        _set_provider(client, admin_headers, {
+            "extraction_provider": "claude",
+            "secondary_extraction_enabled": "true",
+            "secondary_extraction_provider": "gemini",
+            "gemini_api_key": "AIza-2nd", "gemini_model": "gemini-2.5-pro",
+        })
+        # primary path -> claude
+        extraction.extract_contract_data("D", "{document_text}")
+        assert calls["provider"] == "claude"
+        # secondary path -> gemini with its own model/key
+        extraction.extract_contract_data("D", "{document_text}", use_secondary=True)
+        assert calls["provider"] == "gemini" and calls["model"] == "gemini-2.5-pro"
+        assert calls["api_key"] == "AIza-2nd"
+        _set_provider(client, admin_headers, {"extraction_provider": "claude"})
+
     def test_selects_gemini(self, client, admin_headers, monkeypatch):
         calls = self._patch_backends(monkeypatch)
         _set_provider(client, admin_headers, {

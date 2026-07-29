@@ -383,9 +383,26 @@ class TestIngestionConfidence:
 
     def test_completeness_present_in_list(self, client, admin_headers):
         fid, sr, name = self._seed(confidence={"vendor": 0.9})
-        items = client.get(f"/api/ingestion?q={name}", headers=admin_headers).json()["items"]
-        row = next(r for r in items if r["id"] == fid)
+        body = client.get(f"/api/ingestion?q={name}", headers=admin_headers).json()
+        assert "secondary_enabled" in body
+        row = next(r for r in body["items"] if r["id"] == fid)
         assert row["completeness"] is not None
+
+    def test_secondary_retry_requires_enabled(self, client, admin_headers):
+        fid, sr, name = self._seed(confidence={"vendor": 0.3})
+        # disabled by default -> 400
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"secondary_extraction_enabled": "false"}})
+        r = client.post(f"/api/ingestion/{fid}/retry?secondary=true", headers=admin_headers)
+        assert r.status_code == 400
+        # enable -> allowed, re-queues
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"secondary_extraction_enabled": "true"}})
+        fid2, sr2, name2 = self._seed(confidence={"vendor": 0.3})
+        r2 = client.post(f"/api/ingestion/{fid2}/retry?secondary=true", headers=admin_headers)
+        assert r2.status_code == 200 and r2.json()["status"] == "QUEUED"
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"secondary_extraction_enabled": "false"}})
 
 
 class TestVendorAutoAdd:

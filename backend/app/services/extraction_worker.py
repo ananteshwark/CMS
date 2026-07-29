@@ -25,6 +25,14 @@ log = logging.getLogger(__name__)
 
 extraction_queue: "queue.Queue[int]" = queue.Queue()
 
+# Ingestion ids that should be re-processed with the secondary extractor. Set by
+# a "Retry with 2nd AI" request before the id is enqueued; consumed once here.
+_secondary_requests: set[int] = set()
+
+
+def request_secondary_retry(ingestion_id: int) -> None:
+    _secondary_requests.add(ingestion_id)
+
 
 def _resolve_or_create_vendor(db, name: str | None) -> int | None:
     """Match the extracted vendor name to a master vendor (by normalized name or
@@ -91,6 +99,8 @@ def get_active_prompt(db) -> PromptTemplate | None:
 
 
 def process_file(ingestion_id: int) -> None:
+    use_secondary = ingestion_id in _secondary_requests
+    _secondary_requests.discard(ingestion_id)
     db = SessionLocal()
     try:
         record = db.get(IngestionFile, ingestion_id)
@@ -115,7 +125,7 @@ def process_file(ingestion_id: int) -> None:
             return
 
         try:
-            result = extract_contract_data(text, prompt.content)
+            result = extract_contract_data(text, prompt.content, use_secondary=use_secondary)
         except ExtractionError as exc:
             _mark_failed(db, record, str(exc))
             return

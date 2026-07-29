@@ -451,6 +451,31 @@ export default function SettingsPage() {
           </>
         )}
         <p className="hint">API keys are stored server-side only and never returned to the browser.</p>
+
+        <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+          <label>
+            <input type="checkbox" style={{ width: 'auto', marginRight: 6 }}
+              checked={values.secondary_extraction_enabled === 'true'}
+              onChange={(e) => setValues({ ...values, secondary_extraction_enabled: e.target.checked ? 'true' : 'false' })} />
+            Enable a second AI extractor
+          </label>
+          <p className="hint">A different provider you can re-run a document through on demand (“Retry with 2nd AI” in the Ingestion Log) when the first extraction came out poorly.</p>
+          {values.secondary_extraction_enabled === 'true' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+              <div>
+                <label>Second extractor provider</label>
+                <select value={values.secondary_extraction_provider} onChange={set('secondary_extraction_provider')}>
+                  <option value="claude">Claude (Anthropic)</option>
+                  <option value="openai">ChatGPT (OpenAI)</option>
+                  <option value="gemini">Gemini (Google)</option>
+                  <option value="custom">Custom (self-hosted LLM)</option>
+                </select>
+              </div>
+              <div><p className="hint">Reuses the API key and model configured above for the chosen provider — pick a different provider than your primary for a useful second opinion.</p></div>
+            </div>
+          )}
+        </div>
+
         <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
 
         <label style={{ marginTop: 12 }}>Our organization entities — recognized as the signing entity, never the vendor</label>

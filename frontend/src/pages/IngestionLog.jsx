@@ -33,9 +33,9 @@ export default function IngestionLog() {
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
-  async function retry(id) {
+  async function retry(id, secondary = false) {
     try {
-      await api.post(`/ingestion/${id}/retry`)
+      await api.post(`/ingestion/${id}/retry${secondary ? '?secondary=true' : ''}`)
       load()
     } catch (e) {
       setError(e.message)
@@ -104,12 +104,20 @@ export default function IngestionLog() {
                 {f.duplicate_of_id && <div className="hint">Original ingestion: #{f.duplicate_of_id}</div>}
               </td>
               <td>
-                {canValidate && (f.status === 'FAILED' || f.low_confidence) && (
-                  <button onClick={() => retry(f.id)}
-                    title={f.low_confidence ? 'Re-extract this low-confidence file (uses the currently configured model — switch to a more accurate one in Admin Settings for better results)' : 'Retry extraction'}>
-                    Retry
-                  </button>
-                )}
+                <div className="toolbar" style={{ margin: 0 }}>
+                  {canValidate && (f.status === 'FAILED' || f.low_confidence) && (
+                    <button onClick={() => retry(f.id)}
+                      title={f.low_confidence ? 'Re-extract this low-confidence file (uses the currently configured model — switch to a more accurate one in Admin Settings for better results)' : 'Retry extraction'}>
+                      Retry
+                    </button>
+                  )}
+                  {canValidate && data.secondary_enabled && (f.status === 'FAILED' || (f.completeness != null && f.completeness < 50)) && (
+                    <button className="secondary" onClick={() => retry(f.id, true)}
+                      title="Re-extract with the second AI extractor configured in Admin Settings">
+                      Retry with 2nd AI
+                    </button>
+                  )}
+                </div>
               </td>
             </tr>
           ))}

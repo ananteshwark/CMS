@@ -5,7 +5,8 @@ from ..auth import require_validator, require_viewer
 from ..database import get_db
 from ..models import Contract, ContractStatus, IngestionFile, IngestionStatus, User, utcnow
 from ..serializers import contract_completeness, ingestion_out
-from ..services.extraction_worker import extraction_queue
+from ..services.extraction_worker import extraction_queue, request_secondary_retry
+from ..services.settings_store import get_setting
 
 router = APIRouter(prefix="/ingestion", tags=["ingestion"])
 
@@ -46,11 +47,13 @@ def list_ingestion(
     total = query.count()
     rows = query.limit(min(limit, 500)).offset(offset).all()
     stats = _stats_by_contract(db, rows)
-    return {"total": total, "items": [
-        ingestion_out(f, min_confidence=stats.get(f.contract_id, (None, None))[0],
-                      completeness=stats.get(f.contract_id, (None, None))[1])
-        for f in rows
-    ]}
+    return {"total": total,
+            "secondary_enabled": get_setting(db, "secondary_extraction_enabled") == "true",
+            "items": [
+                ingestion_out(f, min_confidence=stats.get(f.contract_id, (None, None))[0],
+                              completeness=stats.get(f.contract_id, (None, None))[1])
+                for f in rows
+            ]}
 
 
 @router.get("/token-usage")
@@ -87,14 +90,19 @@ def get_ingestion(ingestion_id: int, db: Session = Depends(get_db), _: User = De
 
 @router.post("/{ingestion_id}/retry")
 def retry_ingestion(
-    ingestion_id: int, db: Session = Depends(get_db), _: User = Depends(require_validator)
+    ingestion_id: int, secondary: bool = False,
+    db: Session = Depends(get_db), _: User = Depends(require_validator),
 ):
     """Re-run extraction. Allowed for failed files, and for a low-confidence (or
     any still-unvalidated) extraction so a better model can re-process it — the
-    stale pending contract is superseded by the fresh extraction."""
+    stale pending contract is superseded by the fresh extraction. With
+    `secondary=true` the second AI extractor is used (Retry with 2nd AI)."""
     record = db.get(IngestionFile, ingestion_id)
     if record is None:
         raise HTTPException(404, "Ingestion record not found")
+
+    if secondary and get_setting(db, "secondary_extraction_enabled") != "true":
+        raise HTTPException(400, "The second AI extractor is not enabled in Admin Settings")
 
     if record.status != IngestionStatus.FAILED:
         contract = db.get(Contract, record.contract_id) if record.contract_id else None
@@ -108,5 +116,7 @@ def retry_ingestion(
     record.contract_id = None
     record.processed_at = None
     db.commit()
+    if secondary:
+        request_secondary_retry(record.id)
     extraction_queue.put(record.id)
     return ingestion_out(record)

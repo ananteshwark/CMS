@@ -43,14 +43,19 @@ def _backend(name: str):
     raise ExtractionError(f"Unknown extraction provider: {name}")
 
 
-def _resolve_config():
-    """Return (provider, api_key, model, base_url, org_entities) from admin settings."""
+def _resolve_config(secondary: bool = False):
+    """Return (provider, api_key, model, base_url, org_entities, classification).
+
+    When `secondary` is True the secondary provider is used (Retry with 2nd AI);
+    it reuses that provider's configured key/model.
+    """
     from ..database import SessionLocal
     from .settings_store import get_setting
 
     db = SessionLocal()
     try:
-        provider = (get_setting(db, "extraction_provider") or "claude").lower()
+        setting = "secondary_extraction_provider" if secondary else "extraction_provider"
+        provider = (get_setting(db, setting) or ("openai" if secondary else "claude")).lower()
         if provider not in PROVIDERS:
             provider = "claude"
         _, key_setting, model_setting, default_model, base_setting = PROVIDERS[provider]
@@ -93,16 +98,18 @@ def _classification_guidance(db, get_setting) -> str:
     return "\n" + "\n".join(parts)
 
 
-def extract_contract_data(document_text: str, prompt_template: str) -> dict:
-    """Extract contract fields using the configured provider.
+def extract_contract_data(document_text: str, prompt_template: str, use_secondary: bool = False) -> dict:
+    """Extract contract fields using the configured provider (or the secondary
+    provider when `use_secondary` is True).
 
     Returns {"data": {...}, "confidence": {...}, "model": "..."}.
     Raises ExtractionError on failure.
     """
-    provider, api_key, model, base_url, org_entities, classification = _resolve_config()
+    provider, api_key, model, base_url, org_entities, classification = _resolve_config(use_secondary)
     prompt = build_extraction_prompt(prompt_template, document_text, org_entities)
     prompt += JSON_FORMAT_INSTRUCTION + classification
-    log.info("Extracting with provider=%s model=%s", provider, model)
+    log.info("Extracting with %s provider=%s model=%s",
+             "secondary" if use_secondary else "primary", provider, model)
     backend = _backend(provider)
     if provider == "custom":
         return backend(prompt, model, api_key, base_url)
