@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from ..auth import require_validator, require_viewer
 from ..database import get_db
 from ..models import Contract, ContractStatus, IngestionFile, IngestionStatus, User, utcnow
-from ..serializers import ingestion_out
+from ..serializers import contract_completeness, ingestion_out
 from ..services.extraction_worker import extraction_queue
 
 router = APIRouter(prefix="/ingestion", tags=["ingestion"])
@@ -15,12 +15,13 @@ def _min_confidence(confidence) -> float | None:
     return min(vals) if vals else None
 
 
-def _confidence_by_contract(db: Session, rows: list[IngestionFile]) -> dict[int, float | None]:
+def _stats_by_contract(db: Session, rows: list[IngestionFile]) -> dict[int, tuple]:
+    """Map contract_id -> (min_confidence, completeness) for the given rows."""
     ids = [f.contract_id for f in rows if f.contract_id]
     if not ids:
         return {}
     return {
-        c.sr_no: _min_confidence(c.confidence)
+        c.sr_no: (_min_confidence(c.confidence), contract_completeness(c))
         for c in db.query(Contract).filter(Contract.sr_no.in_(ids)).all()
     }
 
@@ -44,9 +45,12 @@ def list_ingestion(
         query = query.filter(IngestionFile.filename.ilike(f"%{q}%"))
     total = query.count()
     rows = query.limit(min(limit, 500)).offset(offset).all()
-    conf = _confidence_by_contract(db, rows)
-    return {"total": total,
-            "items": [ingestion_out(f, min_confidence=conf.get(f.contract_id)) for f in rows]}
+    stats = _stats_by_contract(db, rows)
+    return {"total": total, "items": [
+        ingestion_out(f, min_confidence=stats.get(f.contract_id, (None, None))[0],
+                      completeness=stats.get(f.contract_id, (None, None))[1])
+        for f in rows
+    ]}
 
 
 @router.get("/token-usage")
@@ -74,7 +78,11 @@ def get_ingestion(ingestion_id: int, db: Session = Depends(get_db), _: User = De
     if record is None:
         raise HTTPException(404, "Ingestion record not found")
     contract = db.get(Contract, record.contract_id) if record.contract_id else None
-    return ingestion_out(record, min_confidence=_min_confidence(contract.confidence) if contract else None)
+    return ingestion_out(
+        record,
+        min_confidence=_min_confidence(contract.confidence) if contract else None,
+        completeness=contract_completeness(contract) if contract else None,
+    )
 
 
 @router.post("/{ingestion_id}/retry")

@@ -45,8 +45,8 @@ from ..schemas import (
     TagAssign,
     ValidateRequest,
 )
-from ..serializers import contract_out
-from ..services.dates import derive_dates
+from ..serializers import contract_completeness as _completeness, contract_out
+from ..services.dates import derive_dates, normalize_tenure, tenure_from_dates
 from ..services.duplicates import ContractFacts, find_duplicates
 from ..services.vendor_matching import normalize_vendor_name
 
@@ -62,17 +62,6 @@ MANDATORY_FIELDS = [
     ("po_number", "PO Number"),
 ]
 
-COMPLETENESS_FIELDS = [
-    "signing_entity", "vendor_address", "start_date", "end_date", "contract_tenure",
-    "department_id", "po_number", "contract_value", "iks_signing_authority",
-    "vendor_signing_authority", "contract_service", "service_summary",
-]
-
-
-def _completeness(c: Contract) -> float:
-    filled = sum(1 for f in COMPLETENESS_FIELDS if getattr(c, f) not in (None, ""))
-    filled += 1 if (c.vendor_id or c.vendor_name_raw) else 0
-    return round(100 * filled / (len(COMPLETENESS_FIELDS) + 1), 1)
 
 
 def _facts(c: Contract) -> ContractFacts:
@@ -138,6 +127,13 @@ def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user
     contract.start_date, contract.end_date = start, end
     if derived:
         contract.derived_fields = sorted(set((contract.derived_fields or []) + derived))
+
+    # Keep tenure in months/years: recompute from the dates when both are known,
+    # otherwise normalize whatever was entered.
+    contract.contract_tenure = (
+        tenure_from_dates(contract.start_date, contract.end_date)
+        or normalize_tenure(contract.contract_tenure)
+    )
 
     log_field_changes(db, "contract", contract.sr_no, old, _snapshot(contract), user.id)
 

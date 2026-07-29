@@ -381,6 +381,30 @@ class TestIngestionConfidence:
         r = client.post(f"/api/ingestion/{fid}/retry", headers=admin_headers)
         assert r.status_code == 400
 
+    def test_completeness_present_in_list(self, client, admin_headers):
+        fid, sr, name = self._seed(confidence={"vendor": 0.9})
+        items = client.get(f"/api/ingestion?q={name}", headers=admin_headers).json()["items"]
+        row = next(r for r in items if r["id"] == fid)
+        assert row["completeness"] is not None
+
+
+class TestVendorAutoAdd:
+    def test_auto_create_and_dedupe_from_extraction(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Vendor
+        from app.services.extraction_worker import _resolve_or_create_vendor
+        db = SessionLocal()
+        vid1 = _resolve_or_create_vendor(db, "Acme Global Pvt Ltd")
+        db.commit()
+        assert vid1 is not None
+        # a suffix/case variation normalizes to the same vendor — no duplicate
+        vid2 = _resolve_or_create_vendor(db, "ACME GLOBAL")
+        db.commit()
+        assert vid2 == vid1
+        assert db.query(Vendor).filter(Vendor.normalized_name == "acme global").count() == 1
+        assert _resolve_or_create_vendor(db, "   ") is None
+        db.close()
+
 
 class TestContractImport:
     CSV = (

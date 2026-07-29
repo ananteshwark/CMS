@@ -1,6 +1,21 @@
 """Manual serializers for API responses."""
 from .models import Contract, DuplicateCandidate, IngestionFile, User, Vendor
 
+# Register fields counted toward a contract's completeness score (vendor is
+# counted separately since it can be an id or a raw name).
+COMPLETENESS_FIELDS = [
+    "signing_entity", "vendor_address", "start_date", "end_date", "contract_tenure",
+    "department_id", "po_number", "contract_value", "iks_signing_authority",
+    "vendor_signing_authority", "contract_service", "service_summary",
+]
+
+
+def contract_completeness(c: Contract) -> float:
+    """Percentage of key register fields that are filled (0-100)."""
+    filled = sum(1 for f in COMPLETENESS_FIELDS if getattr(c, f) not in (None, ""))
+    filled += 1 if (c.vendor_id or c.vendor_name_raw) else 0
+    return round(100 * filled / (len(COMPLETENESS_FIELDS) + 1), 1)
+
 
 def user_out(u: User) -> dict:
     return {
@@ -13,7 +28,8 @@ def user_out(u: User) -> dict:
     }
 
 
-def ingestion_out(f: IngestionFile, min_confidence: float | None = None) -> dict:
+def ingestion_out(f: IngestionFile, min_confidence: float | None = None,
+                  completeness: float | None = None) -> dict:
     return {
         "id": f.id,
         "filename": f.filename,
@@ -31,6 +47,8 @@ def ingestion_out(f: IngestionFile, min_confidence: float | None = None) -> dict
         # the ingestion log can flag low-confidence extractions for retry.
         "min_confidence": min_confidence,
         "low_confidence": (min_confidence is not None and min_confidence < 0.8),
+        # Percentage of key register fields filled on the linked contract.
+        "completeness": completeness,
         "input_tokens": getattr(f, "input_tokens", None),
         "output_tokens": getattr(f, "output_tokens", None),
         "total_tokens": (

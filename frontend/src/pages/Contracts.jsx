@@ -144,7 +144,7 @@ export default function Contracts() {
       <table className="grid">
         <thead>
           <tr><th>#</th><th>Vendor</th><th>Service</th><th>Type</th><th>Tags</th><th>Department</th><th>PO</th>
-            <th>Start</th><th>End</th><th>Value</th><th>Status</th><th>Lifecycle</th></tr>
+            <th>Start</th><th>End</th><th>Value</th><th>Status</th><th>Lifecycle</th><th></th></tr>
         </thead>
         <tbody>
           {data.items.map((c) => (
@@ -167,6 +167,7 @@ export default function Contracts() {
               <td>{c.contract_value != null ? c.contract_value.toLocaleString('en-IN') : '—'}</td>
               <td><span className={`badge ${c.status}`}>{c.status}</span></td>
               <td><span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span></td>
+              <td><Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link></td>
             </tr>
           ))}
         </tbody>

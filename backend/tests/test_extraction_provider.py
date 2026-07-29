@@ -170,6 +170,23 @@ class TestLineItems:
         assert h["changes"][0]["pct_change"] == 20.0
 
 
+class TestTenure:
+    def test_tenure_from_dates_months_and_years(self):
+        import datetime
+        from app.services.dates import tenure_from_dates
+        assert tenure_from_dates(datetime.date(2025, 1, 1), datetime.date(2025, 12, 31)) == "1 Year"
+        assert tenure_from_dates(datetime.date(2025, 1, 1), datetime.date(2027, 12, 31)) == "3 Years"
+        assert tenure_from_dates(datetime.date(2025, 1, 1), datetime.date(2026, 6, 30)) == "18 Months"
+        assert tenure_from_dates(None, datetime.date(2025, 1, 1)) is None
+
+    def test_normalize_tenure_to_months_or_years(self):
+        from app.services.dates import normalize_tenure
+        assert normalize_tenure("24 months") == "2 Years"
+        assert normalize_tenure("18 months") == "18 Months"
+        assert normalize_tenure("1.5 years") == "18 Months"
+        assert normalize_tenure("banana") is None
+
+
 class TestClaudeBackend:
     def test_run_claude_parses_fenced_json_without_strict_schema(self, monkeypatch):
         """Claude no longer sends output_config json_schema (union-param limit);

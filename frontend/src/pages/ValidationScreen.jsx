@@ -27,6 +27,17 @@ export default function ValidationScreen() {
   const [rejecting, setRejecting] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [doc, setDoc] = useState(null)  // { url, contentType } — fetched with auth
+
+  // The document endpoint requires auth, which an <iframe src> can't send, so
+  // fetch it as an authenticated blob and preview the object URL instead.
+  useEffect(() => {
+    let objUrl = null
+    api.blobUrl(`/contracts/${srNo}/file`)
+      .then(({ url, contentType }) => { objUrl = url; setDoc({ url, contentType }) })
+      .catch(() => setDoc(null))
+    return () => { if (objUrl) URL.revokeObjectURL(objUrl) }
+  }, [srNo])
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
@@ -86,7 +97,15 @@ export default function ValidationScreen() {
       {message && <div className="success">{message}</div>}
       <div className="split">
         <div className="pane">
-          <iframe className="doc-preview" title="document" src={api.fileUrl(`/contracts/${srNo}/file`)} />
+          {doc && doc.contentType.startsWith('image/') ? (
+            <img className="doc-preview" alt="document" src={doc.url} style={{ objectFit: 'contain', background: '#f4f6f8' }} />
+          ) : doc ? (
+            <iframe className="doc-preview" title="document" src={doc.url} />
+          ) : (
+            <div className="doc-preview" style={{ display: 'grid', placeItems: 'center', color: '#7a8794' }}>
+              <span className="hint">Loading document preview…</span>
+            </div>
+          )}
           <p className="hint">Source: {contract.contract_link} · model {contract.extraction_model} · prompt v{contract.prompt_version}</p>
         </div>
         <div className="pane">

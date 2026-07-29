@@ -11,15 +11,51 @@ from ..models import (
     IngestionFile,
     IngestionStatus,
     PromptTemplate,
+    Vendor,
+    VendorAlias,
     utcnow,
 )
 from .extraction import ExtractionError, extract_contract_data
-from .dates import derive_dates, parse_date
+from .dates import derive_dates, normalize_tenure, parse_date, tenure_from_dates
 from .text_extraction import TextExtractionError, extract_text
+from .vendor_matching import normalize_vendor_name
 
 log = logging.getLogger(__name__)
 
 extraction_queue: "queue.Queue[int]" = queue.Queue()
+
+
+def _resolve_or_create_vendor(db, name: str | None) -> int | None:
+    """Match the extracted vendor name to a master vendor (by normalized name or
+    alias); create a new master vendor when none exists. Returns the vendor id."""
+    raw = (name or "").strip()
+    norm = normalize_vendor_name(raw)
+    if not norm:
+        return None
+    existing = (
+        db.query(Vendor)
+        .filter(Vendor.normalized_name == norm, Vendor.deleted_at.is_(None))
+        .first()
+    )
+    if existing:
+        return existing.id
+    alias = (
+        db.query(VendorAlias)
+        .join(Vendor, Vendor.id == VendorAlias.vendor_id)
+        .filter(VendorAlias.normalized_alias == norm, Vendor.deleted_at.is_(None))
+        .first()
+    )
+    if alias:
+        return alias.vendor_id
+    vendor = Vendor(name=raw, normalized_name=norm)
+    db.add(vendor)
+    db.flush()
+    from ..audit import log_action
+
+    log_action(db, "vendor", vendor.id, "AUTO_CREATE", user_id=None,
+               new_value=f"Auto-added from scanned contract: {raw}")
+    log.info("Auto-created vendor #%s from extraction: %s", vendor.id, raw)
+    return vendor.id
 
 
 def get_active_prompt(db) -> PromptTemplate | None:
@@ -78,18 +114,26 @@ def process_file(ingestion_id: int) -> None:
         start = parse_date(data.get("start_date"))
         end = parse_date(data.get("end_date"))
         start, end, derived = derive_dates(start, end, data.get("contract_tenure"))
+        # Tenure is always expressed in months/years: prefer the value computed
+        # from the dates, else normalize whatever was extracted.
+        tenure = tenure_from_dates(start, end) or normalize_tenure(data.get("contract_tenure"))
         if org_corrected:
             # Flag both parties for validator review (highlighted like derived fields;
             # field names match the validation form: vendor_name_raw, signing_entity)
             derived = sorted(set(derived) | {"signing_entity", "vendor_name_raw"})
 
+        # Vendor master auto-population: link (or create) a master vendor from the
+        # scanned contract so newly found vendors are added automatically.
+        vendor_id = _resolve_or_create_vendor(db, data.get("vendor"))
+
         contract = Contract(
             signing_entity=data.get("signing_entity"),
+            vendor_id=vendor_id,
             vendor_name_raw=data.get("vendor"),
             vendor_address=data.get("vendor_address"),
             start_date=start,
             end_date=end,
-            contract_tenure=data.get("contract_tenure"),
+            contract_tenure=tenure,
             po_number=data.get("po_number"),
             contract_value=data.get("contract_value"),
             currency=data.get("currency") or "INR",

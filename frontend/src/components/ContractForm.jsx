@@ -122,6 +122,13 @@ export default function ContractForm({ contract, form, setForm, departments, thr
   const removeLineItem = (idx) =>
     setForm({ ...form, line_items: lineItems.filter((_, i) => i !== idx) })
 
+  // Contract tenure is expressed only in Months or Years (a number + unit).
+  const tenureMatch = /(\d+(?:\.\d+)?)\s*(year|month)/i.exec(form.contract_tenure || '')
+  const tenureNum = tenureMatch ? tenureMatch[1] : ''
+  const tenureUnit = tenureMatch && /year/i.test(tenureMatch[2]) ? 'Years' : 'Months'
+  const setTenure = (num, unit) =>
+    setForm({ ...form, contract_tenure: num === '' || num == null ? null : `${num} ${unit}` })
+
   return (
     <div>
       <Field contract={contract} field="signing_entity" label="Signing Entity *" threshold={threshold}>
@@ -149,9 +156,17 @@ export default function ContractForm({ contract, form, setForm, departments, thr
           <input type="date" value={form.end_date || ''} onChange={set('end_date')} />
         </Field>
         <Field contract={contract} field="contract_tenure" label="Contract Tenure" threshold={threshold}>
-          <input value={form.contract_tenure || ''} onChange={set('contract_tenure')} placeholder="e.g. 3 years" />
+          <div className="toolbar" style={{ margin: 0 }}>
+            <input type="number" min="0" step="1" style={{ maxWidth: 90 }} value={tenureNum}
+              onChange={(e) => setTenure(e.target.value, tenureUnit)} placeholder="e.g. 24" />
+            <select value={tenureUnit} onChange={(e) => setTenure(tenureNum || '', e.target.value)}>
+              <option>Months</option>
+              <option>Years</option>
+            </select>
+          </div>
         </Field>
       </div>
+      <p className="hint">Tenure is recorded in months or years, and is recalculated from the start and end dates when both are set.</p>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div>

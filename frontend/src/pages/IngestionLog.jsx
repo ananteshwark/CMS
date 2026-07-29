@@ -62,7 +62,7 @@ export default function IngestionLog() {
       <table className="grid">
         <thead>
           <tr>
-            <th>File</th><th>Source</th><th>Subfolder</th><th>Status</th><th>Confidence</th><th>Tokens</th><th>Detected</th><th>Processed</th>
+            <th>File</th><th>Source</th><th>Subfolder</th><th>Status</th><th>Confidence</th><th>Completeness</th><th>Tokens</th><th>Detected</th><th>Processed</th>
             <th>Contract</th><th>Error / notes</th><th></th>
           </tr>
         </thead>
@@ -78,6 +78,14 @@ export default function IngestionLog() {
                   <span className={`badge ${f.low_confidence ? 'warn' : 'VALIDATED'}`}
                     title={f.low_confidence ? 'Low confidence — consider retrying (optionally with a more accurate model)' : ''}>
                     {(f.min_confidence * 100).toFixed(0)}%
+                  </span>
+                ) : '—'}
+              </td>
+              <td>
+                {f.completeness != null ? (
+                  <span title={`${f.completeness}% of key fields filled`}>
+                    <div className="progressbar"><div style={{ width: `${f.completeness}%` }} /></div>
+                    <span className="hint"> {f.completeness}%</span>
                   </span>
                 ) : '—'}
               </td>
