@@ -10,6 +10,7 @@ export default function SettingsPage() {
   const [departments, setDepartments] = useState([])
   const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'VALIDATOR' })
   const [newDept, setNewDept] = useState({ name: '', default_recipient_email: '' })
+  const [editDept, setEditDept] = useState(null)
   const [resetFor, setResetFor] = useState(null)   // user object being password-reset
   const [resetPw, setResetPw] = useState('')
   const [emailTestTo, setEmailTestTo] = useState('')
@@ -156,6 +157,27 @@ export default function SettingsPage() {
         default_recipient_email: newDept.default_recipient_email || null,
       })
       setNewDept({ name: '', default_recipient_email: '' })
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function saveDept() {
+    try {
+      await api.put(`/departments/${editDept.id}`, {
+        name: editDept.name,
+        default_recipient_email: editDept.default_recipient_email || null,
+        default_recipient_name: editDept.default_recipient_name || null,
+      })
+      setEditDept(null)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteDept(d) {
+    if (!confirm(`Delete department "${d.name}"? Existing contracts keep their data but lose this mapping.`)) return
+    setError(null)
+    try {
+      await api.del(`/departments/${d.id}`)
       load()
     } catch (e) { setError(e.message) }
   }
@@ -634,10 +656,43 @@ export default function SettingsPage() {
         <div className="pane card">
           <h3>Departments (master list)</h3>
           <table className="grid">
-            <thead><tr><th>Name</th><th>Default recipient</th></tr></thead>
+            <thead><tr><th>Name</th><th>Default recipient</th><th>Actions</th></tr></thead>
             <tbody>
               {departments.map((d) => (
-                <tr key={d.id}><td>{d.name}</td><td>{d.default_recipient_email || '—'}</td></tr>
+                editDept && editDept.id === d.id ? (
+                  <tr key={d.id}>
+                    <td>
+                      <input value={editDept.name}
+                        onChange={(e) => setEditDept({ ...editDept, name: e.target.value })} />
+                    </td>
+                    <td>
+                      <input placeholder="Default recipient email" value={editDept.default_recipient_email}
+                        onChange={(e) => setEditDept({ ...editDept, default_recipient_email: e.target.value })} />
+                    </td>
+                    <td>
+                      <div className="toolbar" style={{ margin: 0 }}>
+                        <button disabled={!editDept.name} onClick={saveDept}>Save</button>
+                        <button className="secondary" onClick={() => setEditDept(null)}>Cancel</button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={d.id}>
+                    <td>{d.name}</td>
+                    <td>{d.default_recipient_email || '—'}</td>
+                    <td>
+                      <div className="toolbar" style={{ margin: 0 }}>
+                        <button className="secondary" onClick={() => setEditDept({
+                          id: d.id,
+                          name: d.name,
+                          default_recipient_email: d.default_recipient_email || '',
+                          default_recipient_name: d.default_recipient_name || '',
+                        })}>Edit</button>
+                        <button className="danger" onClick={() => deleteDept(d)}>Remove</button>
+                      </div>
+                    </td>
+                  </tr>
+                )
               ))}
             </tbody>
           </table>

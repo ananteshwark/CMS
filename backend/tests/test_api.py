@@ -237,6 +237,29 @@ class TestVendorMerge:
         assert client.post(f"/api/vendors/merges/{batch}/undo", headers=admin_headers).status_code == 404
 
 
+class TestDepartments:
+    def test_update_and_soft_delete(self, client, admin_headers):
+        created = client.post("/api/departments", headers=admin_headers,
+                              json={"name": f"Dept-{uuid.uuid4().hex[:6]}"}).json()
+        did = created["id"]
+        # rename + set a default recipient
+        r = client.put(f"/api/departments/{did}", headers=admin_headers,
+                       json={"name": "Procurement", "default_recipient_email": "proc@example.com"})
+        assert r.status_code == 200, r.text
+        assert r.json()["name"] == "Procurement"
+        assert r.json()["default_recipient_email"] == "proc@example.com"
+        # reflected in the master list
+        listed = client.get("/api/departments", headers=admin_headers).json()
+        assert any(d["id"] == did and d["name"] == "Procurement" for d in listed)
+        # soft delete removes it from the list
+        assert client.delete(f"/api/departments/{did}", headers=admin_headers).status_code == 200
+        listed2 = client.get("/api/departments", headers=admin_headers).json()
+        assert not any(d["id"] == did for d in listed2)
+        # updating a deleted department 404s
+        assert client.put(f"/api/departments/{did}", headers=admin_headers,
+                          json={"name": "X"}).status_code == 404
+
+
 class TestManualContract:
     def test_create_and_validate(self, client, admin_headers):
         dept = client.post("/api/departments", headers=admin_headers, json={"name": f"Dept-{uuid.uuid4().hex[:6]}"}).json()
