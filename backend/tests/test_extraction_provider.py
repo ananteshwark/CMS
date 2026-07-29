@@ -170,6 +170,53 @@ class TestLineItems:
         assert h["changes"][0]["pct_change"] == 20.0
 
 
+class TestClaudeBackend:
+    def test_run_claude_parses_fenced_json_without_strict_schema(self, monkeypatch):
+        """Claude no longer sends output_config json_schema (union-param limit);
+        it must parse the fenced JSON from the prompt-instructed response."""
+        from app.services import claude_extractor as ce
+
+        class _Usage:
+            input_tokens = 10
+            output_tokens = 5
+
+        class _Block:
+            type = "text"
+            text = ('```json\n{"data": {"vendor": "V", "line_items": '
+                    '[{"item": "Lic", "unit_rate": 100}]}, '
+                    '"confidence": {"vendor": 0.9}}\n```')
+
+        class _Resp:
+            stop_reason = "end_turn"
+            model = "claude-x"
+            usage = _Usage()
+            content = [_Block()]
+
+        class _Stream:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def get_final_message(self):
+                return _Resp()
+
+        class _Client:
+            class messages:
+                @staticmethod
+                def stream(**kw):
+                    assert "output_config" not in kw  # strict schema no longer sent
+                    return _Stream()
+
+        monkeypatch.setattr(ce, "_client", lambda key: _Client())
+        out = ce.run_claude("prompt", "claude-x", "sk-test")
+        assert out["data"]["vendor"] == "V"
+        assert out["data"]["line_items"][0]["unit_rate"] == 100.0
+        assert out["data"]["currency"] == "INR"          # defaulted by finalize
+        assert out["usage"]["input_tokens"] == 10
+
+
 class TestCommonHelpers:
     def test_parse_json_strips_code_fence(self):
         assert parse_json('```json\n{"a": 1}\n```') == {"a": 1}

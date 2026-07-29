@@ -1,15 +1,17 @@
 """Contract data extraction via the Anthropic Claude API (Module 2).
 
-Uses structured outputs (output_config.format json_schema) so the response is
-guaranteed to be valid JSON matching the register schema, with a parallel
-per-field confidence object. Retries with exponential backoff.
+Relies on the explicit JSON-shape instruction the dispatcher appends to the
+prompt (plus a fence-tolerant parser and shape validation in `finalize_result`)
+rather than a strict `output_config` json_schema. Claude's structured-output
+compiler caps schemas at 16 union/nullable parameters, and the register — with
+its scalar fields plus the nullable line-item sub-fields — exceeds that, so the
+schema is used only for the other providers. Retries with exponential backoff.
 
 Shared field list / schema / prompt assembly live in `extraction_common`; the
 provider dispatcher is in `extraction.py`. `build_extraction_prompt`,
 `EXTRACTION_SCHEMA`, `EXTRACTED_FIELDS` and `ExtractionError` are re-exported
 here for backward compatibility.
 """
-import json
 import logging
 
 import anthropic
@@ -21,6 +23,7 @@ from .extraction_common import (  # re-exported for backward compatibility
     ExtractionError,
     build_extraction_prompt,
     finalize_result,
+    parse_json,
     retry_call,
     usage_from,
 )
@@ -49,7 +52,6 @@ def run_claude(prompt: str, model: str, api_key: str | None) -> dict:
         with client.messages.stream(
             model=model,
             max_tokens=settings.CLAUDE_MAX_TOKENS,
-            output_config={"format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA}},
             messages=[{"role": "user", "content": prompt}],
         ) as stream:
             response = stream.get_final_message()
@@ -59,12 +61,12 @@ def run_claude(prompt: str, model: str, api_key: str | None) -> dict:
         if response.stop_reason == "max_tokens":
             raise ExtractionError("Extraction output truncated (max_tokens)")
 
-        text = next(b.text for b in response.content if b.type == "text")
+        text = next((b.text for b in response.content if b.type == "text"), "")
         usage = usage_from(
             getattr(response.usage, "input_tokens", None),
             getattr(response.usage, "output_tokens", None),
         )
-        return finalize_result(json.loads(text), response.model, usage)
+        return finalize_result(parse_json(text), response.model, usage)
 
     try:
         return retry_call(
