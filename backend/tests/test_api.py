@@ -81,6 +81,37 @@ class TestUserManagement:
         assert client.get("/api/dashboard", headers=h).status_code == 200
 
 
+class TestDashboardActiveValue:
+    def test_department_value_counts_only_active_contracts(self, client, admin_headers):
+        import datetime
+        import uuid
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, Department
+        today = datetime.date.today()
+        db = SessionLocal()
+        dept = Department(name=f"ActiveVal-{uuid.uuid4().hex[:6]}")
+        db.add(dept); db.flush()
+        did = dept.id
+        # active validated (future end) -> counts
+        db.add(Contract(vendor_name_raw="A", department_id=did, status=ContractStatus.VALIDATED,
+                        end_date=today + datetime.timedelta(days=30), contract_value=100,
+                        raw_extracted={}, confidence={}))
+        # validated but expired (past end) -> excluded
+        db.add(Contract(vendor_name_raw="B", department_id=did, status=ContractStatus.VALIDATED,
+                        end_date=today - datetime.timedelta(days=5), contract_value=1000,
+                        raw_extracted={}, confidence={}))
+        # pending (not validated) -> excluded
+        db.add(Contract(vendor_name_raw="C", department_id=did, status=ContractStatus.PENDING_VALIDATION,
+                        end_date=today + datetime.timedelta(days=30), contract_value=500,
+                        raw_extracted={}, confidence={}))
+        db.commit(); db.close()
+
+        data = client.get("/api/dashboard", headers=admin_headers).json()
+        row = next(d for d in data["departments"] if d["name"] == dept.name)
+        assert row["contract_count"] == 1
+        assert row["total_value"] == 100.0
+
+
 class TestAudit:
     def test_global_audit_records_user_actions(self, client, admin_headers):
         # creating a user writes an audit row

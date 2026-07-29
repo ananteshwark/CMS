@@ -124,13 +124,23 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
             groups.setdefault(key, []).append(contract_out(c))
         return groups
 
+    # Value/count by department for ACTIVE contracts only: validated and whose
+    # end date has not passed (a null end date = no expiry = still active). The
+    # conditions live in the outer-join ON clause so departments with no active
+    # contracts still appear with a zero total.
     dept_stats = (
         db.query(
             Department.name,
             func.count(Contract.sr_no),
             func.coalesce(func.sum(Contract.contract_value), 0),
         )
-        .outerjoin(Contract, (Contract.department_id == Department.id) & Contract.deleted_at.is_(None))
+        .outerjoin(
+            Contract,
+            (Contract.department_id == Department.id)
+            & Contract.deleted_at.is_(None)
+            & (Contract.status == ContractStatus.VALIDATED)
+            & (Contract.end_date.is_(None) | (Contract.end_date >= today)),
+        )
         .filter(Department.deleted_at.is_(None))
         .group_by(Department.name)
         .all()

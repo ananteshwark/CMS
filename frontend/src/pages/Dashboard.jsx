@@ -199,7 +199,7 @@ export default function Dashboard() {
           />
         </div>
         <div className="pane card">
-          <h3>Contracts by department</h3>
+          <h3>Active contracts by department</h3>
           <BarChart
             data={(data.departments || []).map((d) => ({ label: d.name, value: d.contract_count }))}
           />
@@ -207,7 +207,8 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>Contract value by department</h3>
+        <h3>Active contract value by department</h3>
+        <p className="hint">Validated contracts whose end date has not passed.</p>
         <BarChart
           data={(data.departments || []).map((d) => ({ label: d.name, value: d.total_value }))}
           format={inr}
@@ -244,7 +245,7 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>Department-wise contracts &amp; value</h3>
+        <h3>Active contracts &amp; value by department</h3>
         <table className="grid">
           <thead><tr><th>Department</th><th>Contracts</th><th>Total value</th></tr></thead>
           <tbody>
