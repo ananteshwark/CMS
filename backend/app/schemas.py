@@ -76,6 +76,7 @@ class ContractUpdate(BaseModel):
     service_summary: str | None = None
     payment_term: str | None = None
     notice_period: str | None = None
+    line_items: list[dict] | None = None
     contract_type: str | None = None
 
 

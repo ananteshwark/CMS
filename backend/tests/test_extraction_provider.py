@@ -124,6 +124,52 @@ class TestRegisterFields:
         assert got["notice_period"] == "90 days"
 
 
+class TestLineItems:
+    def test_schema_has_line_items_array_and_cleaner(self):
+        from app.services.extraction_common import EXTRACTION_SCHEMA, clean_line_items
+        data = EXTRACTION_SCHEMA["properties"]["data"]
+        assert data["properties"]["line_items"]["type"] == "array"
+        assert "line_items" in data["required"]
+        # confidence stays keyed by scalar fields only
+        assert "line_items" not in EXTRACTION_SCHEMA["properties"]["confidence"]["properties"]
+        rows = clean_line_items([
+            {"item": "Licence", "unit": "per seat", "quantity": "10", "unit_rate": "100", "amount": "1000"},
+            {"item": "  ", "unit_rate": None, "amount": None},   # empty → dropped
+        ])
+        assert len(rows) == 1
+        assert rows[0]["quantity"] == 10.0 and rows[0]["unit_rate"] == 100.0
+
+    def test_line_items_round_trip(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="LineVendor", status=ContractStatus.PENDING_VALIDATION,
+                     raw_extracted={}, confidence={})
+        db.add(c); db.commit(); sr = c.sr_no; db.close()
+        items = [{"item": "Annual licence", "unit": "per seat", "quantity": 5, "unit_rate": 200, "amount": 1000}]
+        r = client.put(f"/api/contracts/{sr}", headers=admin_headers, json={"line_items": items})
+        assert r.status_code == 200, r.text
+        got = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+        assert got["line_items"][0]["unit_rate"] == 200
+
+    def test_vendor_year_on_year_rate_history(self):
+        import datetime
+        from types import SimpleNamespace
+        from app.api.vendors_api import _line_item_rate_history
+        contracts = [
+            SimpleNamespace(start_date=datetime.date(2023, 1, 1),
+                            line_items=[{"item": "Annual Licence", "unit": "per seat", "unit_rate": 100}]),
+            SimpleNamespace(start_date=datetime.date(2024, 1, 1),
+                            line_items=[{"item": "annual licence", "unit": "per seat", "unit_rate": 120}]),
+        ]
+        hist = _line_item_rate_history(contracts)
+        assert len(hist) == 1  # matched across years by normalized name
+        h = hist[0]
+        assert h["rates_by_year"] == {"2023": 100.0, "2024": 120.0}
+        assert h["latest_pct_change"] == 20.0
+        assert h["changes"][0]["pct_change"] == 20.0
+
+
 class TestCommonHelpers:
     def test_parse_json_strips_code_fence(self):
         assert parse_json('```json\n{"a": 1}\n```') == {"a": 1}

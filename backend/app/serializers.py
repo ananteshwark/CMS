@@ -92,6 +92,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
     }
     if detail:
         out.update({
+            "line_items": c.line_items or [],
             "raw_extracted": c.raw_extracted,
             "extraction_model": c.extraction_model,
             "prompt_version": c.prompt_version,

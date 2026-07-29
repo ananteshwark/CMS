@@ -14,7 +14,12 @@ export default function VendorHistory() {
   if (error) return <div className="error">{error}</div>
   if (!data) return <p>Loading…</p>
 
-  const { vendor, contracts, totals_per_year, renewal_chains, audit } = data
+  const { vendor, contracts, totals_per_year, line_item_rate_history, renewal_chains, audit } = data
+
+  const rateHistory = line_item_rate_history || []
+  const rateYears = [...new Set(rateHistory.flatMap((h) => Object.keys(h.rates_by_year)))].sort()
+  const fmt = (n) => (n != null ? n.toLocaleString('en-IN') : '—')
+  const pctClass = (p) => (p == null ? '' : p > 0 ? 'REJECTED' : p < 0 ? 'VALIDATED' : '')
 
   const statusLabel = (c) =>
     c.display_status.startsWith('EXPIRING_IN')
@@ -83,6 +88,44 @@ export default function VendorHistory() {
           ))}
         </div>
       </div>
+
+      {rateHistory.length > 0 && (
+        <div className="card">
+          <h3>Unit rate changes year on year</h3>
+          <p className="hint">
+            Line items matched by name across this vendor&apos;s contracts, by contract start year.
+            ▲ marks an increase vs the previous year with data, ▼ a decrease.
+          </p>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>Item</th><th>Unit</th>
+                  {rateYears.map((y) => <th key={y}>{y}</th>)}
+                  <th>Latest change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rateHistory.map((h, i) => (
+                  <tr key={i}>
+                    <td>{h.item || '—'}</td>
+                    <td>{h.unit || '—'}</td>
+                    {rateYears.map((y) => <td key={y}>{fmt(h.rates_by_year[y])}</td>)}
+                    <td>
+                      {h.latest_pct_change == null ? '—' : (
+                        <span className={`badge ${pctClass(h.latest_pct_change)}`}>
+                          {h.latest_pct_change > 0 ? '▲ ' : h.latest_pct_change < 0 ? '▼ ' : ''}
+                          {Math.abs(h.latest_pct_change)}%
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <h3>Audit history</h3>

@@ -26,6 +26,7 @@ _ADD_COLUMNS = [
     ("ingestion_files", "output_tokens", "INTEGER"),
     ("contracts", "payment_term", "VARCHAR(500)"),
     ("contracts", "notice_period", "VARCHAR(255)"),
+    ("contracts", "line_items", "JSON"),
 ]
 
 

@@ -209,6 +209,10 @@ class Contract(Base):
     # termination notice period (e.g. "30 days") stated in the contract.
     payment_term: Mapped[str | None] = mapped_column(String(500), nullable=True)
     notice_period: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Priced line items / rate card: list of
+    # {item, unit, quantity, unit_rate, amount}. Drives per-line unit rates and
+    # the vendor year-on-year rate history.
+    line_items: Mapped[list | None] = mapped_column(JSON, default=list)
     contract_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Category of contract (NDA, MSA, SOW, Lease, …) — free value from an
     # admin-configured vocabulary; used for grouping and filtering.

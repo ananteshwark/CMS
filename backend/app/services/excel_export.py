@@ -57,6 +57,38 @@ def contracts_to_register_xlsx(contracts, title: str = "Contract Register") -> b
     for idx, _ in enumerate(REGISTER_COLUMNS, start=1):
         ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = 22
 
+    _append_line_items_sheet(wb, contracts)
+
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+LINE_ITEM_COLUMNS = ["Sr No", "Vendor", "Item", "Unit", "Quantity", "Unit Rate", "Amount"]
+
+
+def _append_line_items_sheet(wb: Workbook, contracts) -> None:
+    """Add a 'Line Items' worksheet flattening every contract's priced rows, so
+    unit rates export alongside the register."""
+    ws = wb.create_sheet("Line Items")
+    ws.append(LINE_ITEM_COLUMNS)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+
+    for c in contracts:
+        vendor = c.vendor.name if c.vendor else c.vendor_name_raw
+        for li in (c.line_items or []):
+            if not isinstance(li, dict):
+                continue
+            ws.append([
+                c.sr_no,
+                vendor,
+                li.get("item"),
+                li.get("unit"),
+                li.get("quantity"),
+                li.get("unit_rate"),
+                li.get("amount"),
+            ])
+
+    for idx, _ in enumerate(LINE_ITEM_COLUMNS, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = 20

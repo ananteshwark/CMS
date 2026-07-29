@@ -25,6 +25,13 @@ Rules:
   (e.g. "Net 30", "50% advance, 50% on delivery", "within 45 days of invoice").
 - notice_period: the notice period required to terminate or not renew the
   contract, verbatim if possible (e.g. "30 days", "90 days written notice").
+- line_items: an array of the contract's priced line items / rate-card rows.
+  Each row is an object with "item" (what is being charged for), "unit" (the unit
+  of measure the rate applies to, e.g. "per licence", "per hour", "per month"),
+  "quantity", "unit_rate" (the price per unit), and "amount" (the line total,
+  usually quantity x unit_rate). Capture every priced row from pricing tables,
+  schedules, or annexures. Numbers must be plain numbers (no symbols or commas).
+  Use an empty array if the document has no itemized pricing.
 - For every field, also provide a confidence score between 0 and 1 in the
   "confidence" object (1 = explicitly and unambiguously stated, 0 = not found).
   Use the same key names as the data fields.

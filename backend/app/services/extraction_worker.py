@@ -99,6 +99,7 @@ def process_file(ingestion_id: int) -> None:
             service_summary=data.get("service_summary"),
             payment_term=data.get("payment_term"),
             notice_period=data.get("notice_period"),
+            line_items=data.get("line_items") or [],
             contract_link=record.path,  # auto-filled by the system, never extracted
             status=ContractStatus.PENDING_VALIDATION,
             raw_extracted=data,

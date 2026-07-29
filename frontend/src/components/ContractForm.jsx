@@ -110,6 +110,18 @@ export function VendorPicker({ value, rawName, onPick, onCreate }) {
 export default function ContractForm({ contract, form, setForm, departments, threshold = 0.8 }) {
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value === '' ? null : e.target.value })
 
+  const lineItems = form.line_items || []
+  const setLineItem = (idx, field, numeric) => (e) => {
+    const raw = e.target.value
+    const value = raw === '' ? null : (numeric ? Number(raw) : raw)
+    const items = lineItems.map((li, i) => (i === idx ? { ...li, [field]: value } : li))
+    setForm({ ...form, line_items: items })
+  }
+  const addLineItem = () =>
+    setForm({ ...form, line_items: [...lineItems, { item: '', unit: '', quantity: null, unit_rate: null, amount: null }] })
+  const removeLineItem = (idx) =>
+    setForm({ ...form, line_items: lineItems.filter((_, i) => i !== idx) })
+
   return (
     <div>
       <Field contract={contract} field="signing_entity" label="Signing Entity *" threshold={threshold}>
@@ -187,6 +199,31 @@ export default function ContractForm({ contract, form, setForm, departments, thr
         <Field contract={contract} field="notice_period" label="Notice Period" threshold={threshold}>
           <input value={form.notice_period || ''} onChange={set('notice_period')} placeholder="e.g. 30 days" />
         </Field>
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <label>Line items — unit rates</label>
+        <table className="grid">
+          <thead>
+            <tr><th>Item</th><th>Unit</th><th>Qty</th><th>Unit rate</th><th>Amount</th><th /></tr>
+          </thead>
+          <tbody>
+            {lineItems.map((li, idx) => (
+              <tr key={idx}>
+                <td><input value={li.item || ''} onChange={setLineItem(idx, 'item', false)} /></td>
+                <td><input value={li.unit || ''} onChange={setLineItem(idx, 'unit', false)} placeholder="per licence" /></td>
+                <td><input type="number" step="any" value={li.quantity ?? ''} onChange={setLineItem(idx, 'quantity', true)} /></td>
+                <td><input type="number" step="any" value={li.unit_rate ?? ''} onChange={setLineItem(idx, 'unit_rate', true)} /></td>
+                <td><input type="number" step="any" value={li.amount ?? ''} onChange={setLineItem(idx, 'amount', true)} /></td>
+                <td><button type="button" className="danger" onClick={() => removeLineItem(idx)}>×</button></td>
+              </tr>
+            ))}
+            {lineItems.length === 0 && (
+              <tr><td colSpan={6} className="hint">No line items — add rows to record unit rates.</td></tr>
+            )}
+          </tbody>
+        </table>
+        <button type="button" className="secondary" style={{ marginTop: 6 }} onClick={addLineItem}>+ Add line item</button>
       </div>
     </div>
   )

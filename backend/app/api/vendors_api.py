@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy import func
@@ -231,6 +233,65 @@ def undo_merge(
     return {"restored": restored, "count": len(logs)}
 
 
+def _normalize_item(name: str) -> str:
+    """Loose key for matching the 'same' line item across a vendor's contracts:
+    lowercase, drop punctuation, collapse whitespace."""
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", (name or "").lower())).strip()
+
+
+def _line_item_rate_history(contracts) -> list[dict]:
+    """Year-on-year unit-rate history, matching line items by normalized name
+    across all of the vendor's contracts. `contracts` must be ordered oldest to
+    newest so the latest label/unit/rate wins for a given year.
+
+    Returns a list of {item, unit, rates_by_year, changes, latest_pct_change},
+    only for items that carry a unit rate in at least one year.
+    """
+    groups: dict[str, dict] = {}
+    for c in contracts:
+        if c.start_date is None:
+            continue
+        year = str(c.start_date.year)
+        for li in (c.line_items or []):
+            if not isinstance(li, dict):
+                continue
+            rate = li.get("unit_rate")
+            if rate is None:
+                continue
+            try:
+                rate = float(rate)
+            except (TypeError, ValueError):
+                continue
+            key = _normalize_item(li.get("item") or "")
+            if not key:
+                continue
+            g = groups.setdefault(key, {"item": None, "unit": None, "rates_by_year": {}})
+            g["item"] = li.get("item") or g["item"]      # newest label wins (ascending order)
+            g["unit"] = li.get("unit") or g["unit"]
+            g["rates_by_year"][year] = rate               # newest contract in the year wins
+
+    history = []
+    for g in groups.values():
+        years = sorted(g["rates_by_year"])
+        changes = []
+        for prev, curr in zip(years, years[1:]):
+            fr, to = g["rates_by_year"][prev], g["rates_by_year"][curr]
+            pct = round((to - fr) / fr * 100, 1) if fr else None
+            changes.append({"from_year": prev, "to_year": curr,
+                            "from_rate": fr, "to_rate": to, "pct_change": pct})
+        history.append({
+            "item": g["item"],
+            "unit": g["unit"],
+            "rates_by_year": g["rates_by_year"],
+            "changes": changes,
+            "latest_pct_change": changes[-1]["pct_change"] if changes else None,
+        })
+    # Items with the most recent movement first, then alphabetically
+    history.sort(key=lambda h: (h["latest_pct_change"] is None,
+                                -abs(h["latest_pct_change"] or 0), h["item"] or ""))
+    return history
+
+
 def _vendor_history(db: Session, vendor: Vendor) -> dict:
     contracts = (
         db.query(Contract)
@@ -282,6 +343,7 @@ def _vendor_history(db: Session, vendor: Vendor) -> dict:
             for c in contracts
         ],
         "totals_per_year": totals_per_year,
+        "line_item_rate_history": _line_item_rate_history(contracts),
         "renewal_chains": list(threads.values()),
         "audit": [
             {

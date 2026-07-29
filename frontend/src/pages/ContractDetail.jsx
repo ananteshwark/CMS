@@ -309,6 +309,28 @@ export default function ContractDetail() {
               {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
             </tbody>
           </table>
+
+          {c.line_items && c.line_items.length > 0 && (
+            <div className="card" style={{ marginTop: 12 }}>
+              <h3>Line items — unit rates</h3>
+              <table className="grid">
+                <thead>
+                  <tr><th>Item</th><th>Unit</th><th>Qty</th><th>Unit rate</th><th>Amount</th></tr>
+                </thead>
+                <tbody>
+                  {c.line_items.map((li, i) => (
+                    <tr key={i}>
+                      <td>{li.item || '—'}</td>
+                      <td>{li.unit || '—'}</td>
+                      <td>{li.quantity != null ? li.quantity.toLocaleString('en-IN') : '—'}</td>
+                      <td>{li.unit_rate != null ? `${c.currency || ''} ${li.unit_rate.toLocaleString('en-IN')}` : '—'}</td>
+                      <td>{li.amount != null ? `${c.currency || ''} ${li.amount.toLocaleString('en-IN')}` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         <div className="pane">

@@ -32,6 +32,27 @@ EXTRACTED_FIELDS = [
 ]
 
 _STRING_OR_NULL = {"type": ["string", "null"]}
+_NUMBER_OR_NULL = {"type": ["number", "null"]}
+
+# A single priced line item / rate-card row within a contract. `unit` is the
+# unit of measure the rate applies to (e.g. "per licence", "per hour", "per
+# month"); amount is the line total (typically quantity x unit_rate).
+LINE_ITEM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "item": _STRING_OR_NULL,
+        "unit": _STRING_OR_NULL,
+        "quantity": _NUMBER_OR_NULL,
+        "unit_rate": _NUMBER_OR_NULL,
+        "amount": _NUMBER_OR_NULL,
+    },
+    "required": ["item", "unit", "quantity", "unit_rate", "amount"],
+    "additionalProperties": False,
+}
+
+# Data properties = the scalar register fields plus the line_items array.
+# `confidence` stays keyed by the scalar fields only (EXTRACTED_FIELDS).
+_DATA_FIELDS = EXTRACTED_FIELDS + ["line_items"]
 
 EXTRACTION_SCHEMA = {
     "type": "object",
@@ -47,7 +68,7 @@ EXTRACTION_SCHEMA = {
                 "contract_tenure": _STRING_OR_NULL,
                 "department": _STRING_OR_NULL,
                 "po_number": _STRING_OR_NULL,
-                "contract_value": {"type": ["number", "null"]},
+                "contract_value": _NUMBER_OR_NULL,
                 "currency": _STRING_OR_NULL,
                 "iks_signing_authority": _STRING_OR_NULL,
                 "vendor_signing_authority": _STRING_OR_NULL,
@@ -55,8 +76,9 @@ EXTRACTION_SCHEMA = {
                 "service_summary": _STRING_OR_NULL,
                 "payment_term": _STRING_OR_NULL,
                 "notice_period": _STRING_OR_NULL,
+                "line_items": {"type": "array", "items": LINE_ITEM_SCHEMA},
             },
-            "required": EXTRACTED_FIELDS,
+            "required": _DATA_FIELDS,
             "additionalProperties": False,
         },
         "confidence": {
@@ -103,10 +125,48 @@ def build_extraction_prompt(template: str, document_text: str, org_entities: str
 JSON_FORMAT_INSTRUCTION = (
     "\n\nReturn ONLY a JSON object with exactly two keys: \"data\" and \"confidence\". "
     "\"data\" contains these fields (use null when a value is not present in the "
-    "document; never guess): " + ", ".join(EXTRACTED_FIELDS) + ". \"confidence\" "
-    "contains the same field names, each a number from 0 to 1 indicating your "
-    "confidence in that value. Do not include any prose outside the JSON."
+    "document; never guess): " + ", ".join(EXTRACTED_FIELDS) + ". \"data\" also "
+    "contains \"line_items\": an array of the contract's priced line items / "
+    "rate-card rows, each an object with \"item\" (description), \"unit\" (the unit "
+    "of measure the rate applies to, e.g. per licence/hour/month), \"quantity\", "
+    "\"unit_rate\", and \"amount\" (the line total). Use an empty array when the "
+    "document has no itemized pricing; use null for any line field not stated. "
+    "\"confidence\" contains the scalar field names (not line_items), each a number "
+    "from 0 to 1 indicating your confidence in that value. Do not include any prose "
+    "outside the JSON."
 )
+
+
+def clean_line_items(raw) -> list:
+    """Coerce the model's line_items into a list of {item, unit, quantity,
+    unit_rate, amount} dicts, dropping empty rows and non-numeric numbers."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        item = (row.get("item") or "").strip() if isinstance(row.get("item"), str) else row.get("item")
+        cleaned = {
+            "item": item or None,
+            "unit": (row.get("unit") or None),
+            "quantity": _num(row.get("quantity")),
+            "unit_rate": _num(row.get("unit_rate")),
+            "amount": _num(row.get("amount")),
+        }
+        # Skip fully-empty rows (no description and no numbers)
+        if cleaned["item"] or cleaned["unit_rate"] is not None or cleaned["amount"] is not None:
+            out.append(cleaned)
+    return out
+
+
+def _num(v):
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def finalize_result(parsed: dict, model: str, usage: dict | None = None) -> dict:
@@ -120,6 +180,7 @@ def finalize_result(parsed: dict, model: str, usage: dict | None = None) -> dict
     data = parsed.get("data") or {}
     if data.get("currency") in (None, ""):
         data["currency"] = "INR"
+    data["line_items"] = clean_line_items(data.get("line_items"))
     return {
         "data": data,
         "confidence": parsed.get("confidence", {}),
