@@ -11,6 +11,7 @@ from ..models import (
     IngestionFile,
     IngestionStatus,
     PromptTemplate,
+    Tag,
     Vendor,
     VendorAlias,
     utcnow,
@@ -56,6 +57,28 @@ def _resolve_or_create_vendor(db, name: str | None) -> int | None:
                new_value=f"Auto-added from scanned contract: {raw}")
     log.info("Auto-created vendor #%s from extraction: %s", vendor.id, raw)
     return vendor.id
+
+
+def _apply_ai_tags(db, contract, tag_names) -> None:
+    """Link the AI-suggested tags to the contract, matching existing tags by
+    name (case-insensitive) and creating new ones as needed."""
+    if not isinstance(tag_names, list):
+        return
+    existing = {t.name.lower(): t for t in db.query(Tag).filter(Tag.deleted_at.is_(None)).all()}
+    current = {t.id for t in contract.tags}
+    for raw in tag_names:
+        name = (raw or "").strip()[:80] if isinstance(raw, str) else ""
+        if not name:
+            continue
+        tag = existing.get(name.lower())
+        if tag is None:
+            tag = Tag(name=name)
+            db.add(tag)
+            db.flush()
+            existing[name.lower()] = tag
+        if tag.id not in current:
+            contract.tags.append(tag)
+            current.add(tag.id)
 
 
 def get_active_prompt(db) -> PromptTemplate | None:
@@ -143,6 +166,7 @@ def process_file(ingestion_id: int) -> None:
             service_summary=data.get("service_summary"),
             payment_term=data.get("payment_term"),
             notice_period=data.get("notice_period"),
+            contract_type=data.get("contract_type"),
             line_items=data.get("line_items") or [],
             contract_link=record.path,  # auto-filled by the system, never extracted
             status=ContractStatus.PENDING_VALIDATION,
@@ -156,6 +180,7 @@ def process_file(ingestion_id: int) -> None:
         )
         db.add(contract)
         db.flush()
+        _apply_ai_tags(db, contract, data.get("tags"))
         if org_corrected:
             from ..audit import log_action
 

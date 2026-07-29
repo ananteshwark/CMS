@@ -32,6 +32,13 @@ Rules:
   usually quantity x unit_rate). Capture every priced row from pricing tables,
   schedules, or annexures. Numbers must be plain numbers (no symbols or commas).
   Use an empty array if the document has no itemized pricing.
+- contract_type: classify the document into the single best-fitting contract
+  category (e.g. NDA, MSA, SOW, Service Agreement, Purchase Order, Lease,
+  License, Amendment, Renewal). A preferred list is provided below; use null
+  if none fit.
+- tags: 2-5 short lowercase keyword labels that describe the contract (its
+  domain, nature, or notable attributes), reusing the existing tags provided
+  below where they apply.
 - For every field, also provide a confidence score between 0 and 1 in the
   "confidence" object (1 = explicitly and unambiguously stated, 0 = not found).
   Use the same key names as the data fields.

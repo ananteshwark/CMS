@@ -107,6 +107,16 @@ class TestRegisterFields:
             assert field in EXTRACTION_SCHEMA["properties"]["data"]["properties"]
             assert field in EXTRACTION_SCHEMA["properties"]["data"]["required"]
 
+    def test_contract_type_and_tags_in_schema(self):
+        from app.services.extraction_common import EXTRACTION_SCHEMA, EXTRACTED_FIELDS, clean_tags
+        data = EXTRACTION_SCHEMA["properties"]["data"]
+        assert "contract_type" in EXTRACTED_FIELDS  # scalar → gets a confidence
+        assert data["properties"]["contract_type"]["type"] == ["string", "null"]
+        assert data["properties"]["tags"]["type"] == "array"
+        assert "tags" in data["required"] and "contract_type" in data["required"]
+        # tags cleaner dedupes (case-insensitive), trims, and caps
+        assert clean_tags(["Legal", "legal", " urgent ", 5, ""]) == ["Legal", "urgent"]
+
     def test_new_fields_round_trip_through_update_and_serializer(self, client, admin_headers):
         from app.database import SessionLocal
         from app.models import Contract, ContractStatus

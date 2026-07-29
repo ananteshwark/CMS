@@ -62,9 +62,35 @@ def _resolve_config():
             model = settings.CLAUDE_MODEL
         base_url = (get_setting(db, base_setting) or None) if base_setting else None
         org_entities = get_setting(db, "organization_entities")
-        return provider, api_key, model, base_url, org_entities
+        classification = _classification_guidance(db, get_setting)
+        return provider, api_key, model, base_url, org_entities, classification
     finally:
         db.close()
+
+
+def _classification_guidance(db, get_setting) -> str:
+    """Prompt guidance for contract_type + tags: the admin's contract-type
+    vocabulary and the existing tag names, so the model reuses known values."""
+    from ..models import Tag
+
+    types_raw = get_setting(db, "contract_types") or ""
+    types = [t.strip() for t in types_raw.replace("\n", ",").split(",") if t.strip()]
+    tag_names = [t.name for t in db.query(Tag).filter(Tag.deleted_at.is_(None)).all()]
+
+    parts = []
+    if types:
+        parts.append(
+            "For contract_type, choose the single best-fitting value from this list "
+            "(or null if none fit): " + ", ".join(types) + "."
+        )
+    else:
+        parts.append("For contract_type, give the single best document/contract category, or null.")
+    if tag_names:
+        parts.append(
+            "For tags, prefer reusing these existing tags where they apply: "
+            + ", ".join(tag_names) + "; add new short labels only when needed."
+        )
+    return "\n" + "\n".join(parts)
 
 
 def extract_contract_data(document_text: str, prompt_template: str) -> dict:
@@ -73,9 +99,9 @@ def extract_contract_data(document_text: str, prompt_template: str) -> dict:
     Returns {"data": {...}, "confidence": {...}, "model": "..."}.
     Raises ExtractionError on failure.
     """
-    provider, api_key, model, base_url, org_entities = _resolve_config()
+    provider, api_key, model, base_url, org_entities, classification = _resolve_config()
     prompt = build_extraction_prompt(prompt_template, document_text, org_entities)
-    prompt += JSON_FORMAT_INSTRUCTION
+    prompt += JSON_FORMAT_INSTRUCTION + classification
     log.info("Extracting with provider=%s model=%s", provider, model)
     backend = _backend(provider)
     if provider == "custom":

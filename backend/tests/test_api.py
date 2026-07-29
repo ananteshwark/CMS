@@ -406,6 +406,25 @@ class TestVendorAutoAdd:
         db.close()
 
 
+class TestAITags:
+    def test_apply_ai_tags_matches_and_creates(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, Tag
+        from app.services.extraction_worker import _apply_ai_tags
+        db = SessionLocal()
+        db.add(Tag(name="Legal")); db.commit()
+        c = Contract(vendor_name_raw="TagVendor", status=ContractStatus.PENDING_VALIDATION,
+                     raw_extracted={}, confidence={})
+        db.add(c); db.flush()
+        _apply_ai_tags(db, c, ["legal", "high-value", "legal"])  # match existing (ci) + create + dup
+        db.commit()
+        names = sorted(t.name for t in c.tags)
+        assert names == ["Legal", "high-value"]
+        # the existing "Legal" tag was reused, not duplicated
+        assert db.query(Tag).filter(Tag.name == "Legal").count() == 1
+        db.close()
+
+
 class TestContractImport:
     CSV = (
         "Sr No,Signing Entity,Vendor,Start Date,End Date,Department,Contract Service,Contract Value,PO Number\n"

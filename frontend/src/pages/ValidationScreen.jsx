@@ -7,7 +7,7 @@ const FORM_FIELDS = [
   'signing_entity', 'vendor_id', 'vendor_address', 'start_date', 'end_date',
   'contract_tenure', 'department_id', 'po_number', 'contract_value', 'currency',
   'iks_signing_authority', 'vendor_signing_authority', 'contract_service', 'service_summary',
-  'payment_term', 'notice_period', 'line_items',
+  'payment_term', 'notice_period', 'line_items', 'contract_type',
 ]
 
 const COMPARE_FIELDS = [
@@ -21,6 +21,7 @@ export default function ValidationScreen() {
   const [contract, setContract] = useState(null)
   const [form, setForm] = useState({})
   const [departments, setDepartments] = useState([])
+  const [types, setTypes] = useState([])
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [duplicates, setDuplicates] = useState(null)
@@ -41,6 +42,7 @@ export default function ValidationScreen() {
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
+    api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
     api.get(`/contracts/${srNo}`).then((c) => {
       setContract(c)
       const f = {}
@@ -110,7 +112,7 @@ export default function ValidationScreen() {
         </div>
         <div className="pane">
           <div className="card" style={{ maxHeight: '82vh', overflow: 'auto' }}>
-            <ContractForm contract={contract} form={form} setForm={setForm} departments={departments} />
+            <ContractForm contract={contract} form={form} setForm={setForm} departments={departments} types={types} />
             <div className="toolbar" style={{ marginTop: 16 }}>
               <button disabled={busy} onClick={() => save(true)}>Save &amp; Validate</button>
               <button disabled={busy} className="secondary" onClick={() => save(false)}>Save draft</button>

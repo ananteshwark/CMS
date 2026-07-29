@@ -107,7 +107,7 @@ export function VendorPicker({ value, rawName, onPick, onCreate }) {
   )
 }
 
-export default function ContractForm({ contract, form, setForm, departments, threshold = 0.8 }) {
+export default function ContractForm({ contract, form, setForm, departments, types = [], threshold = 0.8 }) {
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value === '' ? null : e.target.value })
 
   const lineItems = form.line_items || []
@@ -179,6 +179,15 @@ export default function ContractForm({ contract, form, setForm, departments, thr
         <Field contract={contract} field="po_number" label="PO Number *" threshold={threshold}>
           <input value={form.po_number || ''} onChange={set('po_number')} />
         </Field>
+      </div>
+
+      <div>
+        <label>Contract Type <span className="hint">(AI-suggested — review)</span></label>
+        <input list="contract-type-options" value={form.contract_type || ''} onChange={set('contract_type')}
+          placeholder="e.g. NDA, MSA, SOW…" />
+        <datalist id="contract-type-options">
+          {types.map((t) => <option key={t} value={t} />)}
+        </datalist>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>

@@ -29,6 +29,7 @@ EXTRACTED_FIELDS = [
     "service_summary",
     "payment_term",
     "notice_period",
+    "contract_type",
 ]
 
 _STRING_OR_NULL = {"type": ["string", "null"]}
@@ -50,9 +51,9 @@ LINE_ITEM_SCHEMA = {
     "additionalProperties": False,
 }
 
-# Data properties = the scalar register fields plus the line_items array.
-# `confidence` stays keyed by the scalar fields only (EXTRACTED_FIELDS).
-_DATA_FIELDS = EXTRACTED_FIELDS + ["line_items"]
+# Data properties = the scalar register fields plus the line_items and tags
+# arrays. `confidence` stays keyed by the scalar fields only (EXTRACTED_FIELDS).
+_DATA_FIELDS = EXTRACTED_FIELDS + ["line_items", "tags"]
 
 EXTRACTION_SCHEMA = {
     "type": "object",
@@ -76,7 +77,9 @@ EXTRACTION_SCHEMA = {
                 "service_summary": _STRING_OR_NULL,
                 "payment_term": _STRING_OR_NULL,
                 "notice_period": _STRING_OR_NULL,
+                "contract_type": _STRING_OR_NULL,
                 "line_items": {"type": "array", "items": LINE_ITEM_SCHEMA},
+                "tags": {"type": "array", "items": {"type": "string"}},
             },
             "required": _DATA_FIELDS,
             "additionalProperties": False,
@@ -131,10 +134,29 @@ JSON_FORMAT_INSTRUCTION = (
     "of measure the rate applies to, e.g. per licence/hour/month), \"quantity\", "
     "\"unit_rate\", and \"amount\" (the line total). Use an empty array when the "
     "document has no itemized pricing; use null for any line field not stated. "
-    "\"confidence\" contains the scalar field names (not line_items), each a number "
-    "from 0 to 1 indicating your confidence in that value. Do not include any prose "
-    "outside the JSON."
+    "\"data\" also contains \"contract_type\" (the single best-fitting document/"
+    "contract category) and \"tags\" (an array of 2-5 short lowercase keyword "
+    "labels describing the contract). "
+    "\"confidence\" contains the scalar field names (not line_items or tags), each a "
+    "number from 0 to 1 indicating your confidence in that value. Do not include any "
+    "prose outside the JSON."
 )
+
+
+def clean_tags(raw) -> list:
+    """Coerce the model's tags into a de-duplicated list of short label strings."""
+    if not isinstance(raw, list):
+        return []
+    seen, out = set(), []
+    for t in raw:
+        if not isinstance(t, str):
+            continue
+        label = t.strip()[:80]
+        key = label.lower()
+        if label and key not in seen:
+            seen.add(key)
+            out.append(label)
+    return out[:8]
 
 
 def clean_line_items(raw) -> list:
@@ -181,6 +203,7 @@ def finalize_result(parsed: dict, model: str, usage: dict | None = None) -> dict
     if data.get("currency") in (None, ""):
         data["currency"] = "INR"
     data["line_items"] = clean_line_items(data.get("line_items"))
+    data["tags"] = clean_tags(data.get("tags"))
     return {
         "data": data,
         "confidence": parsed.get("confidence", {}),
