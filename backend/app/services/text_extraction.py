@@ -15,11 +15,24 @@ class TextExtractionError(Exception):
 def _ocr_image(image) -> str:
     try:
         import pytesseract
+        from pytesseract import TesseractNotFoundError
     except ImportError as exc:
         raise TextExtractionError(
-            "pytesseract is not installed — required to OCR scanned documents"
+            "pytesseract is not installed — run `pip install pytesseract` (and install the "
+            "'tesseract-ocr' system package) to OCR scanned documents"
         ) from exc
-    return pytesseract.image_to_string(image)
+    # Grayscale improves OCR accuracy on scanned pages.
+    try:
+        image = image.convert("L")
+    except Exception:  # pragma: no cover - non-fatal preprocessing
+        pass
+    try:
+        return pytesseract.image_to_string(image)
+    except TesseractNotFoundError as exc:
+        raise TextExtractionError(
+            "The Tesseract OCR engine is not installed — install the 'tesseract-ocr' system "
+            "package (e.g. `sudo apt install tesseract-ocr`) to read scanned documents"
+        ) from exc
 
 
 def _extract_pdf(path: Path) -> str:
@@ -29,22 +42,38 @@ def _extract_pdf(path: Path) -> str:
     pages = [(page.extract_text() or "") for page in reader.pages]
     text = "\n".join(pages)
 
-    # If the digital text layer is essentially empty, treat as scanned and OCR it
-    if len(text.strip()) < MIN_TEXT_PER_PAGE * max(len(pages), 1):
-        try:
-            from pdf2image import convert_from_path
+    # Enough of a digital text layer -> use it directly.
+    if len(text.strip()) >= MIN_TEXT_PER_PAGE * max(len(pages), 1):
+        return text
 
-            images = convert_from_path(str(path), dpi=200)
-            ocr_text = "\n".join(_ocr_image(img) for img in images)
-            if len(ocr_text.strip()) > len(text.strip()):
-                return ocr_text
-        except TextExtractionError:
-            raise
-        except Exception as exc:  # poppler missing, corrupt file, ...
-            log.warning("OCR fallback failed for %s: %s", path, exc)
-            if not text.strip():
-                raise TextExtractionError(f"No text layer and OCR failed: {exc}") from exc
-    return text
+    # Otherwise treat as scanned and OCR every page. Surface a clear, actionable
+    # error when an OCR dependency is missing (the usual cause of "can't extract
+    # from scanned documents") instead of silently passing empty text to the AI.
+    try:
+        from pdf2image import convert_from_path
+    except ImportError as exc:
+        raise TextExtractionError(
+            "pdf2image is not installed — required to OCR scanned PDFs "
+            "(`pip install pdf2image`, plus the 'poppler-utils' system package)"
+        ) from exc
+
+    try:
+        images = convert_from_path(str(path), dpi=300)
+    except TextExtractionError:
+        raise
+    except Exception as exc:  # poppler missing, corrupt file, ...
+        detail = str(exc).lower()
+        if any(k in detail for k in ("poppler", "pdfinfo", "pdftoppm", "pdftocairo")):
+            raise TextExtractionError(
+                "poppler-utils is not installed — required to render scanned PDFs for OCR "
+                "(e.g. `sudo apt install poppler-utils`)"
+            ) from exc
+        if not text.strip():
+            raise TextExtractionError(f"Could not render the scanned PDF for OCR: {exc}") from exc
+        return text  # keep whatever little text we did have
+
+    ocr_text = "\n".join(_ocr_image(img) for img in images)
+    return ocr_text if len(ocr_text.strip()) > len(text.strip()) else text
 
 
 def _extract_docx(path: Path) -> str:
