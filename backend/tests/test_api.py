@@ -81,6 +81,27 @@ class TestUserManagement:
         assert client.get("/api/dashboard", headers=h).status_code == 200
 
 
+class TestExpiringFilter:
+    def test_expiring_days_filters_by_window(self, client, admin_headers):
+        import datetime
+        import uuid
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        today = datetime.date.today()
+        tag = uuid.uuid4().hex[:8]
+        db = SessionLocal()
+        db.add(Contract(vendor_name_raw=f"soon-{tag}", status=ContractStatus.VALIDATED,
+                        end_date=today + datetime.timedelta(days=20), raw_extracted={}, confidence={}))
+        db.add(Contract(vendor_name_raw=f"later-{tag}", status=ContractStatus.VALIDATED,
+                        end_date=today + datetime.timedelta(days=200), raw_extracted={}, confidence={}))
+        db.commit(); db.close()
+
+        r = client.get(f"/api/contracts?q={tag}&expiring_days=30", headers=admin_headers).json()
+        names = [c["vendor_name"] for c in r["items"]]
+        assert any(n.startswith("soon-") for n in names)
+        assert not any(n.startswith("later-") for n in names)
+
+
 class TestDashboardActiveValue:
     def test_department_value_counts_only_active_contracts(self, client, admin_headers):
         import datetime

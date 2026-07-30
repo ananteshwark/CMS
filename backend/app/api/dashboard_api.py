@@ -130,6 +130,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     # contracts still appear with a zero total.
     dept_stats = (
         db.query(
+            Department.id,
             Department.name,
             func.count(Contract.sr_no),
             func.coalesce(func.sum(Contract.contract_value), 0),
@@ -142,7 +143,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
             & (Contract.end_date.is_(None) | (Contract.end_date >= today)),
         )
         .filter(Department.deleted_at.is_(None))
-        .group_by(Department.name)
+        .group_by(Department.id, Department.name)
         .all()
     )
 
@@ -184,8 +185,8 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
             "90": {"count": len(exp90), "by_department": grouped_by_dept(exp90)},
         },
         "departments": [
-            {"name": name, "contract_count": count, "total_value": float(value)}
-            for name, count, value in dept_stats
+            {"id": did, "name": name, "contract_count": count, "total_value": float(value)}
+            for did, name, count, value in dept_stats
         ],
         "expiry_by_month": expiry_by_month,
         "recent_ingestion": [ingestion_out(f) for f in recent_ingestion],

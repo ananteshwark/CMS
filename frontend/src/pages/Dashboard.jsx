@@ -178,14 +178,29 @@ export default function Dashboard() {
       <ContractSearch />
       <div className="statgrid">
         <div className="stat">
-          <div className="num">{data.pending_validation}</div>
-          <div className="label"><Link to="/validation">Contracts pending validation</Link></div>
+          <div className="num"><Link to="/contracts?status=PENDING_VALIDATION">{data.pending_validation}</Link></div>
+          <div className="label">Contracts pending validation</div>
         </div>
-        <div className="stat"><div className="num">{data.total_validated}</div><div className="label">Active validated contracts</div></div>
-        <div className="stat"><div className="num">{data.expiring['30'].count}</div><div className="label">Expiring in 30 days</div></div>
-        <div className="stat"><div className="num">{data.expiring['60'].count}</div><div className="label">Expiring in 60 days</div></div>
-        <div className="stat"><div className="num">{data.expiring['90'].count}</div><div className="label">Expiring in 90 days</div></div>
-        <div className="stat"><div className="num">{data.failed_extractions.length}</div><div className="label"><Link to="/ingestion">Failed extractions</Link></div></div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED">{data.total_validated}</Link></div>
+          <div className="label">Active validated contracts</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED&expiring_days=30">{data.expiring['30'].count}</Link></div>
+          <div className="label">Expiring in 30 days</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED&expiring_days=60">{data.expiring['60'].count}</Link></div>
+          <div className="label">Expiring in 60 days</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED&expiring_days=90">{data.expiring['90'].count}</Link></div>
+          <div className="label">Expiring in 90 days</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/ingestion?status=FAILED">{data.failed_extractions.length}</Link></div>
+          <div className="label">Failed extractions</div>
+        </div>
       </div>
 
       <div className="split">
@@ -226,9 +241,12 @@ export default function Dashboard() {
         </div>
         {Object.keys(expiring.by_department).length === 0 && <p className="hint">Nothing expiring in this window.</p>}
         {Object.entries(expiring.by_department).map(([dept, contracts]) => (
-          <div key={dept}>
+          <div key={dept} style={{ marginBottom: 14 }}>
             <strong>{dept}</strong> ({contracts.length})
             <table className="grid">
+              <thead>
+                <tr><th>#</th><th>Vendor</th><th>Service</th><th>End date</th></tr>
+              </thead>
               <tbody>
                 {contracts.map((c) => (
                   <tr key={c.sr_no}>
@@ -250,7 +268,11 @@ export default function Dashboard() {
           <thead><tr><th>Department</th><th>Contracts</th><th>Total value</th></tr></thead>
           <tbody>
             {data.departments.map((d) => (
-              <tr key={d.name}><td>{d.name}</td><td>{d.contract_count}</td><td>{d.total_value.toLocaleString('en-IN')}</td></tr>
+              <tr key={d.name}>
+                <td>{d.name}</td>
+                <td>{d.id ? <Link to={`/contracts?status=VALIDATED&department_id=${d.id}`}>{d.contract_count}</Link> : d.contract_count}</td>
+                <td>{d.total_value.toLocaleString('en-IN')}</td>
+              </tr>
             ))}
           </tbody>
         </table>

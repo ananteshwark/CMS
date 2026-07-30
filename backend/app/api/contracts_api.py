@@ -73,6 +73,7 @@ def _facts(c: Contract) -> ContractFacts:
         contract_service=c.contract_service,
         start_date=c.start_date,
         end_date=c.end_date,
+        contract_type=c.contract_type,
     )
 
 
@@ -185,9 +186,16 @@ def validation_queue(
 
 def _filtered_contract_query(
     db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
-    expiry_month=None, contract_type=None, tag_id=None
+    expiry_month=None, contract_type=None, tag_id=None, expiring_days=None
 ):
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    if expiring_days is not None:
+        from datetime import timedelta
+        today = date.today()
+        query = query.filter(
+            Contract.end_date >= today,
+            Contract.end_date <= today + timedelta(days=int(expiring_days)),
+        )
     if status:
         try:
             query = query.filter(Contract.status == ContractStatus(status))
@@ -234,13 +242,15 @@ def list_contracts(
     expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
     contract_type: str | None = None,
     tag_id: int | None = None,
+    expiring_days: int | None = None,  # end_date within the next N days (from today)
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
     query = _filtered_contract_query(
-        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
+        expiring_days,
     )
     total = query.count()
     rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()

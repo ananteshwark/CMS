@@ -17,6 +17,7 @@ export default function Contracts() {
   const [tagId, setTagId] = useState(init('tag_id'))
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
+  const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
   const [page, setPage] = useState(0)
   const [savedFilters, setSavedFilters] = useState([])
   const [error, setError] = useState(null)
@@ -30,7 +31,7 @@ export default function Contracts() {
     api.get('/tags').then(setTags).catch(() => {})
     loadSaved()
   }, [])
-  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, q, inText])
+  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, q, inText, expiringDays])
 
   // The filter state as a plain object — the shape persisted in saved views.
   function currentParams() {
@@ -61,6 +62,7 @@ export default function Contracts() {
     if (tagId) p.set('tag_id', tagId)
     if (q) p.set('q', q)
     if (inText) p.set('in_text', 'true')
+    if (expiringDays) p.set('expiring_days', expiringDays)
     return p
   }
 
@@ -80,7 +82,7 @@ export default function Contracts() {
     } catch (e) { setError(e.message) }
   }
 
-  const hasActiveFilter = !!(status || deptId || ctype || tagId || q || inText)
+  const hasActiveFilter = !!(status || deptId || ctype || tagId || q || inText || expiringDays)
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -89,7 +91,7 @@ export default function Contracts() {
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, ctype, tagId, q, inText, page])
+  }, [status, deptId, ctype, tagId, q, inText, expiringDays, page])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
@@ -129,6 +131,12 @@ export default function Contracts() {
         <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> in document text
         </label>
+        {expiringDays && (
+          <span className="tag-chip" style={{ cursor: 'pointer' }} title="Clear expiry filter"
+            onClick={() => setExpiringDays('')}>
+            Expiring ≤ {expiringDays} days ✕
+          </span>
+        )}
         <span className="hint">{data.total} contract(s)</span>
         <span className="spacer" />
         <button className="secondary" onClick={() => {

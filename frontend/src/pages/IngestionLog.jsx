@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 
@@ -7,7 +7,8 @@ const STATUSES = ['', 'QUEUED', 'EXTRACTING', 'EXTRACTED', 'PENDING_VALIDATION',
 
 export default function IngestionLog() {
   const { canValidate } = useAuth()
-  const [status, setStatus] = useState('')
+  const [searchParams] = useSearchParams()
+  const [status, setStatus] = useState(searchParams.get('status') || '')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(0)
   const [data, setData] = useState({ total: 0, items: [] })
