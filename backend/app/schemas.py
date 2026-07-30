@@ -103,6 +103,10 @@ class ContractUpdate(BaseModel):
     contract_type: str | None = None
 
 
+class LinkDocument(BaseModel):
+    sr_no: int  # the other contract to link into this contract's group
+
+
 class TagIn(BaseModel):
     name: str
     color: str | None = None

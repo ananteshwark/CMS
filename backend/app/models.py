@@ -248,6 +248,11 @@ class Contract(Base):
     )
     thread_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
+    # Contract group: several documents (NDA/BAA/MSA/SOW…) that belong to the same
+    # logical contract share a group_id (the anchor member's sr_no). Each member
+    # keeps its own type, dates, value and renewal thread.
+    group_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+
     # Reminder overrides (rule defaults come from the department mapping)
     reminder_rule_id: Mapped[int | None] = mapped_column(
         ForeignKey("reminder_rules.id"), nullable=True

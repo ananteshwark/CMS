@@ -81,6 +81,47 @@ class TestUserManagement:
         assert client.get("/api/dashboard", headers=h).status_code == 200
 
 
+class TestContractGroup:
+    def _mk(self, db, **kw):
+        from app.models import Contract, ContractStatus
+        c = Contract(status=ContractStatus.VALIDATED, raw_extracted={}, confidence={}, **kw)
+        db.add(c); db.flush()
+        return c
+
+    def test_link_groups_documents_and_shows_renewal_history(self, client, admin_headers):
+        import datetime
+        from app.database import SessionLocal
+        db = SessionLocal()
+        # An MSA with a renewal, plus a separate NDA — all one logical contract.
+        msa_v1 = self._mk(db, vendor_name_raw="Acme", contract_type="MSA",
+                          start_date=datetime.date(2023, 1, 1), end_date=datetime.date(2023, 12, 31))
+        msa_v1.thread_id = msa_v1.sr_no
+        msa_v2 = self._mk(db, vendor_name_raw="Acme", contract_type="MSA",
+                          start_date=datetime.date(2024, 1, 1), end_date=datetime.date(2024, 12, 31),
+                          renews_contract_id=msa_v1.sr_no, thread_id=msa_v1.sr_no)
+        nda = self._mk(db, vendor_name_raw="Acme", contract_type="NDA",
+                       start_date=datetime.date(2023, 1, 1), end_date=datetime.date(2025, 12, 31))
+        db.commit()
+        msa_sr, msa2_sr, nda_sr = msa_v1.sr_no, msa_v2.sr_no, nda.sr_no
+        db.close()
+
+        # link the NDA into the MSA's group
+        r = client.post(f"/api/contracts/{msa_sr}/link-document", headers=admin_headers,
+                        json={"sr_no": nda_sr})
+        assert r.status_code == 200, r.text
+        g = r.json()
+        member_srs = {m["sr_no"] for m in g["members"]}
+        assert {msa_sr, nda_sr} <= member_srs
+        # combined renewal history includes the MSA renewal (msa_v2) even though it
+        # was only linked via the MSA's thread — ordered by start date (oldest first)
+        hist_srs = [h["sr_no"] for h in g["renewal_history"]]
+        assert hist_srs == [msa_sr, nda_sr, msa2_sr]
+        # unlink removes the NDA from the group
+        assert client.post(f"/api/contracts/{nda_sr}/unlink-document", headers=admin_headers).status_code == 200
+        g2 = client.get(f"/api/contracts/{msa_sr}/group", headers=admin_headers).json()
+        assert nda_sr not in {m["sr_no"] for m in g2["members"]}
+
+
 class TestExpiringFilter:
     def test_expiring_days_filters_by_window(self, client, admin_headers):
         import datetime

@@ -35,6 +35,7 @@ from ..schemas import (
     BulkContractAction,
     ContractUpdate,
     LifecycleRequest,
+    LinkDocument,
     MilestoneIn,
     MilestoneUpdate,
     NoteIn,
@@ -1269,6 +1270,106 @@ def contract_thread(sr_no: int, db: Session = Depends(get_db), _: User = Depends
         "fields": [name for name, _ in _THREAD_FIELDS],
         "versions": versions,
     }
+
+
+def _group_members(db: Session, contract: Contract) -> list[Contract]:
+    """All documents in this contract's group (or just itself when ungrouped)."""
+    if contract.group_id is None:
+        return [contract]
+    return (
+        db.query(Contract)
+        .filter(Contract.group_id == contract.group_id, Contract.deleted_at.is_(None))
+        .all()
+    )
+
+
+def _group_member_out(c: Contract, current_sr: int) -> dict:
+    return {
+        "sr_no": c.sr_no,
+        "contract_type": c.contract_type,
+        "vendor_name": c.vendor.name if c.vendor else c.vendor_name_raw,
+        "start_date": c.start_date.isoformat() if c.start_date else None,
+        "end_date": c.end_date.isoformat() if c.end_date else None,
+        "status": c.status.value,
+        "lifecycle_status": c.lifecycle_status.value,
+        "thread_id": c.thread_id,
+        "renews_contract_id": c.renews_contract_id,
+        "has_document": bool(c.contract_link),
+        "is_current": c.sr_no == current_sr,
+    }
+
+
+@router.get("/{sr_no}/group")
+def contract_group(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """The documents that make up this logical contract (NDA/BAA/MSA/SOW…) plus a
+    combined renewal history: every contract in any group member's renewal
+    thread, in chronological order."""
+    from sqlalchemy import or_
+
+    contract = _get_contract(db, sr_no)
+    members = _group_members(db, contract)
+
+    tids = {m.thread_id or m.sr_no for m in members}
+    history = (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None))
+        .filter(or_(Contract.thread_id.in_(tids), Contract.sr_no.in_(tids)))
+        .all()
+    )
+    history.sort(key=lambda c: (c.start_date or date.min, c.sr_no))
+
+    return {
+        "group_id": contract.group_id,
+        "members": [
+            _group_member_out(m, contract.sr_no)
+            for m in sorted(members, key=lambda c: ((c.contract_type or "~"), c.sr_no))
+        ],
+        "renewal_history": [_group_member_out(c, contract.sr_no) for c in history],
+    }
+
+
+@router.post("/{sr_no}/link-document")
+def link_document(
+    sr_no: int, payload: LinkDocument,
+    db: Session = Depends(get_db), user: User = Depends(require_validator),
+):
+    """Link another contract into this contract's group so they're treated as
+    documents of the same logical contract."""
+    a = _get_contract(db, sr_no)
+    b = _get_contract(db, payload.sr_no)
+    if a.sr_no == b.sr_no:
+        raise HTTPException(400, "A contract cannot be linked to itself")
+
+    if a.group_id and b.group_id and a.group_id != b.group_id:
+        old = b.group_id  # merge b's group into a's
+        db.query(Contract).filter(Contract.group_id == old).update(
+            {Contract.group_id: a.group_id}, synchronize_session=False
+        )
+    elif a.group_id:
+        b.group_id = a.group_id
+    elif b.group_id:
+        a.group_id = b.group_id
+    else:
+        gid = min(a.sr_no, b.sr_no)
+        a.group_id = b.group_id = gid
+
+    log_action(db, "contract", a.sr_no, "LINK_DOCUMENT", user_id=user.id,
+               new_value=f"Linked #{b.sr_no} into the contract group")
+    db.commit()
+    db.refresh(a)
+    return contract_group(a.sr_no, db, user)
+
+
+@router.post("/{sr_no}/unlink-document")
+def unlink_document(
+    sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+):
+    """Remove this contract from its group (the other members stay linked)."""
+    contract = _get_contract(db, sr_no)
+    contract.group_id = None
+    log_action(db, "contract", contract.sr_no, "UNLINK_DOCUMENT", user_id=user.id)
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/{sr_no}/reminder-schedule")

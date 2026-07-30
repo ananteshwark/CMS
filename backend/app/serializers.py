@@ -108,6 +108,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "confidence": c.confidence or {},
         "renews_contract_id": c.renews_contract_id,
         "thread_id": c.thread_id,
+        "group_id": c.group_id,
         "assignee_id": c.assignee_id,
         "assignee_name": c.assignee.name if c.assignee else None,
         "created_at": c.created_at.isoformat() if c.created_at else None,

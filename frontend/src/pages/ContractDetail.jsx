@@ -31,6 +31,8 @@ export default function ContractDetail() {
   const [thread, setThread] = useState(null)
   const [milestones, setMilestones] = useState([])
   const [newMs, setNewMs] = useState({ title: '', due_date: '' })
+  const [group, setGroup] = useState(null)
+  const [linkSr, setLinkSr] = useState('')
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -53,6 +55,7 @@ export default function ContractDetail() {
     api.get('/tags').then(setAllTags).catch(() => {})
     api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
     api.get(`/contracts/${srNo}/thread`).then(setThread).catch(() => {})
+    api.get(`/contracts/${srNo}/group`).then(setGroup).catch(() => {})
     api.get(`/contracts/${srNo}/milestones`).then(setMilestones).catch(() => {})
   }, [srNo])
 
@@ -196,6 +199,26 @@ export default function ContractDetail() {
     try {
       const draft = await api.post(`/contracts/${srNo}/renew`)
       navigate(`/validation/${draft.sr_no}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function linkDocument() {
+    const other = parseInt(linkSr, 10)
+    if (!other) return
+    setError(null)
+    try {
+      const g = await api.post(`/contracts/${srNo}/link-document`, { sr_no: other })
+      setGroup(g)
+      setLinkSr('')
+      setMessage(`Linked #${other} as a document of this contract`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function unlinkDocument() {
+    if (!confirm('Remove this contract from its document group?')) return
+    try {
+      await api.post(`/contracts/${srNo}/unlink-document`)
+      load()
     } catch (e) { setError(e.message) }
   }
 
@@ -559,6 +582,65 @@ export default function ContractDetail() {
             </table>
           </div>
         </div>
+      </div>
+
+      <div className="card">
+        <h3>Documents in this contract</h3>
+        <p className="hint">
+          Link the related documents that make up this contract (NDA, BAA, MSA, SOW, …).
+          Each keeps its own type, dates and renewals.
+        </p>
+        <table className="grid">
+          <thead>
+            <tr><th>Type</th><th>#</th><th>Vendor</th><th>Start</th><th>End</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(group?.members || []).map((m) => (
+              <tr key={m.sr_no} style={m.is_current ? { background: '#eef4ff' } : undefined}>
+                <td>{m.contract_type || '—'}</td>
+                <td>{m.is_current ? <strong>#{m.sr_no} (this)</strong> : <Link to={`/contracts/${m.sr_no}`}>#{m.sr_no}</Link>}</td>
+                <td>{m.vendor_name || '—'}</td>
+                <td>{m.start_date || '—'}</td>
+                <td>{m.end_date || '—'}</td>
+                <td><span className={`badge ${m.status}`}>{m.status}</span></td>
+                <td>{m.is_current && group?.group_id && canValidate && (
+                  <button className="danger" onClick={unlinkDocument} title="Remove this document from the group">Unlink</button>
+                )}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {canValidate && (
+          <div className="toolbar" style={{ marginTop: 8 }}>
+            <input type="number" placeholder="Contract # to link (e.g. 42)" value={linkSr}
+              onChange={(e) => setLinkSr(e.target.value)} style={{ maxWidth: 220 }} />
+            <button disabled={!linkSr} onClick={linkDocument}>Link document</button>
+          </div>
+        )}
+
+        {group && group.renewal_history.length > 1 && (
+          <>
+            <h3 style={{ marginTop: 16 }}>Renewal history</h3>
+            <p className="hint">Every document and renewal across this contract group, oldest first.</p>
+            <table className="grid">
+              <thead>
+                <tr><th>Start</th><th>End</th><th>Type</th><th>#</th><th>Renews</th><th>Lifecycle</th></tr>
+              </thead>
+              <tbody>
+                {group.renewal_history.map((h) => (
+                  <tr key={h.sr_no} style={h.is_current ? { background: '#eef4ff' } : undefined}>
+                    <td>{h.start_date || '—'}</td>
+                    <td>{h.end_date || '—'}</td>
+                    <td>{h.contract_type || '—'}</td>
+                    <td>{h.is_current ? <strong>#{h.sr_no}</strong> : <Link to={`/contracts/${h.sr_no}`}>#{h.sr_no}</Link>}</td>
+                    <td>{h.renews_contract_id ? <Link to={`/contracts/${h.renews_contract_id}`}>#{h.renews_contract_id}</Link> : '—'}</td>
+                    <td><span className={`badge ${h.lifecycle_status}`}>{h.lifecycle_status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
       </div>
 
       {thread && thread.versions.length > 1 && (
