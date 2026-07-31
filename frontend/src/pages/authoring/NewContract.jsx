@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { api } from '../../api'
+
+export default function NewContract() {
+  const navigate = useNavigate()
+  const [types, setTypes] = useState([])
+  const [templates, setTemplates] = useState([])
+  const [error, setError] = useState(null)
+
+  // From scratch
+  const [scratchType, setScratchType] = useState('MSA')
+  // Duplicate
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState([])
+  const [picked, setPicked] = useState(null)
+  const [linkAs, setLinkAs] = useState('')
+
+  useEffect(() => {
+    api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
+    api.get('/authoring/templates').then(setTemplates).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (!q) { setResults([]); return }
+    const t = setTimeout(() => {
+      api.get(`/contracts?q=${encodeURIComponent(q)}&limit=10`).then((r) => setResults(r.items)).catch(() => {})
+    }, 250)
+    return () => clearTimeout(t)
+  }, [q])
+
+  async function create(body) {
+    setError(null)
+    try {
+      const d = await api.post('/authoring/drafts', body)
+      navigate(`/authoring/drafts/${d.id}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  return (
+    <div>
+      <h2>New contract</h2>
+      <p className="hint">Author a contract in-app. Pick a starting point — all three land in the same workspace.</p>
+      {error && <div className="error">{error}</div>}
+
+      <div className="split">
+        <div className="pane card">
+          <h3>① From scratch</h3>
+          <p className="hint">Start with a standard section skeleton for the chosen type.</p>
+          <label>Contract type</label>
+          <input list="new-types" value={scratchType} onChange={(e) => setScratchType(e.target.value)} placeholder="MSA, SOW, NDA…" />
+          <datalist id="new-types">
+            {['MSA', 'SOW', 'NDA', 'Service Agreement', 'Purchase Agreement', 'Amendment', 'Renewal', ...types]
+              .filter((v, i, a) => a.indexOf(v) === i).map((t) => <option key={t} value={t} />)}
+          </datalist>
+          <div style={{ marginTop: 10 }}>
+            <button onClick={() => create({ origin: 'scratch', contract_type: scratchType })}>Start blank draft</button>
+          </div>
+        </div>
+
+        <div className="pane card">
+          <h3>③ From a template</h3>
+          <p className="hint">Reusable skeletons with placeholders and default clauses. <Link to="/authoring/templates">Manage templates →</Link></p>
+          {templates.length === 0 && <p className="hint">No templates yet.</p>}
+          <table className="grid">
+            <tbody>
+              {templates.map((t) => (
+                <tr key={t.id}>
+                  <td>{t.name} <span className="hint">v{t.version}{t.contract_type ? ` · ${t.contract_type}` : ''}</span></td>
+                  <td style={{ width: 90 }}><button className="secondary" onClick={() => create({ origin: 'template', template_id: t.id })}>Use</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>② Duplicate an existing contract</h3>
+        <p className="hint">Clone the body and register fields into a new draft. Instance values (dates, PO, value, signatures) are cleared. For the same vendor you can link it as a renewal/amendment.</p>
+        <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {results.length > 0 && (
+          <table className="grid" style={{ marginTop: 8 }}>
+            <thead><tr><th>#</th><th>Vendor</th><th>Service</th><th>Type</th><th /></tr></thead>
+            <tbody>
+              {results.map((c) => (
+                <tr key={c.sr_no} className={picked?.sr_no === c.sr_no ? 'row-selected' : ''}>
+                  <td>{c.sr_no}</td><td>{c.vendor_name}</td><td>{c.contract_service}</td><td>{c.contract_type || '—'}</td>
+                  <td><button className="secondary" onClick={() => setPicked(c)}>Select</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {picked && (
+          <div className="card" style={{ marginTop: 10, background: '#f3f8ff' }}>
+            <strong>#{picked.sr_no} — {picked.vendor_name}</strong>
+            <div className="toolbar" style={{ marginTop: 8 }}>
+              <label style={{ margin: 0 }}>Link as:</label>
+              <select value={linkAs} onChange={(e) => setLinkAs(e.target.value)}>
+                <option value="">Standalone copy</option>
+                <option value="renewal">Renewal (join renewal chain)</option>
+                <option value="amendment">Amendment (join renewal chain)</option>
+              </select>
+              <button onClick={() => create({ origin: 'duplicate', source_contract_id: picked.sr_no, link_as: linkAs || null })}>
+                Duplicate into draft
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

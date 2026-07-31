@@ -14,6 +14,7 @@ from .models import PromptTemplate
 from .api import (
     audit_api,
     auth_api,
+    authoring_api,
     contracts_api,
     dashboard_api,
     departments_api,
@@ -120,6 +121,7 @@ for router in (
     retention_api.router,
     notifications_api.router,
     audit_api.router,
+    authoring_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

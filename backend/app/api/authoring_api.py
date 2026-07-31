@@ -1,0 +1,500 @@
+"""Contract Authoring Module API: templates, drafts, autosave + version history,
+and finalize-into-the-register. Everything a draft produces flows into the same
+Contract record / vendor history / duplicate detection / reminder engine.
+"""
+import difflib
+from datetime import date, datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..audit import log_action
+from ..auth import require_validator, require_viewer
+from ..database import get_db
+from ..models import (
+    Contract,
+    ContractDraft,
+    ContractStatus,
+    ContractTemplate,
+    Department,
+    DraftStatus,
+    DraftVersion,
+    User,
+    Vendor,
+)
+from ..schemas import DraftCreate, DraftUpdate, PromoteToTemplate, TemplateIn
+from ..services import authoring
+
+router = APIRouter(prefix="/authoring", tags=["authoring"])
+
+
+# ---------------------------------------------------------------------------
+# Serializers
+# ---------------------------------------------------------------------------
+
+def _template_out(t: ContractTemplate) -> dict:
+    return {
+        "id": t.id, "name": t.name, "contract_type": t.contract_type,
+        "department_id": t.department_id,
+        "department_name": t.department.name if t.department else None,
+        "description": t.description, "version": t.version, "is_active": t.is_active,
+        "parent_id": t.parent_id, "body": t.body, "field_defaults": t.field_defaults or {},
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+    }
+
+
+def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
+    out = {
+        "id": d.id, "title": d.title, "contract_type": d.contract_type,
+        "status": d.status.value, "origin": d.origin,
+        "vendor_id": d.vendor_id, "vendor_name": d.vendor.name if d.vendor else (d.fields or {}).get("vendor"),
+        "department_id": d.department_id,
+        "department_name": d.department.name if d.department else None,
+        "source_contract_id": d.source_contract_id, "template_id": d.template_id,
+        "renews_contract_id": d.renews_contract_id, "link_as": d.link_as,
+        "contract_id": d.contract_id,
+        "created_by_id": d.created_by_id,
+        "created_at": d.created_at.isoformat() if d.created_at else None,
+        "updated_at": d.updated_at.isoformat() if d.updated_at else None,
+    }
+    if detail:
+        out["fields"] = d.fields or {}
+        out["document"] = d.document
+        out["bound_fields"] = sorted(authoring.bound_fields(d.document))
+    return out
+
+
+def _get_draft(db: Session, draft_id: int) -> ContractDraft:
+    d = db.get(ContractDraft, draft_id)
+    if d is None or d.deleted_at is not None:
+        raise HTTPException(404, "Draft not found")
+    return d
+
+
+def _snapshot(db: Session, draft: ContractDraft, user_id: int | None, note: str | None) -> DraftVersion:
+    last = (
+        db.query(DraftVersion)
+        .filter(DraftVersion.draft_id == draft.id)
+        .order_by(DraftVersion.version_no.desc())
+        .first()
+    )
+    version_no = (last.version_no + 1) if last else 1
+    ver = DraftVersion(
+        draft_id=draft.id, version_no=version_no, document=draft.document,
+        fields=draft.fields, note=note, created_by_id=user_id,
+    )
+    db.add(ver)
+    return ver
+
+
+# ---------------------------------------------------------------------------
+# Contract-type scaffolds
+# ---------------------------------------------------------------------------
+
+@router.get("/scaffold")
+def scaffold(contract_type: str | None = None, _: User = Depends(require_viewer)):
+    """Preview the standard section skeleton for a contract type."""
+    return {"document": authoring.scaffold_document(contract_type)}
+
+
+# ---------------------------------------------------------------------------
+# Template Library
+# ---------------------------------------------------------------------------
+
+@router.get("/templates")
+def list_templates(
+    contract_type: str | None = None, department_id: int | None = None,
+    include_inactive: bool = False, db: Session = Depends(get_db), _: User = Depends(require_viewer),
+):
+    q = db.query(ContractTemplate).filter(ContractTemplate.deleted_at.is_(None))
+    if not include_inactive:
+        q = q.filter(ContractTemplate.is_active.is_(True))
+    if contract_type:
+        q = q.filter(ContractTemplate.contract_type == contract_type)
+    if department_id:
+        q = q.filter(ContractTemplate.department_id == department_id)
+    rows = q.order_by(ContractTemplate.name, ContractTemplate.version.desc()).all()
+    return [_template_out(t) for t in rows]
+
+
+@router.get("/templates/{template_id}")
+def get_template(template_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    t = db.get(ContractTemplate, template_id)
+    if t is None or t.deleted_at is not None:
+        raise HTTPException(404, "Template not found")
+    return _template_out(t)
+
+
+@router.post("/templates")
+def create_template(payload: TemplateIn, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    body = payload.body or authoring.scaffold_document(payload.contract_type)
+    t = ContractTemplate(
+        name=payload.name, contract_type=payload.contract_type, department_id=payload.department_id,
+        description=payload.description, body=body, field_defaults=payload.field_defaults or {},
+        version=1, is_active=True, created_by_id=user.id,
+    )
+    db.add(t)
+    db.flush()
+    log_action(db, "contract_template", t.id, "CREATE", user_id=user.id, new_value=t.name)
+    db.commit()
+    return _template_out(t)
+
+
+@router.put("/templates/{template_id}")
+def update_template(
+    template_id: int, payload: TemplateIn, db: Session = Depends(get_db), user: User = Depends(require_validator),
+):
+    """Save a new version of a template (version control): the prior row is
+    deactivated and a new active version is created linked via parent_id."""
+    current = db.get(ContractTemplate, template_id)
+    if current is None or current.deleted_at is not None:
+        raise HTTPException(404, "Template not found")
+    root_id = current.parent_id or current.id
+    max_version = (
+        db.query(ContractTemplate)
+        .filter((ContractTemplate.id == root_id) | (ContractTemplate.parent_id == root_id))
+        .order_by(ContractTemplate.version.desc())
+        .first()
+    )
+    db.query(ContractTemplate).filter(
+        (ContractTemplate.id == root_id) | (ContractTemplate.parent_id == root_id)
+    ).update({ContractTemplate.is_active: False})
+    new_t = ContractTemplate(
+        name=payload.name or current.name, contract_type=payload.contract_type,
+        department_id=payload.department_id, description=payload.description,
+        body=payload.body or current.body, field_defaults=payload.field_defaults or current.field_defaults or {},
+        version=(max_version.version + 1) if max_version else current.version + 1,
+        is_active=True, parent_id=root_id, created_by_id=user.id,
+    )
+    db.add(new_t)
+    db.flush()
+    log_action(db, "contract_template", new_t.id, "NEW_VERSION", user_id=user.id,
+               new_value=f"v{new_t.version} of {new_t.name}")
+    db.commit()
+    return _template_out(new_t)
+
+
+@router.delete("/templates/{template_id}")
+def delete_template(template_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    t = db.get(ContractTemplate, template_id)
+    if t is None or t.deleted_at is not None:
+        raise HTTPException(404, "Template not found")
+    t.deleted_at = datetime.now(timezone.utc)
+    t.is_active = False
+    log_action(db, "contract_template", t.id, "DELETE", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Drafts
+# ---------------------------------------------------------------------------
+
+@router.get("/drafts")
+def list_drafts(
+    mine: bool = False, include_finalized: bool = True,
+    db: Session = Depends(get_db), user: User = Depends(require_viewer),
+):
+    q = db.query(ContractDraft).filter(ContractDraft.deleted_at.is_(None))
+    if mine:
+        q = q.filter(ContractDraft.created_by_id == user.id)
+    if not include_finalized:
+        q = q.filter(ContractDraft.contract_id.is_(None))
+    rows = q.order_by(ContractDraft.updated_at.desc()).all()
+    return [_draft_out(d) for d in rows]
+
+
+@router.post("/drafts")
+def create_draft(payload: DraftCreate, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    origin = (payload.origin or "scratch").lower()
+    fields: dict = {}
+    document = None
+    title = payload.title
+    contract_type = payload.contract_type
+    vendor_id = None
+    department_id = None
+    source_contract_id = None
+    template_id = None
+
+    if origin == "duplicate":
+        if not payload.source_contract_id:
+            raise HTTPException(400, "source_contract_id is required to duplicate")
+        src = db.get(Contract, payload.source_contract_id)
+        if src is None or src.deleted_at is not None:
+            raise HTTPException(404, "Source contract not found")
+        fields = authoring.clear_instance_fields(authoring.fields_from_contract(src))
+        contract_type = contract_type or src.contract_type
+        vendor_id = src.vendor_id
+        department_id = src.department_id
+        source_contract_id = src.sr_no
+        # Clone the authored document if the source was authored; else scaffold.
+        src_draft = (
+            db.query(ContractDraft)
+            .filter(ContractDraft.contract_id == src.sr_no, ContractDraft.document.isnot(None))
+            .order_by(ContractDraft.id.desc())
+            .first()
+        )
+        document = src_draft.document if src_draft else authoring.scaffold_document(contract_type)
+        title = title or f"Copy of contract #{src.sr_no}"
+
+    elif origin == "template":
+        if not payload.template_id:
+            raise HTTPException(400, "template_id is required to author from a template")
+        tpl = db.get(ContractTemplate, payload.template_id)
+        if tpl is None or tpl.deleted_at is not None:
+            raise HTTPException(404, "Template not found")
+        fields = dict(tpl.field_defaults or {})
+        authoring.recompute_fields(fields)
+        document = tpl.body or authoring.scaffold_document(tpl.contract_type)
+        contract_type = contract_type or tpl.contract_type
+        department_id = tpl.department_id
+        template_id = tpl.id
+        title = title or f"{tpl.name}"
+
+    else:  # scratch
+        origin = "scratch"
+        fields = {"currency": "INR", "contract_type": contract_type}
+        authoring.recompute_fields(fields)
+        document = authoring.scaffold_document(contract_type)
+        title = title or (f"New {contract_type}" if contract_type else "New contract")
+
+    fields.setdefault("contract_type", contract_type)
+    draft = ContractDraft(
+        title=title, contract_type=contract_type, status=DraftStatus.DRAFT,
+        fields=fields, document=document, vendor_id=vendor_id, department_id=department_id,
+        source_contract_id=source_contract_id, template_id=template_id, origin=origin,
+        renews_contract_id=(payload.source_contract_id if payload.link_as else None),
+        link_as=payload.link_as, created_by_id=user.id,
+    )
+    db.add(draft)
+    db.flush()
+    _snapshot(db, draft, user.id, note="created")
+    log_action(db, "contract_draft", draft.id, "CREATE", user_id=user.id,
+               new_value=f"{origin}: {title}")
+    db.commit()
+    return _draft_out(draft, detail=True)
+
+
+@router.get("/drafts/{draft_id}")
+def get_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    return _draft_out(_get_draft(db, draft_id), detail=True)
+
+
+@router.put("/drafts/{draft_id}")
+def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_db),
+                 user: User = Depends(require_validator)):
+    """Autosave: apply field/document/status changes, recompute derived values,
+    and snapshot a new version when content changed."""
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized into a contract and is read-only")
+
+    before_doc, before_fields = draft.document, draft.fields
+
+    if payload.title is not None:
+        draft.title = payload.title
+    if payload.contract_type is not None:
+        draft.contract_type = payload.contract_type
+    if payload.vendor_id is not None:
+        draft.vendor_id = payload.vendor_id or None
+    if payload.department_id is not None:
+        draft.department_id = payload.department_id or None
+    if payload.link_as is not None:
+        draft.link_as = payload.link_as or None
+    if payload.renews_contract_id is not None:
+        draft.renews_contract_id = payload.renews_contract_id or None
+    if payload.status is not None:
+        try:
+            draft.status = DraftStatus(payload.status)
+        except ValueError:
+            raise HTTPException(400, f"Invalid status: {payload.status}")
+    if payload.fields is not None:
+        fields = {**(draft.fields or {}), **payload.fields}
+        authoring.recompute_fields(fields)
+        draft.fields = fields
+        if draft.contract_type is None and fields.get("contract_type"):
+            draft.contract_type = fields.get("contract_type")
+    if payload.document is not None:
+        draft.document = payload.document
+
+    changed = (draft.document != before_doc) or (draft.fields != before_fields)
+    if changed:
+        _snapshot(db, draft, user.id, note=payload.note)
+    log_action(db, "contract_draft", draft.id, "UPDATE", user_id=user.id)
+    db.commit()
+    return _draft_out(draft, detail=True)
+
+
+@router.delete("/drafts/{draft_id}")
+def delete_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    draft = _get_draft(db, draft_id)
+    draft.deleted_at = datetime.now(timezone.utc)
+    log_action(db, "contract_draft", draft.id, "DELETE", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Version history: timeline, diff, restore
+# ---------------------------------------------------------------------------
+
+@router.get("/drafts/{draft_id}/versions")
+def list_versions(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_draft(db, draft_id)
+    rows = (
+        db.query(DraftVersion)
+        .filter(DraftVersion.draft_id == draft_id)
+        .order_by(DraftVersion.version_no.desc())
+        .all()
+    )
+    return [
+        {"version_no": v.version_no, "note": v.note, "created_by_id": v.created_by_id,
+         "created_at": v.created_at.isoformat() if v.created_at else None}
+        for v in rows
+    ]
+
+
+def _version(db, draft_id, version_no) -> DraftVersion:
+    v = (
+        db.query(DraftVersion)
+        .filter(DraftVersion.draft_id == draft_id, DraftVersion.version_no == version_no)
+        .first()
+    )
+    if v is None:
+        raise HTTPException(404, "Version not found")
+    return v
+
+
+@router.get("/drafts/{draft_id}/versions/{version_no}")
+def get_version(draft_id: int, version_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    v = _version(db, draft_id, version_no)
+    return {"version_no": v.version_no, "document": v.document, "fields": v.fields or {},
+            "note": v.note, "created_at": v.created_at.isoformat() if v.created_at else None}
+
+
+@router.get("/drafts/{draft_id}/diff")
+def diff_versions(draft_id: int, a: int, b: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Unified text diff between two snapshots (rendered with merge values)."""
+    va, vb = _version(db, draft_id, a), _version(db, draft_id, b)
+    ta = authoring.render_text(va.document, va.fields or {}).splitlines()
+    tb = authoring.render_text(vb.document, vb.fields or {}).splitlines()
+    diff = list(difflib.unified_diff(ta, tb, fromfile=f"v{a}", tofile=f"v{b}", lineterm=""))
+    return {"a": a, "b": b, "diff": diff}
+
+
+@router.post("/drafts/{draft_id}/restore/{version_no}")
+def restore_version(draft_id: int, version_no: int, db: Session = Depends(get_db),
+                    user: User = Depends(require_validator)):
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized and is read-only")
+    v = _version(db, draft_id, version_no)
+    draft.document = v.document
+    draft.fields = v.fields
+    _snapshot(db, draft, user.id, note=f"restored v{version_no}")
+    log_action(db, "contract_draft", draft.id, "RESTORE_VERSION", user_id=user.id, new_value=f"v{version_no}")
+    db.commit()
+    return _draft_out(draft, detail=True)
+
+
+# ---------------------------------------------------------------------------
+# Promote a draft into a reusable template
+# ---------------------------------------------------------------------------
+
+@router.post("/drafts/{draft_id}/promote-template")
+def promote_to_template(draft_id: int, payload: PromoteToTemplate, db: Session = Depends(get_db),
+                        user: User = Depends(require_validator)):
+    draft = _get_draft(db, draft_id)
+    defaults = dict(draft.fields or {})
+    for f in authoring.INSTANCE_FIELDS:
+        defaults.pop(f, None)
+    tpl = ContractTemplate(
+        name=payload.name, contract_type=draft.contract_type,
+        department_id=payload.department_id or draft.department_id, description=payload.description,
+        body=draft.document, field_defaults=defaults, version=1, is_active=True, created_by_id=user.id,
+    )
+    db.add(tpl)
+    db.flush()
+    log_action(db, "contract_template", tpl.id, "PROMOTE_FROM_DRAFT", user_id=user.id,
+               new_value=f"{tpl.name} from draft #{draft.id}")
+    db.commit()
+    return _template_out(tpl)
+
+
+# ---------------------------------------------------------------------------
+# Finalize a draft into the contract register (enters the existing pipeline)
+# ---------------------------------------------------------------------------
+
+def _parse_date(s):
+    if isinstance(s, date):
+        return s
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(str(s)[:10])
+    except ValueError:
+        return None
+
+
+@router.post("/drafts/{draft_id}/finalize")
+def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Create a register Contract (PENDING_VALIDATION) from the draft so it flows
+    through the existing validation → duplicate detection → reminder pipeline.
+    Renewal/amendment links join the vendor's renewal chain."""
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, f"Draft already finalized into contract #{draft.contract_id}")
+
+    fields = dict(draft.fields or {})
+    authoring.recompute_fields(fields)
+
+    # Resolve the vendor master (attach existing / create), like ingestion does.
+    vendor_id = draft.vendor_id
+    if not vendor_id and fields.get("vendor"):
+        from ..services.extraction_worker import _resolve_or_create_vendor
+        vendor_id = _resolve_or_create_vendor(db, fields.get("vendor"))
+
+    contract = Contract(
+        status=ContractStatus.PENDING_VALIDATION,
+        signing_entity=fields.get("signing_entity"),
+        vendor_id=vendor_id,
+        vendor_name_raw=fields.get("vendor"),
+        vendor_address=fields.get("vendor_address"),
+        start_date=_parse_date(fields.get("start_date")),
+        end_date=_parse_date(fields.get("end_date")),
+        contract_tenure=fields.get("contract_tenure"),
+        department_id=draft.department_id,
+        po_number=fields.get("po_number"),
+        contract_value=fields.get("contract_value"),
+        currency=fields.get("currency") or "INR",
+        iks_signing_authority=fields.get("iks_signing_authority"),
+        vendor_signing_authority=fields.get("vendor_signing_authority"),
+        contract_service=fields.get("contract_service"),
+        service_summary=fields.get("service_summary"),
+        payment_term=fields.get("payment_term"),
+        notice_period=fields.get("notice_period"),
+        contract_type=draft.contract_type or fields.get("contract_type"),
+        contract_link=None,
+        raw_extracted={"authored": True, "draft_id": draft.id},
+        extracted_text=authoring.render_text(draft.document, fields)[:200_000],
+        confidence={},
+        derived_fields=[],
+        extraction_model="authored",
+    )
+    # Renewal / amendment: join the source contract's renewal thread.
+    if draft.link_as in ("renewal", "amendment") and draft.renews_contract_id:
+        src = db.get(Contract, draft.renews_contract_id)
+        if src is not None:
+            contract.renews_contract_id = src.sr_no
+            contract.thread_id = src.thread_id or src.sr_no
+
+    db.add(contract)
+    db.flush()
+    draft.contract_id = contract.sr_no
+    log_action(db, "contract", contract.sr_no, "AUTHORED_FINALIZE", user_id=user.id,
+               new_value=f"From authored draft #{draft.id}")
+    log_action(db, "contract_draft", draft.id, "FINALIZE", user_id=user.id,
+               new_value=f"contract #{contract.sr_no}")
+    db.commit()
+    return {"contract_id": contract.sr_no, "status": contract.status.value,
+            "message": "Draft finalized — complete validation to publish into the register."}

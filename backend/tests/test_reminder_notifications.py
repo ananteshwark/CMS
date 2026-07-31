@@ -19,7 +19,9 @@ def test_daily_check_notifies_assignee(client, admin_headers):
                  assignee_id=uid, raw_extracted={}, confidence={})
     db.add(c); db.commit(); sr = c.sr_no
 
-    run_daily_check(db)
+    # Pin "today" to the same reference used for end_date so the 30-day offset
+    # matches regardless of the app timezone (Asia/Kolkata) vs. UTC date rollover.
+    run_daily_check(db, today=date.today())
     notes = (
         db.query(Notification)
         .filter(Notification.user_id == uid, Notification.type == "reminder")

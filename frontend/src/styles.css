@@ -131,3 +131,28 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .barfill { height: 100%; background: linear-gradient(90deg, #2f6fb0, #4da3ff); border-radius: 4px; min-width: 2px; }
 .barvalue { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; color: #1e2630; }
 .snippet { background: #f7fafc; border-left: 3px solid #4da3ff; padding: 6px 10px; font-size: 12px; color: #43536b; margin-top: 4px; border-radius: 4px; }
+
+/* ---- Contract Authoring workspace ---- */
+.authoring-split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.authoring-split.collapse-left { grid-template-columns: 0 1fr; }
+.authoring-split.collapse-right { grid-template-columns: 1fr 0; }
+.authoring-split.collapse-left .doc-pane,
+.authoring-split.collapse-right .fields-pane { display: none; }
+.authoring-split .pane { min-width: 0; }
+.doc-surface { border: 1px solid #c6d0da; border-radius: 8px; background: #fff; padding: 22px 26px; max-height: 74vh; overflow: auto; }
+.doc-surface.preview { background: #fbfcfe; }
+.doc-surface .ProseMirror { outline: none; min-height: 200px; font-size: 14px; line-height: 1.7; color: #1c2733; }
+.doc-surface .ProseMirror h1 { font-size: 18px; text-align: center; margin: 0 0 14px; }
+.doc-surface .ProseMirror h2 { font-size: 15px; margin: 16px 0 6px; }
+.doc-surface .ProseMirror p { margin: 0 0 10px; }
+.doc-surface.preview .merge-chip { background: transparent; border-color: transparent; padding: 0; color: inherit; font-weight: 600; }
+.merge-chip {
+  display: inline; background: #eaf2fe; border: 1px solid #bcd6f5; border-radius: 4px;
+  padding: 0 4px; margin: 0 1px; cursor: pointer; color: #14508a; white-space: nowrap;
+}
+.merge-chip.empty { background: #fdecea; border-color: #f2c4bb; color: #b5361f; }
+.merge-chip.hot { animation: mergeflash 1.3s ease-out; }
+@keyframes mergeflash { 0% { background: #ffe9a8; border-color: #e8b93b; } 100% { } }
+.fields-pane label { margin-top: 8px; }
+.fields-pane .flash { outline: 2px solid #4da3ff; outline-offset: 1px; }
+.row-selected { background: #eaf2fe; }

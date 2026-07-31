@@ -13,6 +13,9 @@ import Contracts from './pages/Contracts'
 import ManualContract from './pages/ManualContract'
 import Import from './pages/Import'
 import ContractDetail from './pages/ContractDetail'
+import NewContract from './pages/authoring/NewContract'
+import AuthoringWorkspace from './pages/authoring/AuthoringWorkspace'
+import TemplateLibrary from './pages/authoring/TemplateLibrary'
 import Rules from './pages/Rules'
 import Reports from './pages/Reports'
 import Audit from './pages/Audit'
@@ -41,6 +44,9 @@ export default function App() {
         <Route path="/contracts" element={<Contracts />} />
         <Route path="/contracts/import" element={<Import />} />
         <Route path="/contracts/new" element={<ManualContract />} />
+        <Route path="/authoring/new" element={<NewContract />} />
+        <Route path="/authoring/templates" element={<TemplateLibrary />} />
+        <Route path="/authoring/drafts/:id" element={<AuthoringWorkspace />} />
         <Route path="/contracts/:srNo" element={<ContractDetail />} />
         <Route path="/rules" element={<Rules />} />
         <Route path="/reports" element={<Reports />} />

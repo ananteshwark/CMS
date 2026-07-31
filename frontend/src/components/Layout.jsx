@@ -125,6 +125,8 @@ export default function Layout({ children }) {
           <NavLink to="/validation">Validation Queue</NavLink>
           <NavLink to="/duplicates">Duplicate Review</NavLink>
           <NavLink to="/contracts">Contracts</NavLink>
+          <NavLink to="/authoring/new">✎ Author contract</NavLink>
+          <NavLink to="/authoring/templates">Templates</NavLink>
           <NavLink to="/vendors">Vendors</NavLink>
           <NavLink to="/rules">Reminder Rules</NavLink>
           <NavLink to="/reports">Reports</NavLink>

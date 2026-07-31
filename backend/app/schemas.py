@@ -225,3 +225,44 @@ class PromptIn(BaseModel):
 class EmailTemplateIn(BaseModel):
     subject: str
     body: str
+
+
+# ---------------------------------------------------------------------------
+# Contract Authoring Module
+# ---------------------------------------------------------------------------
+
+class DraftCreate(BaseModel):
+    origin: str = "scratch"           # scratch | duplicate | template
+    contract_type: str | None = None
+    title: str | None = None
+    source_contract_id: int | None = None   # for origin=duplicate
+    template_id: int | None = None           # for origin=template
+    link_as: str | None = None               # renewal | amendment (duplicate of same vendor)
+
+
+class DraftUpdate(BaseModel):
+    title: str | None = None
+    contract_type: str | None = None
+    status: str | None = None
+    fields: dict | None = None
+    document: dict | None = None
+    vendor_id: int | None = None
+    department_id: int | None = None
+    link_as: str | None = None
+    renews_contract_id: int | None = None
+    note: str | None = None                   # optional label for the saved snapshot
+
+
+class TemplateIn(BaseModel):
+    name: str
+    contract_type: str | None = None
+    department_id: int | None = None
+    description: str | None = None
+    body: dict | None = None
+    field_defaults: dict | None = None
+
+
+class PromoteToTemplate(BaseModel):
+    name: str
+    description: str | None = None
+    department_id: int | None = None

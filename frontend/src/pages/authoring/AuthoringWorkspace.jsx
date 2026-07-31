@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { EditorContent, useEditor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import { api } from '../../api'
+import { VendorPicker } from '../../components/ContractForm'
+import { MergeField, syncMergeFields } from '../../authoring/mergeField'
+
+const STATUSES = ['DRAFT', 'INTERNAL_REVIEW', 'SHARED_WITH_VENDOR', 'NEGOTIATION',
+  'INTERNAL_APPROVED', 'OUT_FOR_SIGNATURE', 'ON_HOLD', 'ABANDONED']
+
+// Right-pane register fields (label, key, kind). Derived fields are read-only.
+const FIELDS = [
+  ['Signing Entity', 'signing_entity', 'text'],
+  ['Vendor Address', 'vendor_address', 'area'],
+  ['Start Date', 'start_date', 'date'],
+  ['End Date', 'end_date', 'date'],
+  ['Contract Tenure', 'contract_tenure', 'text'],
+  ['PO Number', 'po_number', 'text'],
+  ['Contract Value', 'contract_value', 'number'],
+  ['Currency', 'currency', 'text'],
+  ['IKS Signing Authority', 'iks_signing_authority', 'text'],
+  ['Vendor Signing Authority', 'vendor_signing_authority', 'text'],
+  ['Contract Service', 'contract_service', 'text'],
+  ['Service Summary', 'service_summary', 'area'],
+  ['Payment Term', 'payment_term', 'text'],
+  ['Notice Period', 'notice_period', 'text'],
+]
+
+export default function AuthoringWorkspace() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [draft, setDraft] = useState(null)
+  const [fields, setFields] = useState({})
+  const [departments, setDepartments] = useState([])
+  const [status, setStatus] = useState('DRAFT')
+  const [saving, setSaving] = useState('idle')   // idle | saving | saved
+  const [error, setError] = useState(null)
+  const [showVersions, setShowVersions] = useState(false)
+  const [versions, setVersions] = useState([])
+  const [collapse, setCollapse] = useState('')   // '' | 'left' | 'right'
+  const [preview, setPreview] = useState(false)
+
+  const fieldsRef = useRef({})
+  const pending = useRef({})
+  const saveTimer = useRef(null)
+  const loaded = useRef(false)
+
+  const editor = useEditor({
+    extensions: [StarterKit, MergeField],
+    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    editable: true,
+    onUpdate: ({ editor, transaction }) => {
+      if (transaction.getMeta('mergeSync')) return   // our own value sync, not a user edit
+      scheduleSave({ document: editor.getJSON() })
+    },
+  })
+
+  // Focus a field in the form when its chip is clicked.
+  useEffect(() => {
+    if (!editor) return
+    editor.storage.mergeField.onFieldClick = (field) => {
+      const el = document.getElementById(`fld-${field}`)
+      if (el) { el.focus(); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200) }
+    }
+  }, [editor])
+
+  const load = useCallback(() => {
+    api.get(`/authoring/drafts/${id}`).then((d) => {
+      setDraft(d)
+      setFields(d.fields || {})
+      fieldsRef.current = d.fields || {}
+      setStatus(d.status)
+      if (editor && d.document) {
+        editor.commands.setContent(d.document, false)
+        syncMergeFields(editor, d.fields || {})
+      }
+      loaded.current = true
+    }).catch((e) => setError(e.message))
+  }, [id, editor])
+
+  useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
+  useEffect(() => { if (editor) load() }, [editor, load])
+
+  // Debounced autosave that merges pending field/document changes.
+  function scheduleSave(patch) {
+    if (!loaded.current) return
+    pending.current = { ...pending.current, ...patch }
+    setSaving('saving')
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(flush, 1100)
+  }
+
+  async function flush() {
+    const body = pending.current
+    pending.current = {}
+    if (Object.keys(body).length === 0) { setSaving('saved'); return }
+    try {
+      const d = await api.put(`/authoring/drafts/${id}`, body)
+      // Server recomputes derived values (end date, amounts in words) — reflect them.
+      setFields(d.fields || {})
+      fieldsRef.current = d.fields || {}
+      if (editor) syncMergeFields(editor, d.fields || {})
+      setSaving('saved')
+    } catch (e) { setError(e.message); setSaving('idle') }
+  }
+
+  function setField(key, value) {
+    const next = { ...fieldsRef.current, [key]: value === '' ? null : value }
+    fieldsRef.current = next
+    setFields(next)
+    if (editor) syncMergeFields(editor, next)   // immediate optimistic re-render
+    scheduleSave({ fields: { [key]: value === '' ? null : value } })
+  }
+
+  function onVendor(v) {
+    const next = { ...fieldsRef.current, vendor: v.name }
+    fieldsRef.current = next; setFields(next)
+    if (editor) syncMergeFields(editor, next)
+    scheduleSave({ fields: { vendor: v.name }, vendor_id: v.id === 'new' ? null : v.id })
+  }
+
+  function onDepartment(deptId) {
+    const dept = departments.find((d) => String(d.id) === String(deptId))
+    const next = { ...fieldsRef.current, department: dept ? dept.name : null }
+    fieldsRef.current = next; setFields(next)
+    if (editor) syncMergeFields(editor, next)
+    scheduleSave({ fields: { department: dept ? dept.name : null }, department_id: deptId ? Number(deptId) : null })
+  }
+
+  function changeStatus(s) { setStatus(s); scheduleSave({ status: s }) }
+
+  async function openVersions() {
+    setShowVersions(true)
+    setVersions(await api.get(`/authoring/drafts/${id}/versions`).catch(() => []))
+  }
+
+  async function restore(vno) {
+    if (!confirm(`Restore version ${vno}? Current state is snapshotted first.`)) return
+    try {
+      const d = await api.post(`/authoring/drafts/${id}/restore/${vno}`)
+      setFields(d.fields || {}); fieldsRef.current = d.fields || {}
+      if (editor && d.document) { editor.commands.setContent(d.document, false); syncMergeFields(editor, d.fields || {}) }
+      setShowVersions(false)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function finalize() {
+    if (!confirm('Finalize this draft into the contract register? It will enter validation (duplicate detection + reminders apply).')) return
+    try {
+      await flush()
+      const res = await api.post(`/authoring/drafts/${id}/finalize`)
+      navigate(`/validation/${res.contract_id}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function promote() {
+    const name = prompt('Save this draft as a reusable template named:')
+    if (!name) return
+    try { await api.post(`/authoring/drafts/${id}/promote-template`, { name }); alert('Template created.') }
+    catch (e) { setError(e.message) }
+  }
+
+  if (error && !draft) return <div className="error">{error}</div>
+  if (!draft) return <p>Loading…</p>
+
+  const finalized = draft.contract_id != null
+
+  return (
+    <div>
+      <div className="toolbar">
+        <h2 style={{ margin: 0 }}>{draft.title}</h2>
+        <span className={`badge ${status}`}>{status}</span>
+        <span className="hint">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'All changes saved' : ''}</span>
+        <span className="spacer" />
+        {!finalized && (
+          <select value={status} onChange={(e) => changeStatus(e.target.value)}>
+            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
+        <button className="secondary" onClick={openVersions}>History</button>
+        <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
+        <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
+        <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>
+      </div>
+      {error && <div className="error">{error}</div>}
+      {finalized && <div className="success">Finalized into contract #{draft.contract_id} — this draft is read-only.</div>}
+
+      <div className={`authoring-split collapse-${collapse}`}>
+        <div className="pane doc-pane">
+          <div className="toolbar" style={{ margin: '0 0 8px' }}>
+            <strong>Document</strong>
+            <span className="hint">clause-aware · bound values are chips</span>
+            <span className="spacer" />
+            <button className="secondary" title="Collapse fields" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>
+          </div>
+          <div className={`doc-surface${preview ? ' preview' : ''}`}>
+            <EditorContent editor={editor} />
+          </div>
+        </div>
+
+        <div className="pane fields-pane">
+          <div className="toolbar" style={{ margin: '0 0 8px' }}>
+            <strong>Data fields</strong>
+            <span className="spacer" />
+            <button className="secondary" title="Collapse document" onClick={() => setCollapse(collapse === 'left' ? '' : 'left')}>⇤</button>
+          </div>
+          <fieldset disabled={finalized} style={{ border: 0, padding: 0, margin: 0 }}>
+            <label>Signing Entity</label>
+            <input id="fld-signing_entity" value={fields.signing_entity || ''} onChange={(e) => setField('signing_entity', e.target.value)} />
+
+            <label>Vendor</label>
+            <div id="fld-vendor"><VendorPicker value={draft.vendor_id} rawName={fields.vendor} onPick={onVendor} onCreate={(name) => onVendor({ id: 'new', name })} /></div>
+
+            <label>Department</label>
+            <select id="fld-department" value={draft.department_id || ''} onChange={(e) => onDepartment(e.target.value)}>
+              <option value="">— select —</option>
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+
+            {FIELDS.map(([label, key, kind]) => (
+              <div key={key}>
+                <label>{label}{['contract_value', 'contract_tenure'].includes(key) && fields[`${key}_in_words`] ? <span className="hint"> · {fields[`${key}_in_words`]}</span> : null}</label>
+                {kind === 'area'
+                  ? <textarea id={`fld-${key}`} rows={2} value={fields[key] || ''} onChange={(e) => setField(key, e.target.value)} />
+                  : <input id={`fld-${key}`} type={kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text'}
+                      value={fields[key] ?? ''} onChange={(e) => setField(key, kind === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} />}
+              </div>
+            ))}
+          </fieldset>
+        </div>
+      </div>
+
+      {showVersions && (
+        <div className="modal-backdrop" onClick={() => setShowVersions(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <h3>Version history</h3>
+            <table className="grid">
+              <thead><tr><th>Version</th><th>Note</th><th>When</th><th /></tr></thead>
+              <tbody>
+                {versions.map((v) => (
+                  <tr key={v.version_no}>
+                    <td>v{v.version_no}</td>
+                    <td>{v.note || '—'}</td>
+                    <td className="hint">{new Date(v.created_at).toLocaleString()}</td>
+                    <td>{!finalized && <button className="secondary" onClick={() => restore(v.version_no)}>Restore</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={() => setShowVersions(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

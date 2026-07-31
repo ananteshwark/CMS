@@ -515,3 +515,107 @@ class AppSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+# ---------------------------------------------------------------------------
+# Contract Authoring Module (drafting, templates, versions)
+# ---------------------------------------------------------------------------
+
+class DraftStatus(str, enum.Enum):
+    """Lifecycle of an authored draft, distinct from the register ContractStatus.
+    A draft becomes a real Contract row on finalize/execute."""
+    DRAFT = "DRAFT"
+    INTERNAL_REVIEW = "INTERNAL_REVIEW"
+    SHARED_WITH_VENDOR = "SHARED_WITH_VENDOR"
+    NEGOTIATION = "NEGOTIATION"
+    INTERNAL_APPROVED = "INTERNAL_APPROVED"
+    OUT_FOR_SIGNATURE = "OUT_FOR_SIGNATURE"
+    EXECUTED = "EXECUTED"
+    ON_HOLD = "ON_HOLD"
+    ABANDONED = "ABANDONED"
+
+
+class ContractTemplate(Base):
+    """Reusable contract skeleton with placeholder merge fields and default field
+    values. Versioned via parent_id lineage; one active version per lineage."""
+    __tablename__ = "contract_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    contract_type: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # lineage: successive versions of the same logical template
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("contract_templates.id"), nullable=True)
+    # ProseMirror/TipTap JSON document with mergeField nodes as placeholders
+    body: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Default register-field values seeded into a new draft
+    field_defaults: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    department: Mapped[Department | None] = relationship()
+
+
+class ContractDraft(Base):
+    """A contract being authored in-app. Holds the structured document and the
+    same register fields the validation screen uses; finalizes into a Contract."""
+    __tablename__ = "contract_drafts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(500), default="Untitled draft")
+    contract_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    status: Mapped[DraftStatus] = mapped_column(Enum(DraftStatus), default=DraftStatus.DRAFT, index=True)
+
+    # The 21-field register schema (+ currency/custom) as a JSON blob; mapped to
+    # Contract columns on finalize. Kept as JSON so custom fields are supported.
+    fields: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    # ProseMirror/TipTap JSON document
+    document: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    # Denormalized for querying / duplicate detection / finalize
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True, index=True)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)
+
+    # Provenance
+    source_contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("contract_templates.id"), nullable=True)
+    origin: Mapped[str | None] = mapped_column(String(20), nullable=True)  # scratch|duplicate|template
+    # Renewal/amendment linking into an existing vendor renewal chain
+    renews_contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
+    link_as: Mapped[str | None] = mapped_column(String(20), nullable=True)  # renewal|amendment
+
+    # Set once finalized into a register contract
+    contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
+
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    vendor: Mapped[Vendor | None] = relationship()
+    department: Mapped[Department | None] = relationship()
+    created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_id])
+    versions: Mapped[list["DraftVersion"]] = relationship(
+        back_populates="draft", order_by="DraftVersion.version_no"
+    )
+
+
+class DraftVersion(Base):
+    """An autosaved snapshot of a draft's document + fields, for history/diff/restore."""
+    __tablename__ = "draft_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    version_no: Mapped[int] = mapped_column(Integer)
+    document: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    fields: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    draft: Mapped["ContractDraft"] = relationship(back_populates="versions")
