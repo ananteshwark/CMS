@@ -173,15 +173,12 @@ def event_webhook_test(db: Session = Depends(get_db), _: User = Depends(require_
 
 @router.post("/gdrive/poll-now")
 def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    """Trigger an immediate Google Drive poll (useful right after configuring)."""
+    """Trigger an immediate Google Drive poll and return a diagnostic report:
+    per-folder counts plus actionable errors so a zero-import poll explains why."""
     from ..services.extraction_worker import extraction_queue
-    from ..services.gdrive import GoogleDriveError, GoogleDriveWatcher
+    from ..services.gdrive import GoogleDriveWatcher
 
-    try:
-        imported = GoogleDriveWatcher(extraction_queue).poll_once()
-    except GoogleDriveError as exc:
-        raise HTTPException(400, str(exc))
-    return {"imported": imported}
+    return GoogleDriveWatcher(extraction_queue).poll_report()
 
 
 # ---------------------------------------------------------------------------

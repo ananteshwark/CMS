@@ -49,6 +49,7 @@ export default function SettingsPage() {
   const [resetPw, setResetPw] = useState('')
   const [emailTestTo, setEmailTestTo] = useState('')
   const [systemStatus, setSystemStatus] = useState(null)
+  const [driveReport, setDriveReport] = useState(null)
   const [tags, setTags] = useState([])
   const [newTag, setNewTag] = useState({ name: '', color: '' })
   const [error, setError] = useState(null)
@@ -79,9 +80,13 @@ export default function SettingsPage() {
 
   async function pollDriveNow() {
     setError(null)
+    setMessage(null)
+    setDriveReport(null)
     try {
       const res = await api.post('/settings/gdrive/poll-now')
-      setMessage(`Google Drive poll complete — imported ${res.imported} new file(s)`)
+      setDriveReport(res)
+      if (res.ok) setMessage(res.message)
+      else setError(res.message)
     } catch (e) { setError(e.message) }
   }
 
@@ -361,6 +366,40 @@ export default function SettingsPage() {
           <button onClick={saveSettings}>Save Drive settings</button>
           <button className="secondary" onClick={pollDriveNow}>Poll Drive now</button>
         </div>
+        {driveReport && (
+          <div className="card" style={{ marginTop: 10, background: driveReport.ok ? '#f2f8f2' : '#fff6f4', borderColor: driveReport.ok ? '#bfe0bf' : '#f2c4bb' }}>
+            <div className="toolbar" style={{ margin: 0 }}>
+              <strong>Poll result</strong>
+              <span className="hint">imported {driveReport.imported} · {driveReport.seen} file(s) seen across {driveReport.folders.length} folder(s)</span>
+            </div>
+            {driveReport.service_account_email && (
+              <p className="hint" style={{ margin: '6px 0 0' }}>
+                Service account: <code>{driveReport.service_account_email}</code> — each Drive folder must be shared with this address.
+              </p>
+            )}
+            {driveReport.folders.length > 0 && (
+              <table className="grid" style={{ marginTop: 8 }}>
+                <thead><tr><th>Folder ID</th><th>Listed</th><th>Importable</th><th>Imported</th><th>Problem</th></tr></thead>
+                <tbody>
+                  {driveReport.folders.map((f) => (
+                    <tr key={f.id}>
+                      <td><code>{f.id}</code></td>
+                      <td>{f.listed}</td>
+                      <td>{f.candidates}</td>
+                      <td>{f.imported}</td>
+                      <td>{f.error ? <span className="badge REJECTED">{f.error}</span> : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {driveReport.errors.length > 0 && (
+              <ul style={{ margin: '8px 0 0' }}>
+                {driveReport.errors.map((e, i) => <li key={i} className="hint" style={{ color: '#b5361f' }}>{e}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="card">
