@@ -264,12 +264,19 @@ def merge_versions(payload: MergeVersions, db: Session = Depends(get_db), user: 
 # ---------------------------------------------------------------------------
 
 @router.post("/learn")
-def run_learn(reset: bool = False, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def run_learn(reset: bool = False, use_ai: bool | None = None,
+              db: Session = Depends(get_db), user: User = Depends(require_admin)):
     """Learn clauses from all existing contracts (resumable). Runs inline; for
-    very large corpora this is safe to call repeatedly to continue."""
-    result = C.run_learning_job(db, reset=reset)
+    very large corpora this is safe to call repeatedly to continue.
+
+    `use_ai` picks the segmentation engine: omit to follow the admin AI toggle
+    (Claude/configured model when available), or force true/false. AI
+    segmentation calls the model once per contract.
+    """
+    result = C.run_learning_job(db, reset=reset, use_ai=use_ai)
     log_action(db, "clause_library", 0, "LEARN_RUN", user_id=user.id,
-               new_value=f"processed {result['processed']}, clauses {result['clauses']}")
+               new_value=f"processed {result['processed']}, clauses {result['clauses']}, "
+                         f"ai={result.get('ai_used', 0)}")
     return result
 
 

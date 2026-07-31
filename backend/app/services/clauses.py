@@ -218,17 +218,59 @@ def record_usage(db, version: ClauseVersion, contract: Contract | None) -> None:
             version.last_used = eff
 
 
-def learn_from_contract(db, contract: Contract, text: str | None = None) -> int:
-    """Segment + classify a contract's text and feed the library. Returns the
-    number of clauses recorded."""
+def ai_segment_and_classify(db, text: str) -> list[dict] | None:
+    """Segment + classify a document with the configured AI model (Claude by
+    default). Returns None when AI is unavailable or the reply is unusable, so
+    the caller falls back to the deterministic engine."""
+    from .ai_client import AIUnavailable, ai_enabled, llm_json
+    if not text or not ai_enabled(db):
+        return None
+    taxo = taxonomy(db)
+    prompt = (
+        "Split the CONTRACT TEXT into its individual substantive clauses. For each clause "
+        "choose the single best clause type ONLY from this taxonomy (skip a clause if none "
+        "fit): " + ", ".join(taxo) + ".\n"
+        "Return STRICT JSON: an array of objects {\"clause_type\": <one of the taxonomy>, "
+        "\"text\": <the clause's verbatim text from the document>}. Do not invent text.\n\n"
+        "CONTRACT TEXT:\n" + text[:16000]
+    )
+    try:
+        data = llm_json(db, prompt, system="Reply with a JSON array only.", max_tokens=4000)
+    except AIUnavailable:
+        return None
+    if not isinstance(data, list):
+        return None
+    valid = set(taxo)
+    out: list[dict] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        ct = item.get("clause_type")
+        txt = (item.get("text") or "").strip()
+        if ct in valid and len(txt) >= 20:
+            out.append({"clause_type": ct, "text": txt})
+    return out or None
+
+
+def learn_from_contract(db, contract: Contract, text: str | None = None,
+                        use_ai: bool = False) -> tuple[int, bool]:
+    """Segment + classify a contract's text and feed the library.
+
+    When ``use_ai`` is set, the configured AI model segments the document
+    (falling back to the deterministic engine on any failure). Returns
+    ``(clauses_recorded, used_ai)``.
+    """
     body = text if text is not None else (contract.extracted_text or "")
-    clauses = segment_and_classify(body)
+    clauses = ai_segment_and_classify(db, body) if use_ai else None
+    used_ai = clauses is not None
+    if clauses is None:
+        clauses = segment_and_classify(body)
     count = 0
     for c in clauses:
         version, _created = match_or_create_version(db, c["clause_type"], c["text"])
         record_usage(db, version, contract)
         count += 1
-    return count
+    return count, used_ai
 
 
 # ---------------------------------------------------------------------------
@@ -236,15 +278,26 @@ def learn_from_contract(db, contract: Contract, text: str | None = None) -> int:
 # ---------------------------------------------------------------------------
 
 # Simple in-process progress state for the current run.
-learn_progress: dict = {"running": False, "total": 0, "processed": 0, "clauses": 0, "error": None}
+learn_progress: dict = {
+    "running": False, "total": 0, "processed": 0, "clauses": 0,
+    "ai_used": 0, "ai": False, "error": None,
+}
 
 
-def run_learning_job(db, reset: bool = False) -> dict:
+def run_learning_job(db, reset: bool = False, use_ai: bool | None = None) -> dict:
     """Iterate contracts with document text and feed the clause library. Marks
-    processed contracts in the 'clause_learned_ids' setting so re-runs resume."""
+    processed contracts in the 'clause_learned_ids' setting so re-runs resume.
+
+    ``use_ai`` chooses the segmentation engine: None follows the admin AI toggle
+    (uses the configured model when available), True/False force it. AI
+    segmentation calls the model once per contract, so it is bounded and
+    resumable — safe to run in batches over a large corpus.
+    """
+    from .ai_client import ai_enabled
     from .settings_store import set_setting
 
-    learn_progress.update(running=True, processed=0, clauses=0, error=None)
+    want_ai = ai_enabled(db) if use_ai is None else bool(use_ai)
+    learn_progress.update(running=True, processed=0, clauses=0, ai_used=0, ai=want_ai, error=None)
     try:
         done_raw = "" if reset else get_setting(db, "clause_learned_ids")
         done = {int(x) for x in done_raw.split(",") if x.strip().isdigit()}
@@ -257,7 +310,10 @@ def run_learning_job(db, reset: bool = False) -> dict:
         todo = [c for c in contracts if c.sr_no not in done]
         learn_progress["total"] = len(todo)
         for c in todo:
-            learn_progress["clauses"] += learn_from_contract(db, c)
+            count, used_ai = learn_from_contract(db, c, use_ai=want_ai)
+            learn_progress["clauses"] += count
+            if used_ai:
+                learn_progress["ai_used"] += 1
             done.add(c.sr_no)
             learn_progress["processed"] += 1
             if learn_progress["processed"] % 25 == 0:

@@ -49,10 +49,13 @@ export default function ClauseLibrary() {
   }
 
   async function runLearn(reset) {
-    setError(null); setMessage('Learning clauses from existing contracts…')
+    setError(null)
+    setMessage(`Learning clauses from existing contracts${ai && ai.enabled ? ` with ${ai.model}` : ''}…`)
     try {
       const r = await api.post(`/clauses/learn${reset ? '?reset=true' : ''}`)
-      setLearn(r); setMessage(`Learned ${r.clauses} clause(s) from ${r.processed} contract(s).`)
+      setLearn(r)
+      const aiNote = r.ai ? ` (AI-segmented ${r.ai_used}/${r.processed})` : ' (rule-based)'
+      setMessage(`Learned ${r.clauses} clause(s) from ${r.processed} contract(s)${aiNote}.`)
       loadStats()
     } catch (e) { setError(e.message) }
   }
