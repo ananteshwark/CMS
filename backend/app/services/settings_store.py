@@ -17,6 +17,13 @@ SECRET_KEYS = {
     "event_webhook_url", "event_webhook_secret",
 }
 
+# Internal runtime state stored in AppSetting but NOT admin-editable — kept out
+# of the settings API surface (never returned by all_settings, so it is never
+# echoed back on save and can't trip the "unknown setting" guard).
+INTERNAL_KEYS = {
+    "app_build_number", "app_build_commit", "app_build_date",
+}
+
 DEFAULTS = {
     # One folder per line; every folder is watched recursively
     "watch_roots": settings.WATCH_ROOT,
@@ -117,6 +124,8 @@ def set_setting(db: Session, key: str, value: str) -> None:
 def all_settings(db: Session, mask_secrets: bool = True) -> dict:
     result = dict(DEFAULTS)
     for row in db.query(AppSetting).all():
+        if row.key in INTERNAL_KEYS:
+            continue  # internal runtime state — not part of the settings surface
         result[row.key] = row.value
     if mask_secrets:
         for key in SECRET_KEYS:

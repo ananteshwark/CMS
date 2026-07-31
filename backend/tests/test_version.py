@@ -66,3 +66,25 @@ class TestEndpoint:
         # MAJOR.MINOR.BBB shape
         parts = body["version"].split(".")
         assert len(parts) == 3 and len(parts[2]) >= 3
+
+    def test_internal_build_keys_hidden_from_settings(self, client, admin_headers):
+        """The build counter is stored in AppSetting but must not leak into the
+        admin settings surface (else it trips the 'unknown setting' guard on save)."""
+        from app.database import SessionLocal
+        from app.services.settings_store import set_setting
+
+        # Simulate what startup does — write the internal build state.
+        db = SessionLocal()
+        set_setting(db, "app_build_number", "5")
+        set_setting(db, "app_build_commit", "deadbeefcafe")
+        set_setting(db, "app_build_date", "2026-07-31T00:00:00Z")
+        db.commit(); db.close()
+
+        settings = client.get("/api/settings", headers=admin_headers).json()
+        assert "app_build_number" not in settings
+        assert "app_build_commit" not in settings
+        assert "app_build_date" not in settings
+
+        # Saving the full settings object back (as the admin page does) succeeds.
+        r = client.put("/api/settings", headers=admin_headers, json={"values": settings})
+        assert r.status_code == 200, r.text
