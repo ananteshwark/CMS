@@ -29,6 +29,8 @@ export default function ValidationScreen() {
   const [rejectReason, setRejectReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [doc, setDoc] = useState(null)  // { url, contentType } — fetched with auth
+  const [suggest, setSuggest] = useState(null)   // { history_count, suggestions: [...] }
+  const [applied, setApplied] = useState([])      // field names applied this session
 
   // The document endpoint requires auth, which an <iframe src> can't send, so
   // fetch it as an authenticated blob and preview the object URL instead.
@@ -49,7 +51,20 @@ export default function ValidationScreen() {
       FORM_FIELDS.forEach((k) => { f[k] = c[k] })
       setForm(f)
     }).catch((e) => setError(e.message))
+    api.get(`/contracts/${srNo}/field-suggestions`).then(setSuggest).catch(() => {})
   }, [srNo])
+
+  // Apply a learned suggestion into the editable form (the validator still saves).
+  function applySuggestion(s) {
+    setForm((f) => ({ ...f, [s.field]: s.suggested }))
+    setApplied((a) => (a.includes(s.field) ? a : [...a, s.field]))
+  }
+  function applyAllSuggestions() {
+    const pending = (suggest?.suggestions || []).filter((s) => !applied.includes(s.field))
+    if (pending.length === 0) return
+    setForm((f) => { const n = { ...f }; pending.forEach((s) => { n[s.field] = s.suggested }); return n })
+    setApplied((a) => [...new Set([...a, ...pending.map((s) => s.field)])])
+  }
 
   async function save(validate, force = false) {
     setBusy(true)
@@ -112,6 +127,47 @@ export default function ValidationScreen() {
         </div>
         <div className="pane">
           <div className="card" style={{ maxHeight: '82vh', overflow: 'auto' }}>
+            {suggest && suggest.suggestions.length > 0 && (
+              <div className="card" style={{ background: '#f3f8ff', borderColor: '#bcd6f5', marginBottom: 12 }}>
+                <div className="toolbar" style={{ margin: 0 }}>
+                  <strong>Suggestions from history</strong>
+                  <span className="hint">
+                    learned from {suggest.history_count} validated contract(s) for {suggest.vendor_name || 'this vendor'}
+                  </span>
+                  <span className="spacer" />
+                  <button type="button" className="secondary"
+                    disabled={suggest.suggestions.every((s) => applied.includes(s.field))}
+                    onClick={applyAllSuggestions}>Apply all</button>
+                </div>
+                <table className="grid" style={{ marginTop: 8 }}>
+                  <thead>
+                    <tr><th>Field</th><th>Current</th><th>Suggested (from history)</th><th>Agreement</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {suggest.suggestions.map((s) => {
+                      const shown = s.field === 'department_id' ? (s.suggested_label ?? s.suggested) : s.suggested
+                      const cur = s.current_empty ? '—' : (s.field === 'department_id' ? s.current : s.current)
+                      return (
+                        <tr key={s.field}>
+                          <td>{s.label}</td>
+                          <td>{s.current_empty ? <span className="hint">empty</span> : String(cur)}</td>
+                          <td><strong>{String(shown)}</strong></td>
+                          <td><span className="hint">{Math.round(s.confidence * 100)}% ({s.support}/{s.total})</span></td>
+                          <td>
+                            {applied.includes(s.field)
+                              ? <span className="badge VALIDATED">applied</span>
+                              : <button type="button" className="secondary" onClick={() => applySuggestion(s)}>Apply</button>}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                <p className="hint" style={{ margin: '6px 0 0' }}>
+                  Applying only fills the form — review and Save/Validate to commit. Blank fields may already have been auto-filled from history.
+                </p>
+              </div>
+            )}
             <ContractForm contract={contract} form={form} setForm={setForm} departments={departments} types={types} />
             <div className="toolbar" style={{ marginTop: 16 }}>
               <button disabled={busy} onClick={() => save(true)}>Save &amp; Validate</button>

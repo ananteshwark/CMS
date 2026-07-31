@@ -982,6 +982,45 @@ def update_contract(
     return out
 
 
+@router.get("/{sr_no}/field-suggestions")
+def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Suggested field values learned from this vendor's validated history.
+
+    Powers the "Suggestions from history" panel on the validation screen: the
+    modal value validators have historically recorded for this vendor, for
+    fields whose current value is blank or disagrees with that history.
+    """
+    from ..services.field_learning import suggest_for_contract, vendor_history
+
+    contract = _get_contract(db, sr_no)
+    history = vendor_history(db, contract.vendor_id, exclude_sr=contract.sr_no)
+    suggestions = suggest_for_contract(db, contract)
+
+    # Resolve department ids to names for display on the suggested value.
+    dept_ids = [
+        s["suggested"] for s in suggestions.values()
+        if s["field"] == "department_id" and s["suggested"] is not None
+    ]
+    dept_names = {
+        d.id: d.name
+        for d in (db.query(Department).filter(Department.id.in_(dept_ids)).all() if dept_ids else [])
+    }
+    items = []
+    for s in suggestions.values():
+        item = dict(s)
+        if s["field"] == "department_id":
+            item["suggested_label"] = dept_names.get(s["suggested"])
+        items.append(item)
+    # Blanks first, then most confident.
+    items.sort(key=lambda s: (not s["current_empty"], -s["confidence"], -s["support"]))
+    return {
+        "vendor_id": contract.vendor_id,
+        "vendor_name": (contract.vendor.name if contract.vendor else contract.vendor_name_raw),
+        "history_count": len(history),
+        "suggestions": items,
+    }
+
+
 def _run_duplicate_detection(db: Session, contract: Contract) -> list[dict]:
     existing = (
         db.query(Contract)

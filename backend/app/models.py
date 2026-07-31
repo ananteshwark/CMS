@@ -232,6 +232,9 @@ class Contract(Base):
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     confidence: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     derived_fields: Mapped[list | None] = mapped_column(JSON, default=list)
+    # Fields auto-filled from the vendor's validated history (learning layer),
+    # surfaced in the validation form as "filled from history — please review".
+    learned_fields: Mapped[list | None] = mapped_column(JSON, default=list)
     extraction_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 

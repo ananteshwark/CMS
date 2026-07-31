@@ -25,6 +25,7 @@ export function fieldClass(contract, field, threshold = 0.8) {
   const conf = contract.confidence?.[key]
   if (typeof conf === 'number' && conf < threshold) classes.push('field-low-confidence')
   if ((contract.derived_fields || []).includes(field)) classes.push('field-derived')
+  if ((contract.learned_fields || []).includes(field)) classes.push('field-derived')
   return classes.join(' ')
 }
 
@@ -32,6 +33,7 @@ function Field({ contract, field, label, children, threshold }) {
   const key = CONFIDENCE_KEY[field]
   const conf = contract.confidence?.[key]
   const derived = (contract.derived_fields || []).includes(field)
+  const learned = (contract.learned_fields || []).includes(field)
   return (
     <div className={fieldClass(contract, field, threshold)}>
       <label>
@@ -43,6 +45,9 @@ function Field({ contract, field, label, children, threshold }) {
           <span className="hint derived">
             {' · '}{field === 'start_date' || field === 'end_date' ? 'auto-derived from tenure' : 'auto-adjusted'} — please review
           </span>
+        )}
+        {learned && (
+          <span className="hint derived"> · filled from vendor history — please review</span>
         )}
       </label>
       {children}
@@ -169,8 +174,12 @@ export default function ContractForm({ contract, form, setForm, departments, typ
       <p className="hint">Tenure is recorded in months or years, and is recalculated from the start and end dates when both are set.</p>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <div>
-          <label>Department *</label>
+        <div className={(contract.learned_fields || []).includes('department_id') ? 'field-derived' : ''}>
+          <label>Department *
+            {(contract.learned_fields || []).includes('department_id') && (
+              <span className="hint derived"> · filled from vendor history — please review</span>
+            )}
+          </label>
           <select value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
             <option value="">— select —</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -181,8 +190,12 @@ export default function ContractForm({ contract, form, setForm, departments, typ
         </Field>
       </div>
 
-      <div>
-        <label>Contract Type <span className="hint">(AI-suggested — review)</span></label>
+      <div className={(contract.learned_fields || []).includes('contract_type') ? 'field-derived' : ''}>
+        <label>Contract Type
+          {(contract.learned_fields || []).includes('contract_type')
+            ? <span className="hint derived"> · filled from vendor history — please review</span>
+            : <span className="hint"> (AI-suggested — review)</span>}
+        </label>
         <input list="contract-type-options" value={form.contract_type || ''} onChange={set('contract_type')}
           placeholder="e.g. NDA, MSA, SOW…" />
         <datalist id="contract-type-options">

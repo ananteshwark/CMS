@@ -105,6 +105,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "status": c.status.value,
         "lifecycle_status": c.lifecycle_status.value,
         "derived_fields": c.derived_fields or [],
+        "learned_fields": c.learned_fields or [],
         "confidence": c.confidence or {},
         "renews_contract_id": c.renews_contract_id,
         "thread_id": c.thread_id,

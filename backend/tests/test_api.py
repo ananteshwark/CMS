@@ -212,6 +212,37 @@ class TestSigningEntityFilter:
         assert row["total_value"] == 150.0
 
 
+class TestFieldSuggestions:
+    def test_learns_department_from_vendor_history(self, client, admin_headers):
+        import uuid
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, Department, Vendor
+        from app.services.vendor_matching import normalize_vendor_name
+        db = SessionLocal()
+        vname = f"LearnVendor-{uuid.uuid4().hex[:6]}"
+        vendor = Vendor(name=vname, normalized_name=normalize_vendor_name(vname))
+        dept = Department(name=f"LearnDept-{uuid.uuid4().hex[:6]}")
+        db.add_all([vendor, dept]); db.flush()
+        vid, did = vendor.id, dept.id
+        # Two validated contracts for this vendor, both in the same department.
+        for _ in range(2):
+            db.add(Contract(vendor_id=vid, department_id=did, signing_entity="TruBridge",
+                            status=ContractStatus.VALIDATED, raw_extracted={}, confidence={}))
+        # A pending contract for the same vendor with no department yet.
+        pending = Contract(vendor_id=vid, status=ContractStatus.PENDING_VALIDATION,
+                           raw_extracted={}, confidence={})
+        db.add(pending); db.commit(); sr = pending.sr_no; db.close()
+
+        r = client.get(f"/api/contracts/{sr}/field-suggestions", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["history_count"] == 2
+        dept_s = next(s for s in body["suggestions"] if s["field"] == "department_id")
+        assert dept_s["suggested"] == did
+        assert dept_s["suggested_label"] == dept.name
+        assert dept_s["current_empty"] is True
+
+
 class TestAudit:
     def test_global_audit_records_user_actions(self, client, admin_headers):
         # creating a user writes an audit row

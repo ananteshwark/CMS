@@ -191,6 +191,22 @@ def process_file(ingestion_id: int) -> None:
         db.add(contract)
         db.flush()
         _apply_ai_tags(db, contract, data.get("tags"))
+
+        # Learning layer: auto-fill any still-empty stable fields from what
+        # validators have historically recorded for this vendor. Filled fields
+        # are flagged so the validation form marks them "from history — review".
+        from .field_learning import autofill_from_history
+
+        learned = autofill_from_history(db, contract)
+        if learned:
+            contract.learned_fields = learned
+            from ..audit import log_action
+
+            log_action(
+                db, "contract", contract.sr_no, "AUTOFILL_FROM_HISTORY", user_id=None,
+                new_value="Filled from vendor history: " + ", ".join(learned),
+            )
+            log.info("Auto-filled %s from history for contract %s", learned, contract.sr_no)
         if org_corrected:
             from ..audit import log_action
 
