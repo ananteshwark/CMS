@@ -101,6 +101,17 @@ function ChangePasswordModal({ onClose }) {
   )
 }
 
+function AppVersion() {
+  const [v, setV] = useState(null)
+  useEffect(() => { api.get('/version').then(setV).catch(() => {}) }, [])
+  if (!v) return null
+  const title = [
+    v.commit ? `build ${v.commit}` : null,
+    v.build_date ? new Date(v.build_date).toLocaleString() : null,
+  ].filter(Boolean).join(' · ')
+  return <div className="app-version" title={title}>v{v.version}</div>
+}
+
 export default function Layout({ children }) {
   const { user, logout, isAdmin } = useAuth()
   const [showPw, setShowPw] = useState(false)
@@ -128,6 +139,7 @@ export default function Layout({ children }) {
           <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>Change password</button>
           <button className="secondary" onClick={logout} style={{ marginTop: 6 }}>Sign out</button>
         </div>
+        <AppVersion />
       </aside>
       <main className="main">{children}</main>
       {showPw && <ChangePasswordModal onClose={() => setShowPw(false)} />}

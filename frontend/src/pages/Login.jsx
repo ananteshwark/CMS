@@ -30,12 +30,14 @@ export default function Login() {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [googleClientId, setGoogleClientId] = useState('')
+  const [version, setVersion] = useState(null)
   const btnRef = useRef(null)
 
   useEffect(() => {
     api.get('/auth/config').then((cfg) => {
       if (cfg.google_enabled && cfg.google_client_id) setGoogleClientId(cfg.google_client_id)
     }).catch(() => {})
+    api.get('/version').then((v) => setVersion(v.version)).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -93,6 +95,11 @@ export default function Login() {
             </div>
             <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
           </>
+        )}
+        {version && (
+          <div style={{ textAlign: 'center', color: '#8a97a6', marginTop: 18, fontSize: 12 }}>
+            v{version}
+          </div>
         )}
       </form>
     </div>

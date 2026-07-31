@@ -21,6 +21,7 @@ a:hover { text-decoration: underline; }
 .sidebar nav a:hover { background: #1b3352; text-decoration: none; }
 .sidebar .userbox { padding: 12px 18px; border-top: 1px solid #24405f; font-size: 12px; }
 .sidebar .userbox button { margin-top: 6px; }
+.sidebar .app-version { padding: 8px 18px 0; font-size: 11px; color: #6f8299; letter-spacing: .3px; cursor: default; }
 
 .main { flex: 1; padding: 22px 28px; max-width: 1400px; }
 .main h2 { margin-top: 0; }

@@ -56,6 +56,20 @@ async def lifespan(app: FastAPI):
     run_migrations()
     ensure_default_prompt()
 
+    # Reconcile the application version / build counter with the deployed commit
+    # (auto-increments the build number when a new build is deployed).
+    try:
+        from .database import SessionLocal
+        from .services.version import sync_version
+
+        db = SessionLocal()
+        try:
+            sync_version(db)
+        finally:
+            db.close()
+    except Exception:
+        log.exception("Version sync failed (non-fatal)")
+
     background_enabled = os.environ.get("CMS_BACKGROUND_SERVICES", "true").lower() == "true"
     scheduler = None
     if background_enabled:
@@ -114,6 +128,14 @@ for router in (
 def health():
     """Liveness — the process is up."""
     return {"status": "ok"}
+
+
+@app.get("/api/version")
+def version():
+    """Application version (MAJOR.MINOR.BUILD) — public, shown in the UI."""
+    from .services.version import get_version
+
+    return get_version()
 
 
 @app.get("/api/health/ready")
