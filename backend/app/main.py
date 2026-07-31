@@ -18,6 +18,7 @@ from .api import (
     clauses_api,
     contracts_api,
     dashboard_api,
+    esign_api,
     departments_api,
     duplicates_api,
     ingestion_api,
@@ -126,6 +127,7 @@ for router in (
     authoring_api.router,
     clauses_api.router,
     vendor_api.router,
+    esign_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

@@ -288,6 +288,8 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
     draft = _get_draft(db, draft_id)
     if draft.contract_id is not None:
         raise HTTPException(409, "Draft has been finalized into a contract and is read-only")
+    if draft.status in (DraftStatus.OUT_FOR_SIGNATURE, DraftStatus.EXECUTED):
+        raise HTTPException(409, "Draft is frozen for signature — void the envelope to edit")
 
     before_doc, before_fields = draft.document, draft.fields
 

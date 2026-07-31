@@ -129,6 +129,7 @@ export default function Layout({ children }) {
           <NavLink to="/authoring/templates">Templates</NavLink>
           <NavLink to="/authoring/clauses">Clause Library</NavLink>
           <NavLink to="/authoring/inbox">Redline Inbox</NavLink>
+          <NavLink to="/authoring/signatures">Signatures</NavLink>
           <NavLink to="/vendors">Vendors</NavLink>
           <NavLink to="/rules">Reminder Rules</NavLink>
           <NavLink to="/reports">Reports</NavLink>

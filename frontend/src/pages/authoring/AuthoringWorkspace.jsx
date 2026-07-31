@@ -49,6 +49,10 @@ export default function AuthoringWorkspace() {
   const [shareOpen, setShareOpen] = useState(false)
   const [share, setShare] = useState({ email: '', name: '', access: 'SUGGEST', expires_days: 14, due_days: '', cover_message: '', require_otp: false })
   const [shareLinks, setShareLinks] = useState([])
+  const [signOpen, setSignOpen] = useState(false)
+  const [approvals, setApprovals] = useState(null)
+  const [envelope, setEnvelope] = useState(null)
+  const [signers, setSigners] = useState([{ name: '', email: '', role: 'Signer', order: 1 }, { name: '', email: '', role: 'Signer', order: 2 }])
 
   const fieldsRef = useRef({})
   const pending = useRef({})
@@ -231,6 +235,40 @@ export default function AuthoringWorkspace() {
     catch (e) { setError(e.message) }
   }
 
+  async function openSign() {
+    setSignOpen(true)
+    api.get(`/esign/drafts/${id}/approvals`).then(setApprovals).catch(() => {})
+    api.get(`/esign/drafts/${id}/envelope`).then(setEnvelope).catch(() => {})
+    const f = fieldsRef.current
+    setSigners([
+      { name: f.iks_signing_authority || '', email: '', role: 'Signer', order: 1 },
+      { name: f.vendor_signing_authority || '', email: '', role: 'Signer', order: 2 },
+    ])
+  }
+  async function requestApproval(gate) {
+    try { await api.post(`/esign/drafts/${id}/request-approval?gate=${gate}`); api.get(`/esign/drafts/${id}/approvals`).then(setApprovals) }
+    catch (e) { setError(e.message) }
+  }
+  async function decideApproval(approvalId, status) {
+    let reason = null
+    if (status === 'REJECTED') { reason = prompt('Reason:'); if (!reason) return }
+    try { await api.post(`/esign/approvals/${approvalId}/decide`, { status, reason }); api.get(`/esign/drafts/${id}/approvals`).then(setApprovals) }
+    catch (e) { setError(e.message) }
+  }
+  async function sendForSignature() {
+    try {
+      await flush()
+      const env = await api.post(`/esign/drafts/${id}/send`, { signers: signers.filter((s) => s.email.trim()) })
+      setEnvelope(env); setMessage('Sent for signature.'); load()
+    } catch (e) { setError(e.message) }
+  }
+  async function voidEnvelope() {
+    const reason = prompt('Reason for voiding:')
+    if (!reason) return
+    try { await api.post(`/esign/envelopes/${envelope.id}/void?reason=${encodeURIComponent(reason)}`); openSign(); load() }
+    catch (e) { setError(e.message) }
+  }
+
   if (error && !draft) return <div className="error">{error}</div>
   if (!draft) return <p>Loading…</p>
 
@@ -254,6 +292,7 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={openVersions}>History</button>
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
+        <button className="secondary" onClick={openSign} disabled={finalized}>Send for signature</button>
         <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>
       </div>
       {error && <div className="error">{error}</div>}
@@ -303,6 +342,62 @@ export default function AuthoringWorkspace() {
           </fieldset>
         </div>
       </div>
+
+      {signOpen && (
+        <div className="modal-backdrop" onClick={() => setSignOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+            <h3>Send for signature</h3>
+            {approvals && approvals.required.length > 0 && (
+              <div className="card" style={{ background: approvals.satisfied ? '#f2f8f2' : '#fff6f4' }}>
+                <strong>Approval gates</strong>
+                <table className="grid" style={{ marginTop: 6 }}>
+                  <tbody>
+                    {approvals.required.map((g) => (
+                      <tr key={g.gate}>
+                        <td>{g.gate}</td>
+                        <td><span className={`badge ${g.status === 'APPROVED' ? 'VALIDATED' : g.status === 'REJECTED' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>{g.status}</span></td>
+                        <td>
+                          {g.status === 'PENDING' && !g.approval_id && <button className="secondary" onClick={() => requestApproval(g.gate)}>Request</button>}
+                          {g.status === 'PENDING' && g.approval_id && <>
+                            <button className="secondary" onClick={() => decideApproval(g.approval_id, 'APPROVED')}>Approve</button>
+                            <button className="danger" onClick={() => decideApproval(g.approval_id, 'REJECTED')}>Reject</button>
+                          </>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {envelope && !['VOIDED', 'DECLINED'].includes(envelope.status) ? (
+              <div className="card">
+                <p>Envelope <span className="badge">{envelope.status}</span> <span className="hint">{envelope.external_id}</span></p>
+                <ul>{envelope.events.map((ev, i) => <li key={i} className="hint">{ev.event_type} {ev.recipient ? `· ${ev.recipient}` : ''} {ev.status ? `· ${ev.status}` : ''}</li>)}</ul>
+                {envelope.status !== 'COMPLETED' && <button className="danger" onClick={voidEnvelope}>Void envelope</button>}
+                {envelope.contract_id && <p className="success">Executed → contract #{envelope.contract_id}</p>}
+              </div>
+            ) : (
+              <>
+                <p className="hint">Signers are anchor-tagged; signature/date fields are pre-populated from the register signing authorities.</p>
+                {signers.map((s, i) => (
+                  <div className="toolbar" key={i} style={{ margin: '4px 0' }}>
+                    <input placeholder="Name" value={s.name} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
+                    <input placeholder="Email" value={s.email} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />
+                    <select value={s.role} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, role: e.target.value } : x))}>
+                      <option>Signer</option><option>CC</option><option>Approver</option>
+                    </select>
+                  </div>
+                ))}
+                <div className="toolbar" style={{ marginTop: 10 }}>
+                  <button onClick={sendForSignature} disabled={approvals && !approvals.satisfied}>Send</button>
+                  <button className="secondary" onClick={() => setSignOpen(false)}>Cancel</button>
+                  {approvals && !approvals.satisfied && <span className="hint">Approvals required before sending.</span>}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {shareOpen && (
         <div className="modal-backdrop" onClick={() => setShareOpen(false)}>

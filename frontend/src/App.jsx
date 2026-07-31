@@ -19,6 +19,7 @@ import TemplateLibrary from './pages/authoring/TemplateLibrary'
 import ClauseLibrary from './pages/authoring/ClauseLibrary'
 import RedlineInbox from './pages/authoring/RedlineInbox'
 import RedlineReview from './pages/authoring/RedlineReview'
+import SignatureTracking from './pages/authoring/SignatureTracking'
 import VendorPortal from './pages/VendorPortal'
 import Rules from './pages/Rules'
 import Reports from './pages/Reports'
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/authoring/templates" element={<TemplateLibrary />} />
         <Route path="/authoring/clauses" element={<ClauseLibrary />} />
         <Route path="/authoring/inbox" element={<RedlineInbox />} />
+        <Route path="/authoring/signatures" element={<SignatureTracking />} />
         <Route path="/authoring/drafts/:id/redline" element={<RedlineReview />} />
         <Route path="/vendor/:token" element={<VendorPortal />} />
         <Route path="/authoring/drafts/:id" element={<AuthoringWorkspace />} />

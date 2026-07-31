@@ -792,3 +792,77 @@ class TrackedChange(Base):
     decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# E-Signature (Module E) + Approvals (Module F)
+# ---------------------------------------------------------------------------
+
+class EnvelopeStatus(str, enum.Enum):
+    CREATED = "CREATED"
+    SENT = "SENT"
+    DELIVERED = "DELIVERED"
+    VIEWED = "VIEWED"
+    SIGNED = "SIGNED"
+    COMPLETED = "COMPLETED"
+    DECLINED = "DECLINED"
+    VOIDED = "VOIDED"
+
+
+class ApprovalStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class ESignEnvelope(Base):
+    """An e-signature envelope for a draft, behind a provider-agnostic layer."""
+    __tablename__ = "esign_envelopes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
+    provider: Mapped[str] = mapped_column(String(40), default="mock")
+    external_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    status: Mapped[EnvelopeStatus] = mapped_column(Enum(EnvelopeStatus), default=EnvelopeStatus.CREATED)
+    subject: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    signers: Mapped[list | None] = mapped_column(JSON, default=list)   # [{name,email,role,order}]
+    document_pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    signed_pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    certificate_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    events: Mapped[list["EnvelopeEvent"]] = relationship(back_populates="envelope", order_by="EnvelopeEvent.id")
+
+
+class EnvelopeEvent(Base):
+    """A status/recipient event for an envelope (from provider webhooks)."""
+    __tablename__ = "envelope_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    envelope_id: Mapped[int] = mapped_column(ForeignKey("esign_envelopes.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(60))
+    recipient: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    envelope: Mapped["ESignEnvelope"] = relationship(back_populates="events")
+
+
+class Approval(Base):
+    """An approval gate on a draft (department / value-threshold / legal / finance)
+    that may be required before sharing externally or sending for signature."""
+    __tablename__ = "approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    gate: Mapped[str] = mapped_column(String(40))    # value_threshold | department | legal | finance
+    status: Mapped[ApprovalStatus] = mapped_column(Enum(ApprovalStatus), default=ApprovalStatus.PENDING)
+    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -15,6 +15,7 @@ SECRET_KEYS = {
     "smtp_password", "gdrive_credentials_json",
     "slack_webhook_url", "teams_webhook_url",
     "event_webhook_url", "event_webhook_secret",
+    "docusign_private_key", "docusign_webhook_secret",
 }
 
 # Internal runtime state stored in AppSetting but NOT admin-editable — kept out
@@ -106,6 +107,19 @@ DEFAULTS = {
     "gdrive_credentials_json": "",        # service-account JSON (write-only secret)
     "gdrive_poll_seconds": "300",
     "gdrive_staging_dir": settings.GDRIVE_STAGING,
+    # E-signature (Module E). Provider: 'mock' (default) | 'docusign'.
+    "esign_provider": "mock",
+    "docusign_base_url": "https://demo.docusign.net",
+    "docusign_oauth_host": "account-d.docusign.com",
+    "docusign_account_id": "",
+    "docusign_integration_key": "",
+    "docusign_user_id": "",
+    "docusign_private_key": "",           # RSA private key (write-only secret)
+    "docusign_webhook_secret": "",        # optional HMAC for DocuSign Connect
+    # Approval gates (Module F): require Legal sign-off, and Finance sign-off
+    # above a contract-value threshold, before sending for signature.
+    "approval_require_legal": "false",
+    "approval_value_threshold": "0",      # 0 = no finance gate
 }
 
 

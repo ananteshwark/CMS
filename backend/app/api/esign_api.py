@@ -1,0 +1,383 @@
+"""E-signature (Module E) + approval gates (Module F).
+
+Send-for-signature freezes the draft, renders the final PDF, and creates an
+envelope through the provider-agnostic layer. Provider webhooks drive status;
+on completion the signed PDF is attached and the record is pushed into the
+register (validated → duplicate detection → reminders), exactly like an
+ingested contract.
+"""
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from ..audit import log_action
+from ..auth import require_validator, require_viewer
+from ..config import settings
+from ..database import get_db
+from ..models import (
+    Approval,
+    ApprovalStatus,
+    Contract,
+    ContractDraft,
+    ContractStatus,
+    DraftStatus,
+    EnvelopeEvent,
+    EnvelopeStatus,
+    ESignEnvelope,
+    User,
+    utcnow,
+)
+from ..services import esign as ES
+from ..services.settings_store import get_setting
+
+router = APIRouter(prefix="/esign", tags=["esign"])
+
+
+class Signer(BaseModel):
+    name: str
+    email: str
+    role: str = "Signer"
+    order: int = 1
+    anchor: str | None = None
+    date_anchor: str | None = None
+
+
+class SendRequest(BaseModel):
+    subject: str | None = None
+    signers: list[Signer]
+
+
+class ApprovalDecision(BaseModel):
+    status: str          # APPROVED | REJECTED
+    reason: str | None = None
+
+
+def _get_draft(db, draft_id) -> ContractDraft:
+    d = db.get(ContractDraft, draft_id)
+    if d is None or d.deleted_at is not None:
+        raise HTTPException(404, "Draft not found")
+    return d
+
+
+# ---------------------------------------------------------------------------
+# Approval gates (Module F)
+# ---------------------------------------------------------------------------
+
+def required_gates(db, draft: ContractDraft) -> list[str]:
+    gates = []
+    if get_setting(db, "approval_require_legal") == "true":
+        gates.append("legal")
+    try:
+        threshold = float(get_setting(db, "approval_value_threshold") or 0)
+    except ValueError:
+        threshold = 0
+    value = (draft.fields or {}).get("contract_value")
+    if threshold and value is not None:
+        try:
+            if float(value) >= threshold:
+                gates.append("finance")
+        except (TypeError, ValueError):
+            pass
+    return gates
+
+
+def _approvals_state(db, draft: ContractDraft) -> dict:
+    gates = required_gates(db, draft)
+    rows = db.query(Approval).filter(Approval.draft_id == draft.id).all()
+    by_gate = {a.gate: a for a in rows}
+    out = []
+    for g in gates:
+        a = by_gate.get(g)
+        out.append({"gate": g, "status": a.status.value if a else "PENDING",
+                    "approval_id": a.id if a else None,
+                    "reason": a.reason if a else None})
+    satisfied = all(x["status"] == "APPROVED" for x in out)
+    return {"required": out, "satisfied": satisfied}
+
+
+@router.get("/drafts/{draft_id}/approvals")
+def get_approvals(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    return _approvals_state(db, _get_draft(db, draft_id))
+
+
+@router.post("/drafts/{draft_id}/request-approval")
+def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
+                     user: User = Depends(require_validator)):
+    draft = _get_draft(db, draft_id)
+    existing = db.query(Approval).filter(Approval.draft_id == draft_id, Approval.gate == gate).first()
+    if existing and existing.status == ApprovalStatus.PENDING:
+        return {"approval_id": existing.id, "status": existing.status.value}
+    appr = Approval(draft_id=draft_id, gate=gate, status=ApprovalStatus.PENDING)
+    db.add(appr)
+    db.flush()
+    log_action(db, "contract_draft", draft_id, "REQUEST_APPROVAL", user_id=user.id, new_value=gate)
+    db.commit()
+    return {"approval_id": appr.id, "status": "PENDING"}
+
+
+@router.post("/approvals/{approval_id}/decide")
+def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = Depends(get_db),
+                    user: User = Depends(require_validator)):
+    appr = db.get(Approval, approval_id)
+    if appr is None:
+        raise HTTPException(404, "Approval not found")
+    if payload.status not in ("APPROVED", "REJECTED"):
+        raise HTTPException(400, "status must be APPROVED or REJECTED")
+    appr.status = ApprovalStatus(payload.status)
+    appr.approver_id = user.id
+    appr.reason = payload.reason
+    appr.decided_at = utcnow()
+    draft = db.get(ContractDraft, appr.draft_id)
+    if draft and payload.status == "APPROVED":
+        state = _approvals_state(db, draft)
+        if state["satisfied"] and draft.status in (DraftStatus.NEGOTIATION, DraftStatus.INTERNAL_REVIEW, DraftStatus.DRAFT):
+            draft.status = DraftStatus.INTERNAL_APPROVED
+    log_action(db, "contract_draft", appr.draft_id, "DECIDE_APPROVAL", user_id=user.id,
+               field=appr.gate, new_value=payload.status)
+    db.commit()
+    return {"approval_id": appr.id, "status": appr.status.value}
+
+
+# ---------------------------------------------------------------------------
+# Send for signature
+# ---------------------------------------------------------------------------
+
+def _envelope_out(e: ESignEnvelope) -> dict:
+    return {
+        "id": e.id, "draft_id": e.draft_id, "contract_id": e.contract_id, "provider": e.provider,
+        "external_id": e.external_id, "status": e.status.value, "subject": e.subject,
+        "signers": e.signers or [], "void_reason": e.void_reason,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+        "completed_at": e.completed_at.isoformat() if e.completed_at else None,
+        "signed_pdf": bool(e.signed_pdf_path),
+        "events": [
+            {"event_type": ev.event_type, "recipient": ev.recipient, "status": ev.status,
+             "detail": ev.detail, "occurred_at": ev.occurred_at.isoformat() if ev.occurred_at else None}
+            for ev in e.events
+        ],
+    }
+
+
+@router.post("/drafts/{draft_id}/send")
+def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depends(get_db),
+                       user: User = Depends(require_validator)):
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft is already executed")
+    existing = (
+        db.query(ESignEnvelope).filter(ESignEnvelope.draft_id == draft_id)
+        .filter(ESignEnvelope.status.notin_([EnvelopeStatus.VOIDED, EnvelopeStatus.DECLINED])).first()
+    )
+    if existing:
+        raise HTTPException(409, "An active envelope already exists for this draft")
+
+    state = _approvals_state(db, draft)
+    if not state["satisfied"]:
+        missing = [x["gate"] for x in state["required"] if x["status"] != "APPROVED"]
+        raise HTTPException(403, f"Required approval(s) not granted: {', '.join(missing)}")
+
+    # Freeze the draft
+    draft.status = DraftStatus.OUT_FOR_SIGNATURE
+
+    # Default anchors per signer from the register signing authorities.
+    signers = []
+    for i, s in enumerate(payload.signers, start=1):
+        signers.append({
+            "name": s.name, "email": s.email, "role": s.role, "order": s.order or i,
+            "anchor": s.anchor or f"/sig{i}/", "date_anchor": s.date_anchor or f"/date{i}/",
+        })
+
+    pdf_bytes = ES.build_final_pdf(draft)
+    doc_dir = Path(getattr(settings, "MANUAL_UPLOAD_DIR", "./manual_uploads")) / "esign"
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    doc_path = doc_dir / f"draft-{draft_id}-final.pdf"
+    doc_path.write_bytes(pdf_bytes)
+
+    provider = ES.get_provider(db)
+    subject = payload.subject or f"Signature request: {draft.title}"
+    try:
+        external_id = provider.create_envelope(subject, pdf_bytes, signers)
+    except ES.ESignError as exc:
+        draft.status = DraftStatus.INTERNAL_APPROVED
+        db.commit()
+        raise HTTPException(502, str(exc))
+
+    env = ESignEnvelope(
+        draft_id=draft_id, provider=provider.name, external_id=external_id,
+        status=EnvelopeStatus.SENT, subject=subject, signers=signers,
+        document_pdf_path=str(doc_path.resolve()), created_by_id=user.id,
+    )
+    db.add(env)
+    db.flush()
+    db.add(EnvelopeEvent(envelope_id=env.id, event_type="sent", status="SENT",
+                         detail=f"Envelope created via {provider.name}"))
+    log_action(db, "contract_draft", draft_id, "SEND_FOR_SIGNATURE", user_id=user.id,
+               new_value=f"{provider.name}:{external_id}")
+    db.commit()
+    return _envelope_out(env)
+
+
+@router.get("/drafts/{draft_id}/envelope")
+def draft_envelope(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    e = (db.query(ESignEnvelope).filter(ESignEnvelope.draft_id == draft_id)
+         .order_by(ESignEnvelope.id.desc()).first())
+    if e is None:
+        return None
+    return _envelope_out(e)
+
+
+@router.get("/envelopes")
+def list_envelopes(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    rows = db.query(ESignEnvelope).order_by(ESignEnvelope.id.desc()).limit(200).all()
+    return [_envelope_out(e) for e in rows]
+
+
+@router.post("/envelopes/{env_id}/void")
+def void_envelope(env_id: int, reason: str, db: Session = Depends(get_db),
+                  user: User = Depends(require_validator)):
+    e = db.get(ESignEnvelope, env_id)
+    if e is None:
+        raise HTTPException(404, "Envelope not found")
+    try:
+        ES.get_provider(db).void_envelope(e.external_id, reason)
+    except ES.ESignError as exc:
+        raise HTTPException(502, str(exc))
+    e.status = EnvelopeStatus.VOIDED
+    e.void_reason = reason
+    db.add(EnvelopeEvent(envelope_id=e.id, event_type="voided", status="VOIDED", detail=reason))
+    draft = db.get(ContractDraft, e.draft_id)
+    if draft and draft.contract_id is None:
+        draft.status = DraftStatus.INTERNAL_APPROVED
+    log_action(db, "contract_draft", e.draft_id, "VOID_ENVELOPE", user_id=user.id, new_value=reason)
+    db.commit()
+    return _envelope_out(e)
+
+
+@router.post("/envelopes/{env_id}/resend")
+def resend_envelope(env_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    e = db.get(ESignEnvelope, env_id)
+    if e is None:
+        raise HTTPException(404, "Envelope not found")
+    try:
+        ES.get_provider(db).resend(e.external_id)
+    except ES.ESignError as exc:
+        raise HTTPException(502, str(exc))
+    db.add(EnvelopeEvent(envelope_id=e.id, event_type="resent", status=e.status.value))
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Provider webhook (public) — drives status transitions
+# ---------------------------------------------------------------------------
+
+@router.post("/webhook")
+async def esign_webhook(request: Request, db: Session = Depends(get_db)):
+    body = await request.body()
+    provider = ES.get_provider(db)
+    try:
+        parsed = provider.parse_webhook(body, request.headers.get("content-type", ""))
+    except Exception:
+        raise HTTPException(400, "Unparseable webhook payload")
+    external_id = parsed.get("external_id")
+    if not external_id:
+        raise HTTPException(400, "Missing envelope id")
+    env = db.query(ESignEnvelope).filter(ESignEnvelope.external_id == external_id).first()
+    if env is None:
+        raise HTTPException(404, "Unknown envelope")
+
+    status = ES.STATUS_MAP.get((parsed.get("status") or "").upper())
+    if status:
+        env.status = EnvelopeStatus(status)
+        db.add(EnvelopeEvent(envelope_id=env.id, event_type="status", status=status))
+    for r in parsed.get("recipients", []):
+        db.add(EnvelopeEvent(envelope_id=env.id, event_type="recipient",
+                             recipient=r.get("email"), status=(r.get("status") or "").upper()))
+
+    if status == "COMPLETED" and env.contract_id is None:
+        _on_completed(db, env, provider)
+
+    log_action(db, "contract_draft", env.draft_id, "ENVELOPE_EVENT", user_id=None,
+               field=external_id, new_value=status or "event")
+    db.commit()
+    return {"ok": True, "status": env.status.value}
+
+
+def _on_completed(db, env: ESignEnvelope, provider) -> None:
+    """Pull the signed PDF, attach it, and publish an EXECUTED contract into the
+    register — running duplicate detection so reminders/vendor history apply."""
+    draft = db.get(ContractDraft, env.draft_id)
+    env.completed_at = utcnow()
+
+    # Save signed document + certificate (best-effort).
+    out_dir = Path(getattr(settings, "MANUAL_UPLOAD_DIR", "./manual_uploads")) / "esign"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        signed = provider.download_signed(env.external_id)
+        if signed:
+            p = out_dir / f"draft-{env.draft_id}-signed.pdf"
+            p.write_bytes(signed)
+            env.signed_pdf_path = str(p.resolve())
+    except Exception:
+        pass
+
+    fields = dict(draft.fields or {})
+    from ..services.authoring import recompute_fields, render_text
+    recompute_fields(fields)
+
+    vendor_id = draft.vendor_id
+    if not vendor_id and fields.get("vendor"):
+        from ..services.extraction_worker import _resolve_or_create_vendor
+        vendor_id = _resolve_or_create_vendor(db, fields.get("vendor"))
+
+    def _pd(s):
+        if isinstance(s, date):
+            return s
+        try:
+            return date.fromisoformat(str(s)[:10]) if s else None
+        except ValueError:
+            return None
+
+    contract = Contract(
+        status=ContractStatus.VALIDATED,   # executed = validated/active in the register
+        validated_at=utcnow(),
+        signing_entity=fields.get("signing_entity"), vendor_id=vendor_id,
+        vendor_name_raw=fields.get("vendor"), vendor_address=fields.get("vendor_address"),
+        start_date=_pd(fields.get("start_date")), end_date=_pd(fields.get("end_date")),
+        contract_tenure=fields.get("contract_tenure"), department_id=draft.department_id,
+        po_number=fields.get("po_number"), contract_value=fields.get("contract_value"),
+        currency=fields.get("currency") or "INR",
+        iks_signing_authority=fields.get("iks_signing_authority"),
+        vendor_signing_authority=fields.get("vendor_signing_authority"),
+        contract_service=fields.get("contract_service"), service_summary=fields.get("service_summary"),
+        payment_term=fields.get("payment_term"), notice_period=fields.get("notice_period"),
+        contract_type=draft.contract_type or fields.get("contract_type"),
+        contract_link=env.signed_pdf_path or env.document_pdf_path,
+        raw_extracted={"authored": True, "draft_id": draft.id, "envelope": env.external_id},
+        extracted_text=render_text(draft.document, fields)[:200_000],
+        confidence={}, derived_fields=[], extraction_model="authored-esign",
+    )
+    if draft.link_as in ("renewal", "amendment") and draft.renews_contract_id:
+        src = db.get(Contract, draft.renews_contract_id)
+        if src is not None:
+            contract.renews_contract_id = src.sr_no
+            contract.thread_id = src.thread_id or src.sr_no
+    db.add(contract)
+    db.flush()
+    if contract.thread_id is None:
+        contract.thread_id = contract.sr_no
+
+    # Enter the existing pipeline: record duplicate candidates for review.
+    from .contracts_api import _run_duplicate_detection
+    _run_duplicate_detection(db, contract)
+
+    draft.contract_id = contract.sr_no
+    draft.status = DraftStatus.EXECUTED
+    env.contract_id = contract.sr_no
+    from ..services.event_webhooks import emit_event
+    emit_event(db, "contract.validated", contract)
+    log_action(db, "contract", contract.sr_no, "EXECUTED", user_id=None,
+               new_value=f"Signed via {env.provider} ({env.external_id})")
