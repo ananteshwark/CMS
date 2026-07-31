@@ -1,0 +1,208 @@
+"""Vendor collaboration: tokenized share links, tracked changes, dispositions,
+the negotiation ledger, change-risk commentary, and cross-contract insights.
+
+Vendors never have accounts — a share link's token is their whole identity and
+scope (one draft, one recipient). Tokens expire, are revocable, and are
+invalidated when a new round is shared.
+"""
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from ..models import (
+    ChangeType,
+    ContractDraft,
+    Disposition,
+    NegotiationRound,
+    RoundStatus,
+    ShareAccess,
+    TrackedChange,
+    VendorShareLink,
+)
+from .clauses import classify_clause
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    """Coerce a stored datetime to aware UTC (SQLite returns naive values)."""
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def create_share(
+    db, draft: ContractDraft, recipients: list[dict], *, access: str = "SUGGEST",
+    expires_days: int = 14, due_days: int | None = None, cover_message: str | None = None,
+    watermark: bool = True, allow_download: bool = False, require_otp: bool = False,
+    created_by_id: int | None = None,
+) -> NegotiationRound:
+    """Open a new negotiation round: invalidate any active links for this draft
+    (a new round supersedes prior ones), snapshot the document, and mint one
+    single-purpose token per recipient."""
+    # Invalidate prior active links (new round supersedes them).
+    for link in db.query(VendorShareLink).filter(
+        VendorShareLink.draft_id == draft.id, VendorShareLink.revoked_at.is_(None)
+    ).all():
+        link.revoked_at = _now()
+
+    last = (
+        db.query(NegotiationRound)
+        .filter(NegotiationRound.draft_id == draft.id)
+        .order_by(NegotiationRound.round_no.desc())
+        .first()
+    )
+    round_no = (last.round_no + 1) if last else 1
+    rnd = NegotiationRound(
+        draft_id=draft.id, round_no=round_no, shared_by_id=created_by_id,
+        shared_with=", ".join(r.get("email", "") for r in recipients),
+        base_document=draft.document, cover_message=cover_message, status=RoundStatus.SHARED,
+    )
+    db.add(rnd)
+    db.flush()
+
+    expires = _now() + timedelta(days=max(1, expires_days))
+    due = (_now() + timedelta(days=due_days)) if due_days else None
+    for r in recipients:
+        link = VendorShareLink(
+            token=new_token(), draft_id=draft.id, round_id=rnd.id,
+            recipient_email=r.get("email", ""), recipient_name=r.get("name"),
+            access=ShareAccess(access), expires_at=expires, due_at=due,
+            otp_code=(f"{secrets.randbelow(1000000):06d}" if require_otp else None),
+            watermark=watermark, allow_download=allow_download, created_by_id=created_by_id,
+        )
+        db.add(link)
+    from ..models import DraftStatus
+    draft.status = DraftStatus.SHARED_WITH_VENDOR
+    db.flush()
+    return rnd
+
+
+def link_is_valid(link: VendorShareLink) -> tuple[bool, str | None]:
+    if link is None:
+        return False, "This link is invalid."
+    if link.revoked_at is not None:
+        return False, "This link has been revoked or superseded by a newer version."
+    if link.expires_at is not None and _now() > _aware(link.expires_at):
+        return False, "This link has expired."
+    return True, None
+
+
+def record_open(db, link: VendorShareLink, ip: str | None, ua: str | None) -> None:
+    link.opened_at = link.opened_at or _now()
+    link.open_count = (link.open_count or 0) + 1
+    link.last_ip = ip
+    link.last_ua = (ua or "")[:400]
+
+
+def sanitized_draft(draft: ContractDraft, link: VendorShareLink, cover_message: str | None = None) -> dict:
+    """The ONLY draft data a token exposes — never other contracts, vendor
+    history, the clause library, or internal comments/fields."""
+    return {
+        "title": draft.title,
+        "contract_type": draft.contract_type,
+        "document": draft.document,
+        "access": link.access.value,
+        "recipient_name": link.recipient_name,
+        "recipient_email": link.recipient_email,
+        "watermark": link.watermark,
+        "allow_download": link.allow_download,
+        "due_at": link.due_at.isoformat() if link.due_at else None,
+        "cover_message": cover_message,
+    }
+
+
+def risk_commentary(change: dict) -> tuple[str, str]:
+    """Deterministic risk note + suggested response for a proposed change.
+    (clause-aware; enhanced by Claude when configured.)"""
+    ctype = change.get("clause_type") or classify_clause(change.get("original_text") or change.get("proposed_text") or "")
+    kind = change.get("change_type", "REPLACE")
+    original = (change.get("original_text") or "").lower()
+    note, suggestion = "", "Review against the standard clause."
+
+    if kind == "DELETE":
+        if ctype == "Limitation of Liability" and ("exceed" in original or "cap" in original):
+            note = "This deletion removes the liability cap, exposing the company to uncapped liability."
+            suggestion = "Reject; re-offer the standard version that caps liability at 12 months of fees."
+        elif ctype == "Indemnity":
+            note = "This deletion removes an indemnity obligation on the vendor."
+            suggestion = "Reject or counter to retain vendor indemnity for third-party claims."
+        else:
+            note = f"Removes the {ctype or 'clause'} entirely."
+            suggestion = "Assess whether the protection is needed; counter if material."
+    elif kind == "REPLACE":
+        note = f"Rewrites the {ctype or 'clause'} — compare against the organization's standard wording."
+        suggestion = "Counter with the standard approved version if the change weakens the position."
+    elif kind == "INSERT":
+        note = f"Adds new {ctype or 'clause'} language proposed by the vendor."
+        suggestion = "Confirm it does not shift risk or conflict with existing clauses."
+    else:  # COMMENT
+        note = "Vendor comment — no text change."
+        suggestion = "Respond in the thread; no disposition required."
+    return note, suggestion
+
+
+def add_change(db, draft, link, payload: dict) -> TrackedChange:
+    ctype = payload.get("clause_type") or classify_clause(
+        payload.get("original_text") or payload.get("proposed_text") or ""
+    )
+    change = TrackedChange(
+        draft_id=draft.id, round_id=link.round_id, share_link_id=link.id,
+        change_type=ChangeType(payload.get("change_type", "REPLACE")),
+        block_index=payload.get("block_index"),
+        clause_type=ctype,
+        original_text=payload.get("original_text"),
+        proposed_text=payload.get("proposed_text"),
+        author_email=link.recipient_email,
+        rationale=payload.get("rationale"),
+    )
+    note, _sugg = risk_commentary({
+        "clause_type": ctype, "change_type": change.change_type.value,
+        "original_text": change.original_text, "proposed_text": change.proposed_text,
+    })
+    change.risk_commentary = note
+    db.add(change)
+    db.flush()
+    return change
+
+
+def decide_change(db, change: TrackedChange, decision: str, reason: str | None,
+                  countered_text: str | None, user_id: int) -> TrackedChange:
+    change.disposition = Disposition(decision)
+    change.disposition_reason = reason
+    change.countered_text = countered_text if decision == "COUNTERED" else None
+    change.decided_by_id = user_id
+    change.decided_at = _now()
+    return change
+
+
+def negotiation_insights(db, vendor_id: int) -> dict:
+    """Cross-contract insight for a vendor: which clause types they challenge and
+    how often the standard was accepted."""
+    from ..models import ContractDraft as CD
+    draft_ids = [d.id for d in db.query(CD.id).filter(CD.vendor_id == vendor_id).all()]
+    if not draft_ids:
+        return {"by_clause": [], "total_changes": 0}
+    changes = (
+        db.query(TrackedChange)
+        .filter(TrackedChange.draft_id.in_(draft_ids))
+        .filter(TrackedChange.change_type != ChangeType.COMMENT)
+        .all()
+    )
+    by: dict[str, dict] = {}
+    for c in changes:
+        b = by.setdefault(c.clause_type or "Other", {"challenged": 0, "accepted": 0, "rejected": 0})
+        b["challenged"] += 1
+        if c.disposition == Disposition.ACCEPTED:
+            b["accepted"] += 1
+        elif c.disposition == Disposition.REJECTED:
+            b["rejected"] += 1
+    rows = [{"clause_type": k, **v} for k, v in sorted(by.items(), key=lambda kv: -kv[1]["challenged"])]
+    return {"by_clause": rows, "total_changes": len(changes)}

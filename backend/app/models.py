@@ -693,3 +693,102 @@ class ClauseUsage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     version: Mapped["ClauseVersion"] = relationship(back_populates="usages")
+
+
+# ---------------------------------------------------------------------------
+# Vendor Collaboration & Change Tracking (Module D)
+# ---------------------------------------------------------------------------
+
+class ShareAccess(str, enum.Enum):
+    VIEW = "VIEW"
+    COMMENT = "COMMENT"
+    SUGGEST = "SUGGEST"
+
+
+class RoundStatus(str, enum.Enum):
+    SHARED = "SHARED"
+    RETURNED = "RETURNED"
+    CLOSED = "CLOSED"
+
+
+class ChangeType(str, enum.Enum):
+    INSERT = "INSERT"
+    DELETE = "DELETE"
+    REPLACE = "REPLACE"
+    COMMENT = "COMMENT"
+
+
+class Disposition(str, enum.Enum):
+    PENDING = "PENDING"
+    ACCEPTED = "ACCEPTED"
+    REJECTED = "REJECTED"
+    COUNTERED = "COUNTERED"
+    WITHDRAWN = "WITHDRAWN"
+
+
+class NegotiationRound(Base):
+    """One share→return cycle of a draft with a vendor. Permanently retained."""
+    __tablename__ = "negotiation_rounds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    round_no: Mapped[int] = mapped_column(Integer)
+    shared_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    shared_with: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[RoundStatus] = mapped_column(Enum(RoundStatus), default=RoundStatus.SHARED)
+    base_document: Mapped[dict | None] = mapped_column(JSON, nullable=True)   # snapshot shared out
+    cover_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class VendorShareLink(Base):
+    """A single-purpose, revocable, expiring token scoped to one draft and one
+    vendor recipient. Vendors have no accounts — identity is the token."""
+    __tablename__ = "vendor_share_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    round_id: Mapped[int | None] = mapped_column(ForeignKey("negotiation_rounds.id"), nullable=True)
+    recipient_email: Mapped[str] = mapped_column(String(255))
+    recipient_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    access: Mapped[ShareAccess] = mapped_column(Enum(ShareAccess), default=ShareAccess.SUGGEST)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    otp_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    otp_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    watermark: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_download: Mapped[bool] = mapped_column(Boolean, default=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    open_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_ua: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TrackedChange(Base):
+    """A discrete vendor-proposed change (or comment) on a draft, and its
+    internal disposition. The negotiation ledger is built from these."""
+    __tablename__ = "tracked_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    round_id: Mapped[int | None] = mapped_column(ForeignKey("negotiation_rounds.id"), nullable=True, index=True)
+    share_link_id: Mapped[int | None] = mapped_column(ForeignKey("vendor_share_links.id"), nullable=True)
+    change_type: Mapped[ChangeType] = mapped_column(Enum(ChangeType), default=ChangeType.REPLACE)
+    block_index: Mapped[int | None] = mapped_column(Integer, nullable=True)     # anchor in the doc
+    clause_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    original_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proposed_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    author_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_commentary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    disposition: Mapped[Disposition] = mapped_column(Enum(Disposition), default=Disposition.PENDING)
+    disposition_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    countered_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -568,3 +568,237 @@ def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = De
     db.commit()
     return {"contract_id": contract.sr_no, "status": contract.status.value,
             "message": "Draft finalized — complete validation to publish into the register."}
+
+
+# ---------------------------------------------------------------------------
+# Vendor collaboration (internal side) — Module D
+# ---------------------------------------------------------------------------
+
+from ..schemas import ChangeDecision, ShareCreate  # noqa: E402
+from ..services import collaboration as CO  # noqa: E402
+
+
+def _share_out(link) -> dict:
+    valid, reason = CO.link_is_valid(link)
+    return {
+        "id": link.id, "recipient_email": link.recipient_email, "recipient_name": link.recipient_name,
+        "access": link.access.value, "token": link.token,
+        "expires_at": link.expires_at.isoformat() if link.expires_at else None,
+        "due_at": link.due_at.isoformat() if link.due_at else None,
+        "revoked": link.revoked_at is not None, "valid": valid, "invalid_reason": reason,
+        "opened_at": link.opened_at.isoformat() if link.opened_at else None,
+        "open_count": link.open_count, "last_ip": link.last_ip,
+        "otp_required": bool(link.otp_code), "otp_verified": link.otp_verified,
+        "round_id": link.round_id,
+    }
+
+
+def _change_out(c) -> dict:
+    _note, suggestion = CO.risk_commentary({
+        "clause_type": c.clause_type, "change_type": c.change_type.value,
+        "original_text": c.original_text, "proposed_text": c.proposed_text,
+    })
+    return {
+        "id": c.id, "draft_id": c.draft_id, "round_id": c.round_id,
+        "change_type": c.change_type.value, "clause_type": c.clause_type,
+        "block_index": c.block_index, "original_text": c.original_text,
+        "proposed_text": c.proposed_text, "author_email": c.author_email,
+        "rationale": c.rationale, "risk_commentary": c.risk_commentary,
+        "suggested_response": suggestion, "disposition": c.disposition.value,
+        "disposition_reason": c.disposition_reason, "countered_text": c.countered_text,
+        "created_at": c.created_at.isoformat() if c.created_at else None,
+    }
+
+
+@router.post("/drafts/{draft_id}/share")
+def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_db),
+                user: User = Depends(require_validator)):
+    """Open a negotiation round and mint a single-purpose token per recipient."""
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized")
+    rnd = CO.create_share(
+        db, draft, [r.model_dump() for r in payload.recipients], access=payload.access,
+        expires_days=payload.expires_days, due_days=payload.due_days,
+        cover_message=payload.cover_message, watermark=payload.watermark,
+        allow_download=payload.allow_download, require_otp=payload.require_otp,
+        created_by_id=user.id,
+    )
+    log_action(db, "contract_draft", draft.id, "SHARE_VENDOR", user_id=user.id,
+               new_value=f"round {rnd.round_no}: {rnd.shared_with}")
+    db.commit()
+    from ..models import VendorShareLink
+    links = db.query(VendorShareLink).filter(VendorShareLink.round_id == rnd.id).all()
+    return {"round_no": rnd.round_no, "links": [_share_out(link) for link in links]}
+
+
+@router.get("/drafts/{draft_id}/shares")
+def list_shares(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    from ..models import VendorShareLink
+    _get_draft(db, draft_id)
+    rows = (
+        db.query(VendorShareLink)
+        .filter(VendorShareLink.draft_id == draft_id)
+        .order_by(VendorShareLink.id.desc())
+        .all()
+    )
+    return [_share_out(link) for link in rows]
+
+
+@router.post("/shares/{link_id}/revoke")
+def revoke_share(link_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    from ..models import VendorShareLink, utcnow
+    link = db.get(VendorShareLink, link_id)
+    if link is None:
+        raise HTTPException(404, "Share link not found")
+    link.revoked_at = utcnow()
+    log_action(db, "contract_draft", link.draft_id, "REVOKE_SHARE", user_id=user.id,
+               new_value=link.recipient_email)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/drafts/{draft_id}/changes")
+def draft_changes(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    from ..models import TrackedChange
+    _get_draft(db, draft_id)
+    rows = (
+        db.query(TrackedChange)
+        .filter(TrackedChange.draft_id == draft_id)
+        .order_by(TrackedChange.id)
+        .all()
+    )
+    return [_change_out(c) for c in rows]
+
+
+@router.post("/changes/{change_id}/decide")
+def decide_change(change_id: int, payload: ChangeDecision, db: Session = Depends(get_db),
+                  user: User = Depends(require_validator)):
+    from ..models import TrackedChange
+    change = db.get(TrackedChange, change_id)
+    if change is None:
+        raise HTTPException(404, "Change not found")
+    if payload.decision == "REJECTED" and not (payload.reason or "").strip():
+        raise HTTPException(400, "A reason is required to reject a change")
+    CO.decide_change(db, change, payload.decision, payload.reason, payload.countered_text, user.id)
+    log_action(db, "contract_draft", change.draft_id, "DECIDE_CHANGE", user_id=user.id,
+               field=change.clause_type, new_value=payload.decision)
+    db.commit()
+    return _change_out(change)
+
+
+@router.get("/drafts/{draft_id}/ledger")
+def negotiation_ledger(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Immutable record of every round + proposed change and its disposition."""
+    from ..models import NegotiationRound, TrackedChange
+    _get_draft(db, draft_id)
+    rounds = (
+        db.query(NegotiationRound)
+        .filter(NegotiationRound.draft_id == draft_id)
+        .order_by(NegotiationRound.round_no)
+        .all()
+    )
+    changes = db.query(TrackedChange).filter(TrackedChange.draft_id == draft_id).order_by(TrackedChange.id).all()
+    by_round: dict = {}
+    for c in changes:
+        by_round.setdefault(c.round_id, []).append(_change_out(c))
+    return {
+        "rounds": [
+            {"round_no": r.round_no, "shared_with": r.shared_with, "status": r.status.value,
+             "shared_at": r.shared_at.isoformat() if r.shared_at else None,
+             "returned_at": r.returned_at.isoformat() if r.returned_at else None,
+             "changes": by_round.get(r.id, [])}
+            for r in rounds
+        ],
+    }
+
+
+@router.get("/inbox")
+def redline_inbox(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Drafts with vendor-returned rounds or undecided changes."""
+    from ..models import ContractDraft, Disposition, NegotiationRound, RoundStatus, TrackedChange
+    returned = (
+        db.query(NegotiationRound)
+        .filter(NegotiationRound.status == RoundStatus.RETURNED)
+        .all()
+    )
+    draft_ids = {r.draft_id for r in returned}
+    pending_counts = dict(
+        db.query(TrackedChange.draft_id, __import__("sqlalchemy").func.count(TrackedChange.id))
+        .filter(TrackedChange.disposition == Disposition.PENDING)
+        .group_by(TrackedChange.draft_id)
+        .all()
+    )
+    draft_ids |= set(pending_counts.keys())
+    out = []
+    for did in draft_ids:
+        d = db.get(ContractDraft, did)
+        if d is None or d.deleted_at is not None:
+            continue
+        out.append({
+            "draft_id": did, "title": d.title, "status": d.status.value,
+            "vendor_name": d.vendor.name if d.vendor else (d.fields or {}).get("vendor"),
+            "pending_changes": pending_counts.get(did, 0),
+        })
+    return out
+
+
+@router.post("/drafts/{draft_id}/notify-vendor")
+def notify_vendor(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Email the vendor an itemized disposition summary with a fresh tokenized
+    link to the updated draft."""
+    from ..models import Disposition, NegotiationRound, TrackedChange, VendorShareLink
+    draft = _get_draft(db, draft_id)
+    last = (
+        db.query(NegotiationRound).filter(NegotiationRound.draft_id == draft_id)
+        .order_by(NegotiationRound.round_no.desc()).first()
+    )
+    if last is None:
+        raise HTTPException(400, "Nothing has been shared yet")
+    recipients = [{"email": e.strip()} for e in (last.shared_with or "").split(",") if e.strip()]
+    if not recipients:
+        raise HTTPException(400, "No recipients to notify")
+    decided = (
+        db.query(TrackedChange).filter(TrackedChange.draft_id == draft_id)
+        .filter(TrackedChange.disposition != Disposition.PENDING).all()
+    )
+    summary = {"ACCEPTED": [], "REJECTED": [], "COUNTERED": []}
+    for c in decided:
+        summary.setdefault(c.disposition.value, []).append(c.clause_type or "clause")
+    # Fresh round + link (invalidates prior tokens)
+    rnd = CO.create_share(db, draft, recipients, access="SUGGEST", created_by_id=user.id,
+                          cover_message="Updated draft with our responses to your changes.")
+    links = db.query(VendorShareLink).filter(VendorShareLink.round_id == rnd.id).all()
+    _send_disposition_emails(db, links, summary)
+    log_action(db, "contract_draft", draft_id, "NOTIFY_VENDOR", user_id=user.id,
+               new_value=f"round {rnd.round_no}")
+    db.commit()
+    return {"round_no": rnd.round_no, "links": [_share_out(link) for link in links],
+            "summary": {k: len(v) for k, v in summary.items()}}
+
+
+def _send_disposition_emails(db, links, summary) -> None:
+    from ..config import settings
+    from ..services.notifications import get_channel
+    channel = get_channel("email")
+    if channel is None:
+        return
+    for link in links:
+        url = f"{settings.APP_BASE_URL}/vendor/{link.token}"
+        body = ["<p>We have reviewed your proposed changes. Summary:</p><ul>"]
+        for disp in ("ACCEPTED", "REJECTED", "COUNTERED"):
+            items = summary.get(disp, [])
+            if items:
+                body.append(f"<li><b>{disp.title()}</b>: {', '.join(items)}</li>")
+        body.append("</ul>")
+        body.append(f'<p><a href="{url}">Open the updated draft</a> (link expires and is single-use).</p>')
+        try:
+            channel.send([link.recipient_email], "[CMS] Updated contract draft for your review", "".join(body))
+        except Exception:  # best-effort
+            pass
+
+
+@router.get("/vendors/{vendor_id}/insights")
+def vendor_insights(vendor_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Cross-contract negotiation insights for a vendor."""
+    return CO.negotiation_insights(db, vendor_id)

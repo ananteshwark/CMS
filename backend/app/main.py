@@ -28,6 +28,7 @@ from .api import (
     saved_filters_api,
     settings_api,
     tags_api,
+    vendor_api,
     vendors_api,
 )
 
@@ -124,6 +125,7 @@ for router in (
     audit_api.router,
     authoring_api.router,
     clauses_api.router,
+    vendor_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

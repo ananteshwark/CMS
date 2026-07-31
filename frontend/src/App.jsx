@@ -17,6 +17,9 @@ import NewContract from './pages/authoring/NewContract'
 import AuthoringWorkspace from './pages/authoring/AuthoringWorkspace'
 import TemplateLibrary from './pages/authoring/TemplateLibrary'
 import ClauseLibrary from './pages/authoring/ClauseLibrary'
+import RedlineInbox from './pages/authoring/RedlineInbox'
+import RedlineReview from './pages/authoring/RedlineReview'
+import VendorPortal from './pages/VendorPortal'
 import Rules from './pages/Rules'
 import Reports from './pages/Reports'
 import Audit from './pages/Audit'
@@ -28,6 +31,8 @@ export default function App() {
   if (!user) {
     return (
       <Routes>
+        {/* Public, token-scoped vendor collaboration — no login */}
+        <Route path="/vendor/:token" element={<VendorPortal />} />
         <Route path="*" element={<Login />} />
       </Routes>
     )
@@ -48,6 +53,9 @@ export default function App() {
         <Route path="/authoring/new" element={<NewContract />} />
         <Route path="/authoring/templates" element={<TemplateLibrary />} />
         <Route path="/authoring/clauses" element={<ClauseLibrary />} />
+        <Route path="/authoring/inbox" element={<RedlineInbox />} />
+        <Route path="/authoring/drafts/:id/redline" element={<RedlineReview />} />
+        <Route path="/vendor/:token" element={<VendorPortal />} />
         <Route path="/authoring/drafts/:id" element={<AuthoringWorkspace />} />
         <Route path="/contracts/:srNo" element={<ContractDetail />} />
         <Route path="/rules" element={<Rules />} />

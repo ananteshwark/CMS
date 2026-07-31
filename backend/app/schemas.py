@@ -266,3 +266,41 @@ class PromoteToTemplate(BaseModel):
     name: str
     description: str | None = None
     department_id: int | None = None
+
+
+# ---------------------------------------------------------------------------
+# Vendor Collaboration (Module D)
+# ---------------------------------------------------------------------------
+
+class ShareRecipient(BaseModel):
+    email: EmailStr
+    name: str | None = None
+
+
+class ShareCreate(BaseModel):
+    recipients: list[ShareRecipient]
+    access: str = "SUGGEST"          # VIEW | COMMENT | SUGGEST
+    expires_days: int = 14
+    due_days: int | None = None
+    cover_message: str | None = None
+    watermark: bool = True
+    allow_download: bool = False
+    require_otp: bool = False
+
+
+class VendorChangeIn(BaseModel):
+    change_type: str = "REPLACE"     # INSERT | DELETE | REPLACE | COMMENT
+    block_index: int | None = None
+    original_text: str | None = None
+    proposed_text: str | None = None
+    rationale: str | None = None
+
+
+class ChangeDecision(BaseModel):
+    decision: str                    # ACCEPTED | REJECTED | COUNTERED | WITHDRAWN
+    reason: str | None = None
+    countered_text: str | None = None
+
+
+class OtpVerify(BaseModel):
+    code: str

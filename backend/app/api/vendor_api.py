@@ -1,0 +1,106 @@
+"""Public, token-scoped vendor collaboration endpoints — NO authentication.
+
+A vendor's identity and scope are derived entirely from the share-link token.
+A token exposes exactly one draft and nothing else. Every open/edit is logged
+with IP + user agent. These routes are intentionally NOT behind require_* deps.
+"""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import ContractDraft, NegotiationRound, RoundStatus, ShareAccess, TrackedChange, VendorShareLink
+from ..schemas import OtpVerify, VendorChangeIn
+from ..services import collaboration as CO
+
+router = APIRouter(prefix="/vendor", tags=["vendor"])
+
+
+def _link(db: Session, token: str) -> VendorShareLink:
+    link = db.query(VendorShareLink).filter(VendorShareLink.token == token).first()
+    ok, reason = CO.link_is_valid(link)
+    if not ok:
+        raise HTTPException(403, reason)
+    return link
+
+
+def _client(request: Request) -> tuple[str | None, str | None]:
+    ip = request.client.host if request.client else None
+    return ip, request.headers.get("user-agent")
+
+
+@router.get("/{token}")
+def open_draft(token: str, request: Request, db: Session = Depends(get_db)):
+    link = _link(db, token)
+    ip, ua = _client(request)
+    CO.record_open(db, link, ip, ua)
+    db.commit()
+    if link.otp_code and not link.otp_verified:
+        return {"otp_required": True, "recipient_email": link.recipient_email}
+    draft = db.get(ContractDraft, link.draft_id)
+    rnd = db.get(NegotiationRound, link.round_id) if link.round_id else None
+    return CO.sanitized_draft(draft, link, cover_message=rnd.cover_message if rnd else None)
+
+
+@router.post("/{token}/verify-otp")
+def verify_otp(token: str, payload: OtpVerify, request: Request, db: Session = Depends(get_db)):
+    link = _link(db, token)
+    if not link.otp_code:
+        return {"ok": True}
+    if payload.code.strip() != link.otp_code:
+        raise HTTPException(401, "Incorrect verification code.")
+    link.otp_verified = True
+    db.commit()
+    return {"ok": True}
+
+
+def _require_verified(link: VendorShareLink):
+    if link.otp_code and not link.otp_verified:
+        raise HTTPException(403, "Verify the emailed code before continuing.")
+
+
+@router.post("/{token}/changes")
+def submit_change(token: str, payload: VendorChangeIn, request: Request, db: Session = Depends(get_db)):
+    link = _link(db, token)
+    _require_verified(link)
+    if link.access == ShareAccess.VIEW:
+        raise HTTPException(403, "This link is view-only.")
+    if link.access == ShareAccess.COMMENT and payload.change_type != "COMMENT":
+        raise HTTPException(403, "This link allows comments only.")
+    ip, ua = _client(request)
+    CO.record_open(db, link, ip, ua)
+    draft = db.get(ContractDraft, link.draft_id)
+    change = CO.add_change(db, draft, link, payload.model_dump())
+    db.commit()
+    return {"id": change.id, "change_type": change.change_type.value, "clause_type": change.clause_type}
+
+
+@router.get("/{token}/changes")
+def my_changes(token: str, db: Session = Depends(get_db)):
+    link = _link(db, token)
+    rows = (
+        db.query(TrackedChange)
+        .filter(TrackedChange.share_link_id == link.id)
+        .order_by(TrackedChange.id)
+        .all()
+    )
+    return [
+        {"id": c.id, "change_type": c.change_type.value, "clause_type": c.clause_type,
+         "original_text": c.original_text, "proposed_text": c.proposed_text,
+         "rationale": c.rationale, "disposition": c.disposition.value,
+         "disposition_reason": c.disposition_reason, "countered_text": c.countered_text}
+        for c in rows
+    ]
+
+
+@router.post("/{token}/submit")
+def submit_round(token: str, request: Request, db: Session = Depends(get_db)):
+    """Vendor returns the draft — marks the round RETURNED for internal review."""
+    link = _link(db, token)
+    _require_verified(link)
+    rnd = db.get(NegotiationRound, link.round_id) if link.round_id else None
+    if rnd and rnd.status == RoundStatus.SHARED:
+        from ..models import utcnow
+        rnd.status = RoundStatus.RETURNED
+        rnd.returned_at = utcnow()
+    db.commit()
+    return {"ok": True, "message": "Thank you — your changes have been returned for review."}

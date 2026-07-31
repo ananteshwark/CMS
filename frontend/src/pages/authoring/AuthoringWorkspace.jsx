@@ -46,6 +46,9 @@ export default function AuthoringWorkspace() {
   const [clauseRows, setClauseRows] = useState([])
   const [review, setReview] = useState(null)
   const [reviewing, setReviewing] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [share, setShare] = useState({ email: '', name: '', access: 'SUGGEST', expires_days: 14, due_days: '', cover_message: '', require_otp: false })
+  const [shareLinks, setShareLinks] = useState([])
 
   const fieldsRef = useRef({})
   const pending = useRef({})
@@ -198,6 +201,29 @@ export default function AuthoringWorkspace() {
     runReview()
   }
 
+  async function openShare() {
+    setShareOpen(true)
+    api.get(`/authoring/drafts/${id}/shares`).then(setShareLinks).catch(() => {})
+  }
+  async function createShare() {
+    if (!share.email.trim()) return
+    try {
+      const r = await api.post(`/authoring/drafts/${id}/share`, {
+        recipients: [{ email: share.email.trim(), name: share.name || null }],
+        access: share.access, expires_days: Number(share.expires_days) || 14,
+        due_days: share.due_days ? Number(share.due_days) : null,
+        cover_message: share.cover_message || null, require_otp: share.require_otp,
+      })
+      setShareLinks((prev) => [...r.links, ...prev])
+      setMessage(`Shared with ${share.email} (round ${r.round_no}).`)
+      setShare({ ...share, email: '', name: '' })
+    } catch (e) { setError(e.message) }
+  }
+  async function revokeShare(linkId) {
+    try { await api.post(`/authoring/shares/${linkId}/revoke`); api.get(`/authoring/drafts/${id}/shares`).then(setShareLinks) }
+    catch (e) { setError(e.message) }
+  }
+
   async function promote() {
     const name = prompt('Save this draft as a reusable template named:')
     if (!name) return
@@ -224,6 +250,7 @@ export default function AuthoringWorkspace() {
         )}
         <button className="secondary" onClick={openClauses} disabled={finalized}>Clauses</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
+        <button className="secondary" onClick={openShare} disabled={finalized}>Share with vendor</button>
         <button className="secondary" onClick={openVersions}>History</button>
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
@@ -276,6 +303,63 @@ export default function AuthoringWorkspace() {
           </fieldset>
         </div>
       </div>
+
+      {shareOpen && (
+        <div className="modal-backdrop" onClick={() => setShareOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+            <h3>Share for review</h3>
+            <p className="hint">Generates a single-purpose, expiring, revocable link per recipient. Vendors need no account — the link is their access. Sharing again starts a new round and invalidates prior links.</p>
+            <div className="split">
+              <div className="pane">
+                <label>Recipient email</label>
+                <input value={share.email} onChange={(e) => setShare({ ...share, email: e.target.value })} />
+                <label>Recipient name</label>
+                <input value={share.name} onChange={(e) => setShare({ ...share, name: e.target.value })} />
+                <label>Access level</label>
+                <select value={share.access} onChange={(e) => setShare({ ...share, access: e.target.value })}>
+                  <option value="VIEW">View only</option>
+                  <option value="COMMENT">Comment only</option>
+                  <option value="SUGGEST">Suggest edits</option>
+                </select>
+              </div>
+              <div className="pane">
+                <label>Expires in (days)</label>
+                <input type="number" value={share.expires_days} onChange={(e) => setShare({ ...share, expires_days: e.target.value })} />
+                <label>Response due in (days, optional)</label>
+                <input type="number" value={share.due_days} onChange={(e) => setShare({ ...share, due_days: e.target.value })} />
+                <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400, marginTop: 12 }}>
+                  <input type="checkbox" style={{ width: 'auto' }} checked={share.require_otp} onChange={(e) => setShare({ ...share, require_otp: e.target.checked })} /> Require emailed OTP on first open
+                </label>
+              </div>
+            </div>
+            <label>Cover message</label>
+            <textarea rows={2} value={share.cover_message} onChange={(e) => setShare({ ...share, cover_message: e.target.value })} />
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button onClick={createShare} disabled={!share.email.trim()}>Create link</button>
+              <button className="secondary" onClick={() => setShareOpen(false)}>Close</button>
+            </div>
+            {shareLinks.length > 0 && (
+              <>
+                <h4>Share links</h4>
+                <table className="grid">
+                  <thead><tr><th>Recipient</th><th>Access</th><th>Status</th><th>Opens</th><th>Link</th><th /></tr></thead>
+                  <tbody>
+                    {shareLinks.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.recipient_email}</td><td>{l.access}</td>
+                        <td>{l.revoked ? <span className="badge REJECTED">revoked</span> : l.valid ? <span className="badge VALIDATED">active</span> : <span className="badge warn">{l.invalid_reason}</span>}</td>
+                        <td>{l.open_count || 0}</td>
+                        <td>{!l.revoked && l.valid ? <a href={`/vendor/${l.token}`} target="_blank" rel="noreferrer">open</a> : '—'}</td>
+                        <td>{!l.revoked && <button className="danger" onClick={() => revokeShare(l.id)}>Revoke</button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {clausePanel && (
         <div className="modal-backdrop" onClick={() => setClausePanel(false)}>
