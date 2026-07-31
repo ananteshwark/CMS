@@ -240,10 +240,22 @@ export default function AuthoringWorkspace() {
     api.get(`/esign/drafts/${id}/approvals`).then(setApprovals).catch(() => {})
     api.get(`/esign/drafts/${id}/envelope`).then(setEnvelope).catch(() => {})
     const f = fieldsRef.current
-    setSigners([
-      { name: f.iks_signing_authority || '', email: '', role: 'Signer', order: 1 },
-      { name: f.vendor_signing_authority || '', email: '', role: 'Signer', order: 2 },
-    ])
+    const dept = departments.find((d) => String(d.id) === String(draft.department_id))
+    if (dept && dept.default_signers && dept.default_signers.length) {
+      // Pre-populate from the department's default signer roster.
+      setSigners(dept.default_signers.map((s, i) => ({
+        name: s.name || '', email: s.email || '', role: s.role || 'Signer', order: s.order || i + 1,
+      })))
+    } else {
+      setSigners([
+        { name: f.iks_signing_authority || '', email: '', role: 'Signer', order: 1 },
+        { name: f.vendor_signing_authority || '', email: '', role: 'Signer', order: 2 },
+      ])
+    }
+  }
+  function exportDoc(kind) {
+    const ext = kind === 'pdf' ? 'pdf' : 'docx'
+    api.download(`/authoring/drafts/${id}/export.${ext}`, `${draft.title || 'contract'}.${ext}`).catch((e) => setError(e.message))
   }
   async function requestApproval(gate) {
     try { await api.post(`/esign/drafts/${id}/request-approval?gate=${gate}`); api.get(`/esign/drafts/${id}/approvals`).then(setApprovals) }
@@ -290,6 +302,8 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
         <button className="secondary" onClick={openShare} disabled={finalized}>Share with vendor</button>
         <button className="secondary" onClick={openVersions}>History</button>
+        <button className="secondary" onClick={() => exportDoc('docx')} title="Download as Word (.docx)">DOCX</button>
+        <button className="secondary" onClick={() => exportDoc('pdf')} title="Download as PDF">PDF</button>
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
         <button className="secondary" onClick={openSign} disabled={finalized}>Send for signature</button>

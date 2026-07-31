@@ -438,6 +438,59 @@ def _parse_date(s):
         return None
 
 
+@router.get("/drafts/{draft_id}/export.docx")
+def export_docx(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Download the draft as a Word document (DOCX) from the structured model."""
+    from fastapi.responses import Response
+    from ..services.docx import document_to_docx
+    draft = _get_draft(db, draft_id)
+    data = document_to_docx(draft.title or "Contract", draft.document or {}, draft.fields or {})
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}.docx"'},
+    )
+
+
+@router.get("/drafts/{draft_id}/export.pdf")
+def export_pdf(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Download the draft as a PDF from the structured model."""
+    from fastapi.responses import Response
+    from ..services.authoring import render_text
+    from ..services.pdf import text_to_pdf
+    draft = _get_draft(db, draft_id)
+    body = render_text(draft.document, draft.fields or {})
+    data = text_to_pdf((draft.title or "Contract").upper(), body)
+    return Response(
+        content=data, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}.pdf"'},
+    )
+
+
+@router.get("/drafts/{draft_id}/redline.docx")
+def export_redline_docx(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Download a redline DOCX: the draft plus vendor changes (insertions
+    underlined, deletions struck-through) and their dispositions."""
+    from fastapi.responses import Response
+    from ..models import TrackedChange
+    from ..services.docx import redline_to_docx
+    draft = _get_draft(db, draft_id)
+    rows = db.query(TrackedChange).filter(TrackedChange.draft_id == draft_id).order_by(TrackedChange.id).all()
+    changes = [{
+        "clause_type": c.clause_type, "change_type": c.change_type.value,
+        "original_text": c.original_text, "proposed_text": c.proposed_text,
+        "author_email": c.author_email, "rationale": c.rationale,
+        "disposition": c.disposition.value, "disposition_reason": c.disposition_reason,
+        "countered_text": c.countered_text,
+    } for c in rows]
+    data = redline_to_docx(draft.title or "Contract", draft.document or {}, draft.fields or {}, changes)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}-redline.docx"'},
+    )
+
+
 @router.post("/drafts/{draft_id}/review")
 def review_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """AI gap analysis: missing/weak clauses, inconsistencies and a score."""

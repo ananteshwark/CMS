@@ -45,6 +45,7 @@ export default function RedlineReview() {
       <div className="toolbar">
         <span className="hint">{pending.length} change(s) awaiting decision</span>
         <span className="spacer" />
+        <button className="secondary" onClick={() => api.download(`/authoring/drafts/${id}/redline.docx`, `draft-${id}-redline.docx`).catch((e) => setError(e.message))}>Export redline (DOCX)</button>
         <button className="secondary" onClick={notifyVendor}>Notify vendor of decisions</button>
       </div>
 

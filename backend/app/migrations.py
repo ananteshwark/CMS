@@ -33,6 +33,7 @@ _ADD_COLUMNS = [
     ("contracts", "learned_fields", "JSON"),
     ("departments", "approval_require_legal", "BOOLEAN"),
     ("departments", "approval_value_threshold", "NUMERIC(18,2)"),
+    ("departments", "default_signers", "JSON"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

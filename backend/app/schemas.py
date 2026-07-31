@@ -71,6 +71,8 @@ class DepartmentIn(BaseModel):
     # Per-department approval gates (Module F). None = inherit the global setting.
     approval_require_legal: bool | None = None
     approval_value_threshold: float | None = None
+    # Default e-signature signers: [{name, email, role, order}].
+    default_signers: list[dict] | None = None
 
     _normalize_emails = field_validator("default_recipient_email")(_validate_email_list)
 

@@ -107,6 +107,9 @@ class Department(Base):
     # (approval_require_legal / approval_value_threshold settings).
     approval_require_legal: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     approval_value_threshold: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Default e-signature signer roster for this department: list of
+    # {name, email, role, order}. Pre-populates the Send-for-Signature dialog.
+    default_signers: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

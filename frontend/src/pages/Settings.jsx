@@ -9,6 +9,17 @@ const MODEL_OPTIONS = {
   gemini: ['gemini-1.5-pro', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-flash'],
 }
 
+// Default signer roster is edited as one "Name | email | Role" per line.
+function formatSigners(list) {
+  return (list || []).map((s) => [s.name || '', s.email || '', s.role || 'Signer'].join(' | ')).join('\n')
+}
+function parseSigners(text) {
+  return (text || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line, i) => {
+    const [name, email, role] = line.split('|').map((x) => (x || '').trim())
+    return { name: name || '', email: email || '', role: role || 'Signer', order: i + 1 }
+  }).filter((s) => s.email)
+}
+
 function ModelSelect({ options, value, onChange }) {
   const known = options.includes(value)
   const [custom, setCustom] = useState(value !== '' && value != null && !known)
@@ -208,6 +219,7 @@ export default function SettingsPage() {
         default_recipient_name: editDept.default_recipient_name || null,
         approval_require_legal: editDept.approval_require_legal === '' ? null : editDept.approval_require_legal === 'true',
         approval_value_threshold: editDept.approval_value_threshold === '' ? null : Number(editDept.approval_value_threshold),
+        default_signers: parseSigners(editDept.default_signers_text),
       })
       setEditDept(null)
       load()
@@ -794,6 +806,10 @@ export default function SettingsPage() {
                       <label style={{ margin: '6px 0 0' }}>Finance threshold (blank = inherit, 0 = none)</label>
                       <input type="number" placeholder="e.g. 1000000" value={editDept.approval_value_threshold}
                         onChange={(e) => setEditDept({ ...editDept, approval_value_threshold: e.target.value })} />
+                      <label style={{ margin: '6px 0 0' }}>Default signers — one “Name | email | Role” per line</label>
+                      <textarea rows={2} placeholder={'Jane Doe | jane@iks.com | Signer\nVendor Rep | rep@vendor.com | Signer'}
+                        value={editDept.default_signers_text}
+                        onChange={(e) => setEditDept({ ...editDept, default_signers_text: e.target.value })} />
                     </td>
                     <td>
                       <div className="toolbar" style={{ margin: 0 }}>
@@ -809,6 +825,7 @@ export default function SettingsPage() {
                     <td className="hint">
                       Legal: {d.approval_require_legal == null ? 'inherit' : d.approval_require_legal ? 'required' : 'off'}
                       {' · '}Finance ≥ {d.approval_value_threshold == null ? 'inherit' : (d.approval_value_threshold === 0 ? 'off' : d.approval_value_threshold.toLocaleString('en-IN'))}
+                      {d.default_signers && d.default_signers.length > 0 && <> · {d.default_signers.length} default signer(s)</>}
                     </td>
                     <td>
                       <div className="toolbar" style={{ margin: 0 }}>
@@ -819,6 +836,7 @@ export default function SettingsPage() {
                           default_recipient_name: d.default_recipient_name || '',
                           approval_require_legal: d.approval_require_legal == null ? '' : String(d.approval_require_legal),
                           approval_value_threshold: d.approval_value_threshold == null ? '' : String(d.approval_value_threshold),
+                          default_signers_text: formatSigners(d.default_signers),
                         })}>Edit</button>
                         <button className="danger" onClick={() => deleteDept(d)}>Remove</button>
                       </div>

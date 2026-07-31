@@ -22,6 +22,7 @@ def _out(d: Department) -> dict:
         "approval_value_threshold": (
             float(d.approval_value_threshold) if d.approval_value_threshold is not None else None
         ),
+        "default_signers": d.default_signers or [],
     }
 
 

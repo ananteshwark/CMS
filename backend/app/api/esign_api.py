@@ -135,9 +135,45 @@ def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
     appr = Approval(draft_id=draft_id, gate=gate, status=ApprovalStatus.PENDING)
     db.add(appr)
     db.flush()
+    _notify_approvers(db, draft, gate, requested_by=user)
     log_action(db, "contract_draft", draft_id, "REQUEST_APPROVAL", user_id=user.id, new_value=gate)
     db.commit()
     return {"approval_id": appr.id, "status": "PENDING"}
+
+
+def _notify_approvers(db, draft: ContractDraft, gate: str, requested_by: User) -> None:
+    """In-app + email notify the users who can decide this gate: Legal for the
+    legal gate, Approver for finance/other gates (Admins are always included)."""
+    from ..models import UserRole
+    from ..services.user_notifications import create_notification
+
+    roles = [UserRole.ADMIN, UserRole.LEGAL] if gate == "legal" else [UserRole.ADMIN, UserRole.APPROVER]
+    approvers = (
+        db.query(User)
+        .filter(User.role.in_(roles), User.is_active.is_(True), User.deleted_at.is_(None))
+        .all()
+    )
+    link = f"/authoring/drafts/{draft.id}"
+    msg = (f"{gate.title()} approval requested for draft #{draft.id} “{draft.title}” "
+           f"by {requested_by.name}")
+    emails = []
+    for u in approvers:
+        if u.id == requested_by.id:
+            continue
+        create_notification(db, u.id, "approval", msg, link)
+        if u.email:
+            emails.append(u.email)
+    if emails:
+        try:
+            from ..config import settings
+            from ..services.notifications import get_channel
+            channel = get_channel("email")
+            if channel is not None:
+                url = f"{settings.APP_BASE_URL}{link}"
+                channel.send(emails, f"[CMS] {gate.title()} approval requested — draft #{draft.id}",
+                             f"<p>{msg}.</p><p><a href='{url}'>Open the draft to review and decide</a>.</p>")
+        except Exception:  # best-effort
+            pass
 
 
 @router.post("/approvals/{approval_id}/decide")
