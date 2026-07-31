@@ -6,7 +6,8 @@ const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
 
 export default function ClauseLibrary() {
-  const { isAdmin } = useAuth()
+  const { isAdmin, isLegal } = useAuth()
+  const [ai, setAi] = useState(null)
   const [taxonomy, setTaxonomy] = useState([])
   const [stats, setStats] = useState([])
   const [rows, setRows] = useState([])
@@ -23,6 +24,7 @@ export default function ClauseLibrary() {
   const loadStats = () => api.get('/clauses/stats').then(setStats).catch(() => {})
   useEffect(() => {
     api.get('/clauses/taxonomy').then((r) => setTaxonomy(r.types)).catch(() => {})
+    api.get('/clauses/ai-status').then(setAi).catch(() => {})
     loadStats()
   }, [])
 
@@ -65,6 +67,7 @@ export default function ClauseLibrary() {
         <div className="toolbar" style={{ margin: 0 }}>
           <strong>Learned from validated + authored contracts</strong>
           <span className="hint">{stats.reduce((a, s) => a + s.versions, 0)} versions across {stats.length} clause types</span>
+          {ai && <span className={`badge ${ai.enabled ? 'VALIDATED' : 'ARCHIVED'}`} title={`Provider: ${ai.provider} · model: ${ai.model || '—'}`}>AI {ai.enabled ? `on (${ai.model})` : 'off'}</span>}
           <span className="spacer" />
           {isAdmin && <button className="secondary" onClick={() => runLearn(false)}>Learn new</button>}
           {isAdmin && <button className="secondary" onClick={() => runLearn(true)}>Re-learn all</button>}
@@ -132,9 +135,11 @@ export default function ClauseLibrary() {
               <select defaultValue={selected.risk_posture} onChange={(e) => act(() => api.put(`/clauses/versions/${selected.id}`, { risk_posture: e.target.value }))}>
                 {RISK.slice(1).map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
-              <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/approve`))}>Approve</button>
-              <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/deprecate`))}>Deprecate</button>
+              <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/summarize`))}>Summarize (AI)</button>
+              {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/approve`))}>Approve</button>}
+              {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/deprecate`))}>Deprecate</button>}
             </div>
+            {selected.summary && <p className="hint">Difference summary: {selected.summary}</p>}
             <div className="snippet" style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }}>{selected.text}</div>
             {selected.siblings && selected.siblings.length > 0 && (
               <>

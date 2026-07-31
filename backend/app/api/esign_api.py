@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_validator, require_viewer
+from ..auth import require_author, require_viewer
 from ..config import settings
 from ..database import get_db
 from ..models import (
@@ -105,7 +105,7 @@ def get_approvals(draft_id: int, db: Session = Depends(get_db), _: User = Depend
 
 @router.post("/drafts/{draft_id}/request-approval")
 def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
-                     user: User = Depends(require_validator)):
+                     user: User = Depends(require_author)):
     draft = _get_draft(db, draft_id)
     existing = db.query(Approval).filter(Approval.draft_id == draft_id, Approval.gate == gate).first()
     if existing and existing.status == ApprovalStatus.PENDING:
@@ -120,12 +120,22 @@ def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
 
 @router.post("/approvals/{approval_id}/decide")
 def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = Depends(get_db),
-                    user: User = Depends(require_validator)):
+                    user: User = Depends(require_author)):
     appr = db.get(Approval, approval_id)
     if appr is None:
         raise HTTPException(404, "Approval not found")
     if payload.status not in ("APPROVED", "REJECTED"):
         raise HTTPException(400, "status must be APPROVED or REJECTED")
+    # Gate-specific authority: the legal gate is decided by Legal/Admin, the
+    # finance/value/other gates by Approver/Admin.
+    from ..models import UserRole
+    if appr.gate == "legal":
+        allowed = (UserRole.ADMIN, UserRole.LEGAL)
+    else:
+        allowed = (UserRole.ADMIN, UserRole.APPROVER)
+    if user.role not in allowed:
+        raise HTTPException(403, f"The {appr.gate} approval gate must be decided by "
+                                 f"{'Legal' if appr.gate == 'legal' else 'an Approver'}.")
     appr.status = ApprovalStatus(payload.status)
     appr.approver_id = user.id
     appr.reason = payload.reason
@@ -163,7 +173,7 @@ def _envelope_out(e: ESignEnvelope) -> dict:
 
 @router.post("/drafts/{draft_id}/send")
 def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depends(get_db),
-                       user: User = Depends(require_validator)):
+                       user: User = Depends(require_author)):
     draft = _get_draft(db, draft_id)
     if draft.contract_id is not None:
         raise HTTPException(409, "Draft is already executed")
@@ -237,7 +247,7 @@ def list_envelopes(db: Session = Depends(get_db), _: User = Depends(require_view
 
 @router.post("/envelopes/{env_id}/void")
 def void_envelope(env_id: int, reason: str, db: Session = Depends(get_db),
-                  user: User = Depends(require_validator)):
+                  user: User = Depends(require_author)):
     e = db.get(ESignEnvelope, env_id)
     if e is None:
         raise HTTPException(404, "Envelope not found")
@@ -257,7 +267,7 @@ def void_envelope(env_id: int, reason: str, db: Session = Depends(get_db),
 
 
 @router.post("/envelopes/{env_id}/resend")
-def resend_envelope(env_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def resend_envelope(env_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     e = db.get(ESignEnvelope, env_id)
     if e is None:
         raise HTTPException(404, "Envelope not found")

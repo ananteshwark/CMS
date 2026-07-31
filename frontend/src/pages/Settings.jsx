@@ -323,7 +323,7 @@ export default function SettingsPage() {
             <div>
               <label>Default role for new users</label>
               <select value={values.google_default_role} onChange={set('google_default_role')}>
-                <option>VIEWER</option><option>VALIDATOR</option><option>ADMIN</option>
+                <option>VIEWER</option><option>VALIDATOR</option><option>ADMIN</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
               </select>
             </div>
           </div>
@@ -513,6 +513,16 @@ export default function SettingsPage() {
               <div><p className="hint">Reuses the API key and model configured above for the chosen provider — pick a different provider than your primary for a useful second opinion.</p></div>
             </div>
           )}
+        </div>
+
+        <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+          <label>
+            <input type="checkbox" style={{ width: 'auto', marginRight: 6 }}
+              checked={values.clause_ai_enabled === 'true'}
+              onChange={(e) => setValues({ ...values, clause_ai_enabled: e.target.checked ? 'true' : 'false' })} />
+            Use this AI model for the Authoring module
+          </label>
+          <p className="hint">Powers AI gap analysis, clause-difference summaries and vendor change-risk commentary using the primary provider/model above. Falls back to the built-in deterministic engine when off or when no key is configured.</p>
         </div>
 
         <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
@@ -817,7 +827,7 @@ export default function SettingsPage() {
                   <td>{u.email}</td>
                   <td>
                     <select value={u.role} onChange={(e) => updateUser(u.id, { role: e.target.value })}>
-                      <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
+                      <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
                     </select>
                   </td>
                   <td>
@@ -846,7 +856,7 @@ export default function SettingsPage() {
             <div className="toolbar">
               <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
               <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option>
+                <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
               </select>
               <button disabled={!newUser.email || newUser.password.length < 8} onClick={createUser}>Add user</button>
             </div>

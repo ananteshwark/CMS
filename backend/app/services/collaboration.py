@@ -149,6 +149,26 @@ def risk_commentary(change: dict) -> tuple[str, str]:
     return note, suggestion
 
 
+def _ai_risk_commentary(db, info: dict) -> str | None:
+    """AI risk note for a proposed change using the configured model; None on
+    any failure so the deterministic note is used instead."""
+    from .ai_client import AIUnavailable, ai_enabled, llm_text
+    if not ai_enabled(db):
+        return None
+    prompt = (
+        "A vendor proposed a change to a contract clause. In 1-2 sentences, state the "
+        "risk to the company and a suggested response.\n"
+        f"Clause type: {info.get('clause_type')}\nChange type: {info.get('change_type')}\n"
+        f"Original text: {info.get('original_text') or '(none)'}\n"
+        f"Proposed text: {info.get('proposed_text') or '(none)'}"
+    )
+    try:
+        out = llm_text(db, prompt, system="You are contract counsel. Be concise and specific.", max_tokens=200)
+        return out.strip() or None
+    except AIUnavailable:
+        return None
+
+
 def add_change(db, draft, link, payload: dict) -> TrackedChange:
     ctype = payload.get("clause_type") or classify_clause(
         payload.get("original_text") or payload.get("proposed_text") or ""
@@ -163,11 +183,13 @@ def add_change(db, draft, link, payload: dict) -> TrackedChange:
         author_email=link.recipient_email,
         rationale=payload.get("rationale"),
     )
-    note, _sugg = risk_commentary({
+    info = {
         "clause_type": ctype, "change_type": change.change_type.value,
         "original_text": change.original_text, "proposed_text": change.proposed_text,
-    })
-    change.risk_commentary = note
+    }
+    note, _sugg = risk_commentary(info)
+    ai_note = _ai_risk_commentary(db, info)
+    change.risk_commentary = ai_note or note
     db.add(change)
     db.flush()
     return change

@@ -113,7 +113,7 @@ function AppVersion() {
 }
 
 export default function Layout({ children }) {
-  const { user, logout, isAdmin } = useAuth()
+  const { user, logout, isAdmin, canAuthor } = useAuth()
   const [showPw, setShowPw] = useState(false)
   return (
     <div className="layout">
@@ -125,11 +125,11 @@ export default function Layout({ children }) {
           <NavLink to="/validation">Validation Queue</NavLink>
           <NavLink to="/duplicates">Duplicate Review</NavLink>
           <NavLink to="/contracts">Contracts</NavLink>
-          <NavLink to="/authoring/new">✎ Author contract</NavLink>
-          <NavLink to="/authoring/templates">Templates</NavLink>
-          <NavLink to="/authoring/clauses">Clause Library</NavLink>
-          <NavLink to="/authoring/inbox">Redline Inbox</NavLink>
-          <NavLink to="/authoring/signatures">Signatures</NavLink>
+          {canAuthor && <NavLink to="/authoring/new">✎ Author contract</NavLink>}
+          {canAuthor && <NavLink to="/authoring/templates">Templates</NavLink>}
+          {canAuthor && <NavLink to="/authoring/clauses">Clause Library</NavLink>}
+          {canAuthor && <NavLink to="/authoring/inbox">Redline Inbox</NavLink>}
+          {canAuthor && <NavLink to="/authoring/signatures">Signatures</NavLink>}
           <NavLink to="/vendors">Vendors</NavLink>
           <NavLink to="/rules">Reminder Rules</NavLink>
           <NavLink to="/reports">Reports</NavLink>

@@ -38,6 +38,12 @@ class UserRole(str, enum.Enum):
     ADMIN = "ADMIN"
     VALIDATOR = "VALIDATOR"
     VIEWER = "VIEWER"
+    # Contract Authoring roles (Module F). Author drafts contracts; Legal Reviewer
+    # governs legal-approved clauses and the legal approval gate; Approver signs
+    # off value/finance approval gates. (Vendors are external — token-only, no role.)
+    AUTHOR = "AUTHOR"
+    LEGAL = "LEGAL"
+    APPROVER = "APPROVER"
 
 
 class IngestionStatus(str, enum.Enum):

@@ -66,3 +66,14 @@ def run_migrations() -> None:
                     log.info("Migration: widened %s.%s to %s", table, column, pg_type)
                 except Exception:
                     log.exception("Migration failed widening %s.%s", table, column)
+
+    # New enum labels for the pre-existing userrole type (Postgres native enum).
+    # ALTER TYPE ... ADD VALUE cannot run inside a transaction, so use autocommit.
+    if is_postgres:
+        for label in ("AUTHOR", "LEGAL", "APPROVER"):
+            try:
+                with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+                    c.execute(text(f"ALTER TYPE userrole ADD VALUE IF NOT EXISTS '{label}'"))
+                log.info("Migration: ensured userrole enum value %s", label)
+            except Exception:
+                log.exception("Migration failed adding userrole value %s", label)

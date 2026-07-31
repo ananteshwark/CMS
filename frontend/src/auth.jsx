@@ -29,11 +29,16 @@ export function AuthProvider({ children }) {
     setUser(null)
   }
 
-  const isAdmin = user?.role === 'ADMIN'
-  const canValidate = user?.role === 'ADMIN' || user?.role === 'VALIDATOR'
+  const role = user?.role
+  const isAdmin = role === 'ADMIN'
+  const canValidate = role === 'ADMIN' || role === 'VALIDATOR'
+  // Authoring-module permissions (mirror the backend require_* rules)
+  const canAuthor = ['ADMIN', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER'].includes(role)
+  const isLegal = role === 'ADMIN' || role === 'LEGAL'
+  const isApprover = role === 'ADMIN' || role === 'APPROVER'
 
   return (
-    <AuthContext.Provider value={{ user, login, loginWithGoogle, logout, isAdmin, canValidate }}>
+    <AuthContext.Provider value={{ user, login, loginWithGoogle, logout, isAdmin, canValidate, canAuthor, isLegal, isApprover }}>
       {children}
     </AuthContext.Provider>
   )

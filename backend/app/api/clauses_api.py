@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_admin, require_validator, require_viewer
+from ..auth import require_admin, require_author, require_legal, require_viewer
 from ..database import get_db
 from ..models import (
     ClauseLibraryEntry,
@@ -72,6 +72,14 @@ def _version_out(v: ClauseVersion, detail: bool = False) -> dict:
         out["used_by_departments"] = len(depts)
         out["contracts"] = sorted({u.contract_id for u in v.usages if u.contract_id})
     return out
+
+
+@router.get("/ai-status")
+def ai_status(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Whether the authoring AI features will use the configured model."""
+    from ..services.ai_client import _resolve, ai_enabled
+    provider, _key, model, _base = _resolve(db)
+    return {"enabled": ai_enabled(db), "provider": provider, "model": model}
 
 
 @router.get("/taxonomy")
@@ -150,7 +158,7 @@ def get_version(version_id: int, db: Session = Depends(get_db), _: User = Depend
 
 
 @router.post("/versions")
-def add_version(payload: NewVersion, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def add_version(payload: NewVersion, db: Session = Depends(get_db), user: User = Depends(require_author)):
     """Manually add a clause version (Legal authoring a standard clause)."""
     version, _created = C.match_or_create_version(db, payload.clause_type, payload.text)
     if payload.label:
@@ -166,10 +174,14 @@ def add_version(payload: NewVersion, db: Session = Depends(get_db), user: User =
 
 @router.put("/versions/{version_id}")
 def edit_version(version_id: int, payload: VersionEdit, db: Session = Depends(get_db),
-                 user: User = Depends(require_validator)):
+                 user: User = Depends(require_author)):
     v = db.get(ClauseVersion, version_id)
     if v is None or v.deleted_at is not None:
         raise HTTPException(404, "Clause version not found")
+    # Only Legal (or Admin) may alter a legal-approved clause version.
+    from ..models import UserRole
+    if v.legal_approved and user.role not in (UserRole.ADMIN, UserRole.LEGAL):
+        raise HTTPException(403, "Only Legal can modify a legal-approved clause")
     if payload.label is not None:
         v.label = payload.label
     if payload.text is not None:
@@ -188,8 +200,20 @@ def edit_version(version_id: int, payload: VersionEdit, db: Session = Depends(ge
     return _version_out(v, detail=True)
 
 
+@router.post("/versions/{version_id}/summarize")
+def summarize_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Generate the plain-language difference summary for a clause version using
+    the configured AI model (deterministic fallback when AI is off)."""
+    v = db.get(ClauseVersion, version_id)
+    if v is None or v.deleted_at is not None:
+        raise HTTPException(404, "Clause version not found")
+    summary = C.summarize_version(db, v)
+    db.commit()
+    return {"id": v.id, "summary": summary}
+
+
 @router.post("/versions/{version_id}/approve")
-def approve_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def approve_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(require_legal)):
     v = db.get(ClauseVersion, version_id)
     if v is None or v.deleted_at is not None:
         raise HTTPException(404, "Clause version not found")
@@ -201,7 +225,7 @@ def approve_version(version_id: int, db: Session = Depends(get_db), user: User =
 
 
 @router.post("/versions/{version_id}/deprecate")
-def deprecate_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def deprecate_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(require_legal)):
     v = db.get(ClauseVersion, version_id)
     if v is None or v.deleted_at is not None:
         raise HTTPException(404, "Clause version not found")
@@ -212,7 +236,7 @@ def deprecate_version(version_id: int, db: Session = Depends(get_db), user: User
 
 
 @router.post("/versions/merge")
-def merge_versions(payload: MergeVersions, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def merge_versions(payload: MergeVersions, db: Session = Depends(get_db), user: User = Depends(require_author)):
     """Fold merge_id into keep_id: re-point usages, sum counts, soft-delete the
     merged version. Both must be the same clause type."""
     keep = db.get(ClauseVersion, payload.keep_id)

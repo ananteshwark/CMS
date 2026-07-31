@@ -73,4 +73,18 @@ def require_roles(*roles: UserRole):
 
 require_admin = require_roles(UserRole.ADMIN)
 require_validator = require_roles(UserRole.ADMIN, UserRole.VALIDATOR)
-require_viewer = require_roles(UserRole.ADMIN, UserRole.VALIDATOR, UserRole.VIEWER)
+# Everyone signed in (including the authoring roles) can read.
+require_viewer = require_roles(
+    UserRole.ADMIN, UserRole.VALIDATOR, UserRole.VIEWER,
+    UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER,
+)
+
+# Contract Authoring permissions (Module F):
+#  - author: create/edit drafts, insert clauses, share, send for signature.
+#  - legal:  govern legal-approved clauses and the legal approval gate.
+#  - approver: sign off value/finance approval gates.
+require_author = require_roles(
+    UserRole.ADMIN, UserRole.VALIDATOR, UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER,
+)
+require_legal = require_roles(UserRole.ADMIN, UserRole.LEGAL)
+require_approver = require_roles(UserRole.ADMIN, UserRole.APPROVER, UserRole.LEGAL)

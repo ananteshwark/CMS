@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_validator, require_viewer
+from ..auth import require_author, require_validator, require_viewer
 from ..database import get_db
 from ..models import (
     Contract,
@@ -126,7 +126,7 @@ def get_template(template_id: int, db: Session = Depends(get_db), _: User = Depe
 
 
 @router.post("/templates")
-def create_template(payload: TemplateIn, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def create_template(payload: TemplateIn, db: Session = Depends(get_db), user: User = Depends(require_author)):
     body = payload.body or authoring.scaffold_document(payload.contract_type)
     t = ContractTemplate(
         name=payload.name, contract_type=payload.contract_type, department_id=payload.department_id,
@@ -142,7 +142,7 @@ def create_template(payload: TemplateIn, db: Session = Depends(get_db), user: Us
 
 @router.put("/templates/{template_id}")
 def update_template(
-    template_id: int, payload: TemplateIn, db: Session = Depends(get_db), user: User = Depends(require_validator),
+    template_id: int, payload: TemplateIn, db: Session = Depends(get_db), user: User = Depends(require_author),
 ):
     """Save a new version of a template (version control): the prior row is
     deactivated and a new active version is created linked via parent_id."""
@@ -175,7 +175,7 @@ def update_template(
 
 
 @router.delete("/templates/{template_id}")
-def delete_template(template_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def delete_template(template_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     t = db.get(ContractTemplate, template_id)
     if t is None or t.deleted_at is not None:
         raise HTTPException(404, "Template not found")
@@ -205,7 +205,7 @@ def list_drafts(
 
 
 @router.post("/drafts")
-def create_draft(payload: DraftCreate, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def create_draft(payload: DraftCreate, db: Session = Depends(get_db), user: User = Depends(require_author)):
     origin = (payload.origin or "scratch").lower()
     fields: dict = {}
     document = None
@@ -282,7 +282,7 @@ def get_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(re
 
 @router.put("/drafts/{draft_id}")
 def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_db),
-                 user: User = Depends(require_validator)):
+                 user: User = Depends(require_author)):
     """Autosave: apply field/document/status changes, recompute derived values,
     and snapshot a new version when content changed."""
     draft = _get_draft(db, draft_id)
@@ -328,7 +328,7 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
 
 
 @router.delete("/drafts/{draft_id}")
-def delete_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def delete_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     draft = _get_draft(db, draft_id)
     draft.deleted_at = datetime.now(timezone.utc)
     log_action(db, "contract_draft", draft.id, "DELETE", user_id=user.id)
@@ -386,7 +386,7 @@ def diff_versions(draft_id: int, a: int, b: int, db: Session = Depends(get_db), 
 
 @router.post("/drafts/{draft_id}/restore/{version_no}")
 def restore_version(draft_id: int, version_no: int, db: Session = Depends(get_db),
-                    user: User = Depends(require_validator)):
+                    user: User = Depends(require_author)):
     draft = _get_draft(db, draft_id)
     if draft.contract_id is not None:
         raise HTTPException(409, "Draft has been finalized and is read-only")
@@ -405,7 +405,7 @@ def restore_version(draft_id: int, version_no: int, db: Session = Depends(get_db
 
 @router.post("/drafts/{draft_id}/promote-template")
 def promote_to_template(draft_id: int, payload: PromoteToTemplate, db: Session = Depends(get_db),
-                        user: User = Depends(require_validator)):
+                        user: User = Depends(require_author)):
     draft = _get_draft(db, draft_id)
     defaults = dict(draft.fields or {})
     for f in authoring.INSTANCE_FIELDS:
@@ -455,7 +455,7 @@ class InsertClause(__import__("pydantic").BaseModel):
 
 @router.post("/drafts/{draft_id}/insert-clause")
 def insert_clause(draft_id: int, payload: InsertClause, db: Session = Depends(get_db),
-                  user: User = Depends(require_validator)):
+                  user: User = Depends(require_author)):
     """Insert a clause (from a library version or raw text) as a numbered section
     block, renumbering the document's section headings."""
     from ..models import ClauseVersion
@@ -509,7 +509,7 @@ def _renumber_sections(content: list[dict]) -> list[dict]:
 
 
 @router.post("/drafts/{draft_id}/finalize")
-def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     """Create a register Contract (PENDING_VALIDATION) from the draft so it flows
     through the existing validation → duplicate detection → reminder pipeline.
     Renewal/amendment links join the vendor's renewal chain."""
@@ -614,7 +614,7 @@ def _change_out(c) -> dict:
 
 @router.post("/drafts/{draft_id}/share")
 def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_db),
-                user: User = Depends(require_validator)):
+                user: User = Depends(require_author)):
     """Open a negotiation round and mint a single-purpose token per recipient."""
     draft = _get_draft(db, draft_id)
     if draft.contract_id is not None:
@@ -648,7 +648,7 @@ def list_shares(draft_id: int, db: Session = Depends(get_db), _: User = Depends(
 
 
 @router.post("/shares/{link_id}/revoke")
-def revoke_share(link_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def revoke_share(link_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     from ..models import VendorShareLink, utcnow
     link = db.get(VendorShareLink, link_id)
     if link is None:
@@ -675,7 +675,7 @@ def draft_changes(draft_id: int, db: Session = Depends(get_db), _: User = Depend
 
 @router.post("/changes/{change_id}/decide")
 def decide_change(change_id: int, payload: ChangeDecision, db: Session = Depends(get_db),
-                  user: User = Depends(require_validator)):
+                  user: User = Depends(require_author)):
     from ..models import TrackedChange
     change = db.get(TrackedChange, change_id)
     if change is None:
@@ -746,7 +746,7 @@ def redline_inbox(db: Session = Depends(get_db), _: User = Depends(require_viewe
 
 
 @router.post("/drafts/{draft_id}/notify-vendor")
-def notify_vendor(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+def notify_vendor(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     """Email the vendor an itemized disposition summary with a fresh tokenized
     link to the updated draft."""
     from ..models import Disposition, NegotiationRound, TrackedChange, VendorShareLink

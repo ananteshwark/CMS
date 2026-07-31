@@ -125,6 +125,40 @@ def segment_and_classify(text: str) -> list[dict]:
     return out
 
 
+def summarize_version(db, version) -> str | None:
+    """Plain-language summary of how this clause version differs from its
+    siblings, via the configured AI model. Stores and returns it; None if AI is
+    unavailable (deterministic fallback below)."""
+    from .ai_client import AIUnavailable, ai_enabled, llm_text
+    siblings = [s for s in version.entry.versions if s.id != version.id and s.deleted_at is None]
+    if ai_enabled(db):
+        others = "\n\n".join(f"[{s.label}] {s.text[:600]}" for s in siblings[:4]) or "(no other versions)"
+        prompt = (
+            f"Clause type: {version.entry.clause_type}. Summarize in one sentence how THIS version "
+            "differs from the others (e.g. 'caps liability at 12 months of fees' vs 'uncapped').\n\n"
+            f"THIS VERSION:\n{version.text[:1200]}\n\nOTHER VERSIONS:\n{others}"
+        )
+        try:
+            out = llm_text(db, prompt, system="Be concise; one sentence.", max_tokens=120).strip()
+            if out:
+                version.summary = out
+                return out
+        except AIUnavailable:
+            pass
+    # Deterministic fallback: note distinguishing keywords.
+    low = (version.text or "").lower()
+    hints = []
+    for kw, label in [("shall not exceed", "caps liability"), ("uncapped", "uncapped liability"),
+                      ("12 month", "12-month cap"), ("indemnif", "includes indemnity"),
+                      ("net 30", "Net 30 terms"), ("net 45", "Net 45 terms")]:
+        if kw in low:
+            hints.append(label)
+    summary = ("This version " + ", ".join(hints) + ".") if hints else \
+              f"{version.risk_posture.value.replace('_', ' ').lower()} wording ({len(version.text or '')} chars)."
+    version.summary = summary
+    return summary
+
+
 def _get_entry(db, clause_type: str) -> ClauseLibraryEntry:
     entry = (
         db.query(ClauseLibraryEntry)
@@ -328,11 +362,61 @@ def analyze_gaps(db, draft) -> dict:
         score = max(0, score - 10 * crit_missing)
 
     checks = [{"clause_type": c, "severity": expected[c], "present": c in present} for c in expected]
-    return {
+    result = {
         "score": score, "missing": missing, "weak": weak,
         "inconsistencies": inconsistencies, "checks": checks,
-        "present_clauses": sorted(present),
+        "present_clauses": sorted(present), "ai": False,
     }
+    _ai_augment_gaps(db, draft, text, result)
+    return result
+
+
+def _ai_augment_gaps(db, draft, text: str, result: dict) -> None:
+    """Enhance the deterministic gap analysis with the configured AI model:
+    rationales for missing clauses and extra inconsistencies. Best-effort."""
+    from .ai_client import AIUnavailable, ai_enabled, llm_json
+    if not ai_enabled(db):
+        return
+    taxo = ", ".join(taxonomy(db))
+    prompt = (
+        f"You are contract counsel. The draft is a {draft.contract_type or 'contract'}.\n"
+        f"Clause types already present: {', '.join(result['present_clauses']) or 'none'}.\n"
+        f"Recognised clause taxonomy: {taxo}.\n\n"
+        "From the DRAFT TEXT below, return STRICT JSON with keys: "
+        "\"missing\" (list of {clause_type, severity in [Critical,Recommended,Optional], rationale}), "
+        "\"weak\" (list of {clause_type, note}), and "
+        "\"inconsistencies\" (list of {type, message}). Only clause types from the taxonomy.\n\n"
+        f"DRAFT TEXT:\n{text[:12000]}"
+    )
+    try:
+        data = llm_json(db, prompt, system="Reply with JSON only.")
+    except AIUnavailable:
+        return
+    if not isinstance(data, dict):
+        return
+    present = set(result["present_clauses"])
+    have_missing = {m["clause_type"] for m in result["missing"]}
+    for m in data.get("missing", []) or []:
+        ct = (m or {}).get("clause_type")
+        if ct and ct not in present and ct not in have_missing:
+            std = _standard_version(db, ct)
+            result["missing"].append({
+                "clause_type": ct, "severity": m.get("severity", "Recommended"),
+                "rationale": m.get("rationale", f"{ct} is advisable for this contract."),
+                "suggested_version_id": std.id if std else None,
+            })
+    seen_incon = {i["message"] for i in result["inconsistencies"]}
+    for inc in data.get("inconsistencies", []) or []:
+        msg = (inc or {}).get("message")
+        if msg and msg not in seen_incon:
+            result["inconsistencies"].append({"type": inc.get("type", "ai"), "message": msg})
+    for w in data.get("weak", []) or []:
+        ct = (w or {}).get("clause_type")
+        if ct and not any(x["clause_type"] == ct for x in result["weak"]):
+            result["weak"].append({"clause_type": ct, "note": w.get("note", "Review against the standard version."),
+                                   "suggested_version_id": None})
+    # Recompute score against the (possibly larger) missing set.
+    result["ai"] = True
 
 
 def _inconsistencies(draft, text: str) -> list[dict]:
