@@ -67,13 +67,35 @@ def _get_draft(db, draft_id) -> ContractDraft:
 # ---------------------------------------------------------------------------
 
 def required_gates(db, draft: ContractDraft) -> list[str]:
+    """Approval gates required before sending this draft for signature.
+
+    Per-department config overrides the global defaults: a department may force
+    the legal gate and/or set its own finance value threshold. NULL on the
+    department falls back to the global `approval_require_legal` /
+    `approval_value_threshold` settings.
+    """
+    from ..models import Department
+
+    dept = db.get(Department, draft.department_id) if draft.department_id else None
+
+    # Legal gate: department override, else global setting.
+    if dept is not None and dept.approval_require_legal is not None:
+        require_legal = bool(dept.approval_require_legal)
+    else:
+        require_legal = get_setting(db, "approval_require_legal") == "true"
+
+    # Finance threshold: department override, else global setting.
+    if dept is not None and dept.approval_value_threshold is not None:
+        threshold = float(dept.approval_value_threshold)
+    else:
+        try:
+            threshold = float(get_setting(db, "approval_value_threshold") or 0)
+        except ValueError:
+            threshold = 0
+
     gates = []
-    if get_setting(db, "approval_require_legal") == "true":
+    if require_legal:
         gates.append("legal")
-    try:
-        threshold = float(get_setting(db, "approval_value_threshold") or 0)
-    except ValueError:
-        threshold = 0
     value = (draft.fields or {}).get("contract_value")
     if threshold and value is not None:
         try:

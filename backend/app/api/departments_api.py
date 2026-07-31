@@ -18,6 +18,10 @@ def _out(d: Department) -> dict:
         "name": d.name,
         "default_recipient_email": d.default_recipient_email,
         "default_recipient_name": d.default_recipient_name,
+        "approval_require_legal": d.approval_require_legal,
+        "approval_value_threshold": (
+            float(d.approval_value_threshold) if d.approval_value_threshold is not None else None
+        ),
     }
 
 

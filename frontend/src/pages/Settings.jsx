@@ -206,6 +206,8 @@ export default function SettingsPage() {
         name: editDept.name,
         default_recipient_email: editDept.default_recipient_email || null,
         default_recipient_name: editDept.default_recipient_name || null,
+        approval_require_legal: editDept.approval_require_legal === '' ? null : editDept.approval_require_legal === 'true',
+        approval_value_threshold: editDept.approval_value_threshold === '' ? null : Number(editDept.approval_value_threshold),
       })
       setEditDept(null)
       load()
@@ -768,7 +770,7 @@ export default function SettingsPage() {
         <div className="pane card">
           <h3>Departments (master list)</h3>
           <table className="grid">
-            <thead><tr><th>Name</th><th>Default recipient</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Default recipient</th><th>Approval gates</th><th>Actions</th></tr></thead>
             <tbody>
               {departments.map((d) => (
                 editDept && editDept.id === d.id ? (
@@ -782,6 +784,18 @@ export default function SettingsPage() {
                         onChange={(e) => setEditDept({ ...editDept, default_recipient_email: e.target.value })} />
                     </td>
                     <td>
+                      <label style={{ margin: 0 }}>Legal sign-off</label>
+                      <select value={editDept.approval_require_legal}
+                        onChange={(e) => setEditDept({ ...editDept, approval_require_legal: e.target.value })}>
+                        <option value="">Inherit global</option>
+                        <option value="true">Required</option>
+                        <option value="false">Not required</option>
+                      </select>
+                      <label style={{ margin: '6px 0 0' }}>Finance threshold (blank = inherit, 0 = none)</label>
+                      <input type="number" placeholder="e.g. 1000000" value={editDept.approval_value_threshold}
+                        onChange={(e) => setEditDept({ ...editDept, approval_value_threshold: e.target.value })} />
+                    </td>
+                    <td>
                       <div className="toolbar" style={{ margin: 0 }}>
                         <button disabled={!editDept.name} onClick={saveDept}>Save</button>
                         <button className="secondary" onClick={() => setEditDept(null)}>Cancel</button>
@@ -792,6 +806,10 @@ export default function SettingsPage() {
                   <tr key={d.id}>
                     <td>{d.name}</td>
                     <td>{d.default_recipient_email || '—'}</td>
+                    <td className="hint">
+                      Legal: {d.approval_require_legal == null ? 'inherit' : d.approval_require_legal ? 'required' : 'off'}
+                      {' · '}Finance ≥ {d.approval_value_threshold == null ? 'inherit' : (d.approval_value_threshold === 0 ? 'off' : d.approval_value_threshold.toLocaleString('en-IN'))}
+                    </td>
                     <td>
                       <div className="toolbar" style={{ margin: 0 }}>
                         <button className="secondary" onClick={() => setEditDept({
@@ -799,6 +817,8 @@ export default function SettingsPage() {
                           name: d.name,
                           default_recipient_email: d.default_recipient_email || '',
                           default_recipient_name: d.default_recipient_name || '',
+                          approval_require_legal: d.approval_require_legal == null ? '' : String(d.approval_require_legal),
+                          approval_value_threshold: d.approval_value_threshold == null ? '' : String(d.approval_value_threshold),
                         })}>Edit</button>
                         <button className="danger" onClick={() => deleteDept(d)}>Remove</button>
                       </div>

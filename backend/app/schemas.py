@@ -68,6 +68,9 @@ class DepartmentIn(BaseModel):
     # One or more addresses, comma/newline-separated (reminders CC all of them).
     default_recipient_email: str | None = None
     default_recipient_name: str | None = None
+    # Per-department approval gates (Module F). None = inherit the global setting.
+    approval_require_legal: bool | None = None
+    approval_value_threshold: float | None = None
 
     _normalize_emails = field_validator("default_recipient_email")(_validate_email_list)
 

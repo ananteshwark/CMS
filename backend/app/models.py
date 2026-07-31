@@ -103,6 +103,10 @@ class Department(Base):
     # One or more addresses (comma/newline-separated); reminders CC all of them.
     default_recipient_email: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     default_recipient_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Per-department approval gates (Module F). NULL = inherit the global default
+    # (approval_require_legal / approval_value_threshold settings).
+    approval_require_legal: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    approval_value_threshold: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
