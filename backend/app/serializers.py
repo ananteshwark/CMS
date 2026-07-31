@@ -124,6 +124,12 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
             "rejection_reason": c.rejection_reason,
             "reminder_rule_id": c.reminder_rule_id,
             "custom_offsets": c.custom_offsets,
+            "escalation_after": c.escalation_after,
+            "escalation_email": c.escalation_email,
+            # Department default recipient — inherited when the contract has no recipients
+            "department_default_recipient_email": (
+                c.department.default_recipient_email if c.department else None
+            ),
             "reminders_acknowledged": c.reminders_acknowledged,
             "reminders_snoozed_until": c.reminders_snoozed_until.isoformat() if c.reminders_snoozed_until else None,
             "ingestion_file_id": c.ingestion_file_id,

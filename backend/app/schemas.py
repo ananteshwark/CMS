@@ -175,6 +175,9 @@ class RecipientsUpdate(BaseModel):
 class ReminderOverride(BaseModel):
     reminder_rule_id: int | None = None
     custom_offsets: list[int] | None = None
+    # Per-contract escalation override (falls back to the resolved rule's values)
+    escalation_after: int | None = None
+    escalation_email: EmailStr | None = None
 
 
 class RuleIn(BaseModel):

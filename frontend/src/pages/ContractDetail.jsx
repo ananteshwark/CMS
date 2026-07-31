@@ -15,7 +15,7 @@ export default function ContractDetail() {
   const [message, setMessage] = useState(null)
   const [recipients, setRecipients] = useState([])
   const [editingRecipients, setEditingRecipients] = useState(false)
-  const [override, setOverride] = useState({ reminder_rule_id: '', custom_offsets: '' })
+  const [override, setOverride] = useState({ reminder_rule_id: '', custom_offsets: '', escalation_after: '', escalation_email: '' })
   const [attachments, setAttachments] = useState([])
   const [attachKind, setAttachKind] = useState('amendment')
   const [attachFile, setAttachFile] = useState(null)
@@ -41,6 +41,8 @@ export default function ContractDetail() {
       setOverride({
         reminder_rule_id: data.reminder_rule_id || '',
         custom_offsets: (data.custom_offsets || []).join(', '),
+        escalation_after: data.escalation_after != null ? String(data.escalation_after) : '',
+        escalation_email: data.escalation_email || '',
       })
       setTypeDraft(data.contract_type || '')
       setTagDraft((data.tags || []).map((t) => t.id))
@@ -238,6 +240,8 @@ export default function ContractDetail() {
         custom_offsets: override.custom_offsets
           ? override.custom_offsets.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n))
           : null,
+        escalation_after: override.escalation_after !== '' ? Number(override.escalation_after) : null,
+        escalation_email: override.escalation_email.trim() || null,
       })
       setMessage('Reminder override saved (recorded in audit trail)')
       load()
@@ -486,7 +490,13 @@ export default function ContractDetail() {
                   {(c.recipients || []).map((r) => (
                     <li key={r.id}>{r.name} &lt;{r.email}&gt; {r.is_primary && <strong>(primary)</strong>}</li>
                   ))}
-                  {(c.recipients || []).length === 0 && <li className="hint">Using department default recipient</li>}
+                  {(c.recipients || []).length === 0 && (
+                    <li className="hint">
+                      {c.department_default_recipient_email
+                        ? <>Inheriting department default: <strong>{c.department_default_recipient_email}</strong></>
+                        : 'Using department default recipient (none configured on the department)'}
+                    </li>
+                  )}
                 </ul>
                 {canValidate && <button className="secondary" onClick={() => setEditingRecipients(true)}>Edit recipients</button>}
               </>
@@ -507,8 +517,25 @@ export default function ContractDetail() {
                     <button className="danger" onClick={() => setRecipients(recipients.filter((_, j) => j !== i))}>×</button>
                   </div>
                 ))}
+                {recipients.length === 0 && (
+                  <p className="hint">
+                    No contract-level recipients — reminders fall back to the department default
+                    {c.department_default_recipient_email ? <> (<strong>{c.department_default_recipient_email}</strong>)</> : ''}.
+                  </p>
+                )}
                 <div className="toolbar">
                   <button className="secondary" onClick={() => setRecipients([...recipients, { name: '', email: '', is_primary: recipients.length === 0 }])}>+ Add</button>
+                  {c.department_default_recipient_email && (
+                    <button className="secondary" title="Copy the department default email(s) into this contract so you can edit them"
+                      onClick={() => {
+                        const existing = new Set(recipients.map((r) => (r.email || '').trim().toLowerCase()))
+                        const inherited = c.department_default_recipient_email
+                          .split(/[,\n;]+/).map((s) => s.trim()).filter(Boolean)
+                          .filter((email) => !existing.has(email.toLowerCase()))
+                          .map((email, k) => ({ name: '', email, is_primary: recipients.length === 0 && k === 0 }))
+                        setRecipients([...recipients, ...inherited])
+                      }}>Prefill from department</button>
+                  )}
                   <button onClick={saveRecipients}>Save</button>
                   <button className="secondary" onClick={() => { setEditingRecipients(false); setRecipients(c.recipients || []) }}>Cancel</button>
                 </div>
@@ -525,6 +552,14 @@ export default function ContractDetail() {
             </select>
             <label>Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
             <input value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
+            <label>Escalation after N reminders (blank = rule default)</label>
+            <input type="number" min="1" value={override.escalation_after}
+              onChange={(e) => setOverride({ ...override, escalation_after: e.target.value })}
+              disabled={!canValidate} placeholder="e.g. 3" />
+            <label>Escalation email — CC'd once the threshold is reached (blank = rule default)</label>
+            <input type="email" value={override.escalation_email}
+              onChange={(e) => setOverride({ ...override, escalation_email: e.target.value })}
+              disabled={!canValidate} placeholder="escalation@example.com" />
             {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>Save override</button></div>}
             {schedule && (
               <div style={{ marginTop: 12 }}>

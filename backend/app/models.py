@@ -258,6 +258,9 @@ class Contract(Base):
         ForeignKey("reminder_rules.id"), nullable=True
     )
     custom_offsets: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Per-contract escalation override; falls back to the resolved rule's values
+    escalation_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    escalation_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     reminders_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
     # Pause reminders until this date (inclusive-exclusive: fires again on/after it)
     reminders_snoozed_until: Mapped[object | None] = mapped_column(Date, nullable=True)

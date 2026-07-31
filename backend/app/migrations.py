@@ -28,6 +28,8 @@ _ADD_COLUMNS = [
     ("contracts", "notice_period", "VARCHAR(255)"),
     ("contracts", "line_items", "JSON"),
     ("contracts", "group_id", "INTEGER"),
+    ("contracts", "escalation_after", "INTEGER"),
+    ("contracts", "escalation_email", "VARCHAR(255)"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

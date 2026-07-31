@@ -1417,11 +1417,23 @@ def set_reminder_override(
     contract = _get_contract(db, sr_no)
     log_field_changes(
         db, "contract", contract.sr_no,
-        {"reminder_rule_id": contract.reminder_rule_id, "custom_offsets": contract.custom_offsets},
-        {"reminder_rule_id": payload.reminder_rule_id, "custom_offsets": payload.custom_offsets},
+        {
+            "reminder_rule_id": contract.reminder_rule_id,
+            "custom_offsets": contract.custom_offsets,
+            "escalation_after": contract.escalation_after,
+            "escalation_email": contract.escalation_email,
+        },
+        {
+            "reminder_rule_id": payload.reminder_rule_id,
+            "custom_offsets": payload.custom_offsets,
+            "escalation_after": payload.escalation_after,
+            "escalation_email": payload.escalation_email,
+        },
         user.id, action="REMINDER_OVERRIDE",
     )
     contract.reminder_rule_id = payload.reminder_rule_id
     contract.custom_offsets = payload.custom_offsets
+    contract.escalation_after = payload.escalation_after
+    contract.escalation_email = payload.escalation_email
     db.commit()
     return contract_out(contract, detail=True)

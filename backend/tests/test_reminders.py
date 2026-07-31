@@ -166,3 +166,66 @@ class TestRunDailyCheckIntegration:
         db.add(m.ContractRecipient(contract_id=1, name="Owner", email="owner@example.com", is_primary=True))
         db.commit()
         assert run_daily_check(db, today=today) == 1
+
+    def test_contract_escalation_override_wins_over_rule(self):
+        """Per-contract escalation_after/email overrides the resolved rule's values."""
+        from app.services.reminders import send_contract_reminder
+
+        db, m = self._setup()
+        rule = m.ReminderRule(
+            name="Standard", offsets=[30],
+            escalation_after=5, escalation_email="rule-cfo@example.com",
+        )
+        db.add(rule)
+        db.flush()
+        contract = m.Contract(
+            vendor_name_raw="Acme",
+            status=m.ContractStatus.VALIDATED,
+        )
+        db.add(contract)
+        db.flush()
+        contract.escalation_after = 2
+        contract.escalation_email = "contract-owner@example.com"
+        db.add(m.ContractRecipient(
+            contract_id=contract.sr_no, name="Owner", email="owner@example.com", is_primary=True,
+        ))
+        # Two prior SENT reminders — meets the contract-level threshold of 2 (rule's is 5)
+        for _ in range(2):
+            db.add(m.ReminderLog(
+                contract_id=contract.sr_no, recipient="owner@example.com",
+                days_to_expiry=30, delivery_status="SENT",
+            ))
+        db.commit()
+
+        send_contract_reminder(db, contract, rule, days_remaining=7)
+        db.commit()
+        last = (
+            db.query(m.ReminderLog)
+            .order_by(m.ReminderLog.id.desc())
+            .first()
+        )
+        assert last.escalated is True
+
+    def test_no_escalation_before_contract_threshold(self):
+        from app.services.reminders import send_contract_reminder
+
+        db, m = self._setup()
+        contract = m.Contract(vendor_name_raw="Acme", status=m.ContractStatus.VALIDATED)
+        db.add(contract)
+        db.flush()
+        contract.escalation_after = 3
+        contract.escalation_email = "contract-owner@example.com"
+        db.add(m.ContractRecipient(
+            contract_id=contract.sr_no, name="Owner", email="owner@example.com", is_primary=True,
+        ))
+        # Only one prior SENT reminder — below the threshold of 3
+        db.add(m.ReminderLog(
+            contract_id=contract.sr_no, recipient="owner@example.com",
+            days_to_expiry=30, delivery_status="SENT",
+        ))
+        db.commit()
+
+        send_contract_reminder(db, contract, None, days_remaining=7)
+        db.commit()
+        last = db.query(m.ReminderLog).order_by(m.ReminderLog.id.desc()).first()
+        assert last.escalated is False

@@ -162,18 +162,25 @@ def send_contract_reminder(
         )
         return
 
-    # Escalation: after N un-acknowledged reminders, CC the escalation contact
+    # Escalation: after N un-acknowledged reminders, CC the escalation contact.
+    # Per-contract overrides win over the resolved rule's defaults.
+    esc_after = (
+        contract.escalation_after
+        if contract.escalation_after is not None
+        else (rule.escalation_after if rule else None)
+    )
+    esc_email = contract.escalation_email or (rule.escalation_email if rule else None)
     cc: list[str] = []
     escalated = False
-    if rule and rule.escalation_after and rule.escalation_email:
+    if esc_after and esc_email:
         prior = (
             db.query(ReminderLog)
             .filter(ReminderLog.contract_id == contract.sr_no)
             .filter(ReminderLog.delivery_status == "SENT")
             .count()
         )
-        if prior >= rule.escalation_after and not contract.reminders_acknowledged:
-            cc = [rule.escalation_email]
+        if prior >= esc_after and not contract.reminders_acknowledged:
+            cc = [esc_email]
             escalated = True
 
     template = db.query(EmailTemplate).filter(EmailTemplate.name == "expiry_reminder").first()
