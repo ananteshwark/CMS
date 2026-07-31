@@ -619,3 +619,77 @@ class DraftVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     draft: Mapped["ContractDraft"] = relationship(back_populates="versions")
+
+
+# ---------------------------------------------------------------------------
+# Clause Intelligence & Clause Library (Module C)
+# ---------------------------------------------------------------------------
+
+class RiskPosture(str, enum.Enum):
+    VENDOR_FAVOURABLE = "VENDOR_FAVOURABLE"
+    BALANCED = "BALANCED"
+    COMPANY_FAVOURABLE = "COMPANY_FAVOURABLE"
+
+
+class ClauseStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    APPROVED = "APPROVED"
+    DEPRECATED = "DEPRECATED"
+
+
+class ClauseLibraryEntry(Base):
+    """A canonical clause identified by its clause type (e.g. 'Indemnity'),
+    grouping one or more version variants learned from real contracts."""
+    __tablename__ = "clause_library"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    clause_type: Mapped[str] = mapped_column(String(120), index=True)
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    versions: Mapped[list["ClauseVersion"]] = relationship(
+        back_populates="entry", order_by="ClauseVersion.id"
+    )
+
+
+class ClauseVersion(Base):
+    """A specific variant of a clause: its text, how it differs from siblings,
+    risk posture, approval status and usage. New clause texts either match an
+    existing version (by normalized-text similarity) or become a new version."""
+    __tablename__ = "clause_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("clause_library.id"), index=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    normalized: Mapped[str | None] = mapped_column(Text, nullable=True)  # for similarity matching
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)     # plain-language difference
+    risk_posture: Mapped[RiskPosture] = mapped_column(Enum(RiskPosture), default=RiskPosture.BALANCED)
+    legal_approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[ClauseStatus] = mapped_column(Enum(ClauseStatus), default=ClauseStatus.DRAFT)
+    usage_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_used: Mapped[object | None] = mapped_column(Date, nullable=True)
+    last_used: Mapped[object | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    entry: Mapped["ClauseLibraryEntry"] = relationship(back_populates="versions")
+    usages: Mapped[list["ClauseUsage"]] = relationship(back_populates="version")
+
+
+class ClauseUsage(Base):
+    """One occurrence of a clause version in a source contract (who/where/when)."""
+    __tablename__ = "clause_usage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("clause_versions.id"), index=True)
+    contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True, index=True)
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), nullable=True, index=True)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)
+    contract_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    signing_entity: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    effective_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    version: Mapped["ClauseVersion"] = relationship(back_populates="usages")

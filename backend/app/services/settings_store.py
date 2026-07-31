@@ -22,6 +22,9 @@ SECRET_KEYS = {
 # echoed back on save and can't trip the "unknown setting" guard).
 INTERNAL_KEYS = {
     "app_build_number", "app_build_commit", "app_build_date",
+    # Clause intelligence: managed via dedicated /clauses endpoints, not the
+    # general settings form.
+    "clause_taxonomy", "clause_learned_ids",
 }
 
 DEFAULTS = {

@@ -156,3 +156,12 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .fields-pane label { margin-top: 8px; }
 .fields-pane .flash { outline: 2px solid #4da3ff; outline-offset: 1px; }
 .row-selected { background: #eaf2fe; }
+
+/* ---- Clause library ---- */
+.clause-type { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; }
+.clause-type:hover { background: #f0f4f8; }
+.clause-type.active { background: #e5eefb; color: #14508a; font-weight: 600; }
+.riskbadge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+.riskbadge.COMPANY_FAVOURABLE { background: #d8f2dd; color: #1c6b31; }
+.riskbadge.BALANCED { background: #e3e7eb; color: #566; }
+.riskbadge.VENDOR_FAVOURABLE { background: #fbdcdc; color: #9c2121; }

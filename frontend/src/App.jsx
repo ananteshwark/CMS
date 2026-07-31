@@ -16,6 +16,7 @@ import ContractDetail from './pages/ContractDetail'
 import NewContract from './pages/authoring/NewContract'
 import AuthoringWorkspace from './pages/authoring/AuthoringWorkspace'
 import TemplateLibrary from './pages/authoring/TemplateLibrary'
+import ClauseLibrary from './pages/authoring/ClauseLibrary'
 import Rules from './pages/Rules'
 import Reports from './pages/Reports'
 import Audit from './pages/Audit'
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="/contracts/new" element={<ManualContract />} />
         <Route path="/authoring/new" element={<NewContract />} />
         <Route path="/authoring/templates" element={<TemplateLibrary />} />
+        <Route path="/authoring/clauses" element={<ClauseLibrary />} />
         <Route path="/authoring/drafts/:id" element={<AuthoringWorkspace />} />
         <Route path="/contracts/:srNo" element={<ContractDetail />} />
         <Route path="/rules" element={<Rules />} />

@@ -436,6 +436,76 @@ def _parse_date(s):
         return None
 
 
+@router.post("/drafts/{draft_id}/review")
+def review_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """AI gap analysis: missing/weak clauses, inconsistencies and a score."""
+    from ..services.clauses import analyze_gaps
+    draft = _get_draft(db, draft_id)
+    return analyze_gaps(db, draft)
+
+
+class InsertClause(__import__("pydantic").BaseModel):
+    version_id: int | None = None
+    clause_type: str | None = None
+    text: str | None = None
+    index: int | None = None   # block position; append if omitted
+
+
+@router.post("/drafts/{draft_id}/insert-clause")
+def insert_clause(draft_id: int, payload: InsertClause, db: Session = Depends(get_db),
+                  user: User = Depends(require_validator)):
+    """Insert a clause (from a library version or raw text) as a numbered section
+    block, renumbering the document's section headings."""
+    from ..models import ClauseVersion
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized and is read-only")
+
+    clause_type = payload.clause_type
+    text = payload.text
+    version_id = payload.version_id
+    if version_id:
+        v = db.get(ClauseVersion, version_id)
+        if v is None or v.deleted_at is not None:
+            raise HTTPException(404, "Clause version not found")
+        clause_type = v.entry.clause_type
+        text = v.text
+        v.usage_count = (v.usage_count or 0) + 1
+    if not text:
+        raise HTTPException(400, "Nothing to insert")
+
+    doc = draft.document or {"type": "doc", "content": []}
+    content = list(doc.get("content", []))
+    heading = {"type": "heading", "attrs": {"level": 2},
+               "content": [{"type": "text", "text": clause_type or "Clause"}]}
+    para = {"type": "paragraph", "content": [{"type": "text", "text": text}],
+            "attrs": {"clauseVersionId": version_id, "clauseType": clause_type}}
+    at = payload.index if payload.index is not None else len(content)
+    at = max(0, min(at, len(content)))
+    content[at:at] = [heading, para]
+    doc["content"] = _renumber_sections(content)
+    draft.document = doc
+
+    _snapshot(db, draft, user.id, note=f"insert clause: {clause_type}")
+    log_action(db, "contract_draft", draft.id, "INSERT_CLAUSE", user_id=user.id, new_value=clause_type or "")
+    db.commit()
+    return _draft_out(draft, detail=True)
+
+
+def _renumber_sections(content: list[dict]) -> list[dict]:
+    """Renumber level-2 section headings as '1. …', '2. …' by document order."""
+    import re
+    n = 0
+    for block in content:
+        if block.get("type") == "heading" and (block.get("attrs") or {}).get("level") == 2:
+            n += 1
+            kids = block.get("content") or [{"type": "text", "text": ""}]
+            if kids and kids[0].get("type") == "text":
+                bare = re.sub(r"^\s*\d+\.\s*", "", kids[0].get("text", ""))
+                kids[0]["text"] = f"{n}. {bare}"
+    return content
+
+
 @router.post("/drafts/{draft_id}/finalize")
 def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
     """Create a register Contract (PENDING_VALIDATION) from the draft so it flows

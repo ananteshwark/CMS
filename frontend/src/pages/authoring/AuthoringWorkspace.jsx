@@ -40,6 +40,12 @@ export default function AuthoringWorkspace() {
   const [versions, setVersions] = useState([])
   const [collapse, setCollapse] = useState('')   // '' | 'left' | 'right'
   const [preview, setPreview] = useState(false)
+  const [clausePanel, setClausePanel] = useState(false)
+  const [clauseType, setClauseType] = useState('')
+  const [taxonomy, setTaxonomy] = useState([])
+  const [clauseRows, setClauseRows] = useState([])
+  const [review, setReview] = useState(null)
+  const [reviewing, setReviewing] = useState(false)
 
   const fieldsRef = useRef({})
   const pending = useRef({})
@@ -154,6 +160,44 @@ export default function AuthoringWorkspace() {
     } catch (e) { setError(e.message) }
   }
 
+  async function openClauses() {
+    setClausePanel(true)
+    if (taxonomy.length === 0) api.get('/clauses/taxonomy').then((r) => setTaxonomy(r.types)).catch(() => {})
+    loadClauses('')
+  }
+  function loadClauses(t) {
+    setClauseType(t)
+    const p = new URLSearchParams()
+    if (t) p.set('clause_type', t)
+    p.set('most_used', 'true')
+    api.get(`/clauses?${p}`).then(setClauseRows).catch(() => {})
+  }
+  async function insertClause(body) {
+    try {
+      const d = await api.post(`/authoring/drafts/${id}/insert-clause`, body)
+      if (editor && d.document) { editor.commands.setContent(d.document, false); syncMergeFields(editor, d.fields || {}) }
+      setFields(d.fields || {}); fieldsRef.current = d.fields || {}
+    } catch (e) { setError(e.message) }
+  }
+
+  async function runReview() {
+    setReviewing(true); setError(null)
+    try { setReview(await api.post(`/authoring/drafts/${id}/review`)) }
+    catch (e) { setError(e.message) }
+    finally { setReviewing(false) }
+  }
+  async function insertMissing(m) {
+    await insertClause(m.suggested_version_id ? { version_id: m.suggested_version_id } : { clause_type: m.clause_type, text: `${m.clause_type}: [drafting required].` })
+    runReview()
+  }
+  async function insertAllCritical() {
+    if (!review) return
+    for (const m of review.missing.filter((x) => x.severity === 'Critical')) {
+      await insertClause(m.suggested_version_id ? { version_id: m.suggested_version_id } : { clause_type: m.clause_type, text: `${m.clause_type}: [drafting required].` })
+    }
+    runReview()
+  }
+
   async function promote() {
     const name = prompt('Save this draft as a reusable template named:')
     if (!name) return
@@ -178,6 +222,8 @@ export default function AuthoringWorkspace() {
             {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
+        <button className="secondary" onClick={openClauses} disabled={finalized}>Clauses</button>
+        <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
         <button className="secondary" onClick={openVersions}>History</button>
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
@@ -230,6 +276,80 @@ export default function AuthoringWorkspace() {
           </fieldset>
         </div>
       </div>
+
+      {clausePanel && (
+        <div className="modal-backdrop" onClick={() => setClausePanel(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Insert clause from library</h3>
+            <div className="toolbar" style={{ margin: '0 0 8px' }}>
+              <select value={clauseType} onChange={(e) => loadClauses(e.target.value)}>
+                <option value="">All types (most used)</option>
+                {taxonomy.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <table className="grid">
+              <thead><tr><th>Type</th><th>Ver</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
+              <tbody>
+                {clauseRows.map((v) => (
+                  <tr key={v.id}>
+                    <td>{v.clause_type}</td><td>{v.label}</td>
+                    <td><span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span></td>
+                    <td>{v.status}</td><td>{v.usage_count}</td>
+                    <td><button className="secondary" onClick={() => { insertClause({ version_id: v.id }); setClausePanel(false) }}>Insert</button></td>
+                  </tr>
+                ))}
+                {clauseRows.length === 0 && <tr><td colSpan="6" className="hint">No clauses yet — build the library from the Clause Library page.</td></tr>}
+              </tbody>
+            </table>
+            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setClausePanel(false)}>Close</button></div>
+          </div>
+        </div>
+      )}
+
+      {review && (
+        <div className="modal-backdrop" onClick={() => setReview(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>AI draft review <span className="hint">completeness {review.score}%</span></h3>
+            <div className="progressbar" style={{ width: '100%' }}><div style={{ width: `${review.score}%` }} /></div>
+            <div className="toolbar" style={{ margin: '10px 0' }}>
+              <strong>Missing clauses ({review.missing.length})</strong>
+              <span className="spacer" />
+              {review.missing.some((m) => m.severity === 'Critical') &&
+                <button className="secondary" onClick={insertAllCritical}>Insert all Critical</button>}
+            </div>
+            <table className="grid">
+              <thead><tr><th>Clause</th><th>Severity</th><th>Why</th><th /></tr></thead>
+              <tbody>
+                {review.missing.map((m) => (
+                  <tr key={m.clause_type}>
+                    <td>{m.clause_type}</td>
+                    <td><span className={`badge ${m.severity === 'Critical' ? 'REJECTED' : m.severity === 'Recommended' ? 'warn' : 'ARCHIVED'}`}>{m.severity}</span></td>
+                    <td className="hint">{m.rationale}</td>
+                    <td><button className="secondary" onClick={() => insertMissing(m)}>Insert</button></td>
+                  </tr>
+                ))}
+                {review.missing.length === 0 && <tr><td colSpan="4" className="hint">No missing expected clauses.</td></tr>}
+              </tbody>
+            </table>
+            {review.weak.length > 0 && (
+              <>
+                <h4>Weak / risky</h4>
+                <ul>{review.weak.map((w) => <li key={w.clause_type} className="hint">{w.clause_type}: {w.note}</li>)}</ul>
+              </>
+            )}
+            {review.inconsistencies.length > 0 && (
+              <>
+                <h4>Inconsistencies</h4>
+                <ul>{review.inconsistencies.map((i, k) => <li key={k} className="hint" style={{ color: '#b5361f' }}>{i.message}</li>)}</ul>
+              </>
+            )}
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={runReview}>Re-run</button>
+              <button className="secondary" onClick={() => setReview(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showVersions && (
         <div className="modal-backdrop" onClick={() => setShowVersions(false)}>

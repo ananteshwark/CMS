@@ -15,6 +15,7 @@ from .api import (
     audit_api,
     auth_api,
     authoring_api,
+    clauses_api,
     contracts_api,
     dashboard_api,
     departments_api,
@@ -122,6 +123,7 @@ for router in (
     notifications_api.router,
     audit_api.router,
     authoring_api.router,
+    clauses_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 
