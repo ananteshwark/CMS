@@ -147,6 +147,22 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
         .all()
     )
 
+    # Value/count by signing entity for ACTIVE contracts only (validated and not
+    # past their end date). Grouped in Python so entities with no live contracts
+    # simply don't appear; blank/unknown entities collapse into "(unspecified)".
+    entity_stats: dict[str, dict] = {}
+    for c in active.filter(
+        Contract.end_date.is_(None) | (Contract.end_date >= today)
+    ).all():
+        key = (c.signing_entity or "").strip() or "(unspecified)"
+        e = entity_stats.setdefault(key, {"contract_count": 0, "total_value": 0.0})
+        e["contract_count"] += 1
+        e["total_value"] += float(c.contract_value or 0)
+    entities = [
+        {"name": name, "contract_count": e["contract_count"], "total_value": e["total_value"]}
+        for name, e in sorted(entity_stats.items(), key=lambda kv: -kv[1]["total_value"])
+    ]
+
     # Expiries per month for the next 12 months (for the trend chart)
     month_keys: list[str] = []
     y, mo = today.year, today.month
@@ -188,6 +204,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
             {"id": did, "name": name, "contract_count": count, "total_value": float(value)}
             for did, name, count, value in dept_stats
         ],
+        "entities": entities,
         "expiry_by_month": expiry_by_month,
         "recent_ingestion": [ingestion_out(f) for f in recent_ingestion],
         "failed_extractions": [ingestion_out(f) for f in failed],

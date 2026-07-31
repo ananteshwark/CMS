@@ -174,6 +174,44 @@ class TestDashboardActiveValue:
         assert row["total_value"] == 100.0
 
 
+class TestSigningEntityFilter:
+    def test_filter_and_distinct_list_and_dashboard_widget(self, client, admin_headers):
+        import datetime
+        import uuid
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        today = datetime.date.today()
+        ent_a = f"EntityA-{uuid.uuid4().hex[:6]}"
+        ent_b = f"EntityB-{uuid.uuid4().hex[:6]}"
+        db = SessionLocal()
+        # Two active validated contracts under ent_a, one under ent_b.
+        db.add(Contract(vendor_name_raw="a1", signing_entity=ent_a, status=ContractStatus.VALIDATED,
+                        end_date=today + datetime.timedelta(days=30), contract_value=100,
+                        raw_extracted={}, confidence={}))
+        db.add(Contract(vendor_name_raw="a2", signing_entity=ent_a, status=ContractStatus.VALIDATED,
+                        end_date=today + datetime.timedelta(days=30), contract_value=50,
+                        raw_extracted={}, confidence={}))
+        db.add(Contract(vendor_name_raw="b1", signing_entity=ent_b, status=ContractStatus.VALIDATED,
+                        end_date=today + datetime.timedelta(days=30), contract_value=200,
+                        raw_extracted={}, confidence={}))
+        db.commit(); db.close()
+
+        # Distinct entities endpoint includes both
+        entities = client.get("/api/contracts/signing-entities", headers=admin_headers).json()["entities"]
+        assert ent_a in entities and ent_b in entities
+
+        # Filtering by signing_entity narrows the list
+        r = client.get(f"/api/contracts?signing_entity={ent_a}", headers=admin_headers).json()
+        assert r["total"] == 2
+        assert all(c["signing_entity"] == ent_a for c in r["items"])
+
+        # Dashboard entity widget aggregates count + value
+        data = client.get("/api/dashboard", headers=admin_headers).json()
+        row = next(e for e in data["entities"] if e["name"] == ent_a)
+        assert row["contract_count"] == 2
+        assert row["total_value"] == 150.0
+
+
 class TestAudit:
     def test_global_audit_records_user_actions(self, client, admin_headers):
         # creating a user writes an audit row

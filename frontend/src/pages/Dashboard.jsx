@@ -230,6 +230,46 @@ export default function Dashboard() {
         />
       </div>
 
+      <div className="split">
+        <div className="pane card">
+          <h3>Active contracts by signing entity</h3>
+          <BarChart
+            data={(data.entities || []).map((e) => ({ label: e.name, value: e.contract_count }))}
+          />
+        </div>
+        <div className="pane card">
+          <h3>Active contract value by signing entity</h3>
+          <BarChart
+            data={(data.entities || []).map((e) => ({ label: e.name, value: e.total_value }))}
+            format={inr}
+          />
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Active contracts &amp; value by signing entity</h3>
+        <p className="hint">Validated contracts whose end date has not passed.</p>
+        <table className="grid">
+          <thead><tr><th>Signing entity</th><th>Contracts</th><th>Total value</th></tr></thead>
+          <tbody>
+            {(data.entities || []).map((e) => (
+              <tr key={e.name}>
+                <td>{e.name}</td>
+                <td>
+                  {e.name === '(unspecified)'
+                    ? e.contract_count
+                    : <Link to={`/contracts?status=VALIDATED&signing_entity=${encodeURIComponent(e.name)}`}>{e.contract_count}</Link>}
+                </td>
+                <td>{e.total_value.toLocaleString('en-IN')}</td>
+              </tr>
+            ))}
+            {(data.entities || []).length === 0 && (
+              <tr><td colSpan="3" className="hint">No active contracts yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
       <div className="card">
         <h3>Upcoming expirations by department</h3>
         <div className="toolbar">

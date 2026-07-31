@@ -144,6 +144,7 @@ def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user
 def validation_queue(
     department_id: int | None = None,
     vendor: str | None = None,
+    signing_entity: str | None = None,
     assignee_id: int | None = None,  # 0 = unassigned; >0 = that user
     sort: str = "detected_at",
     order: str = "desc",
@@ -157,6 +158,8 @@ def validation_queue(
     )
     if department_id:
         query = query.filter(Contract.department_id == department_id)
+    if signing_entity:
+        query = query.filter(Contract.signing_entity == signing_entity)
     if vendor:
         query = query.filter(
             (Contract.vendor_name_raw.ilike(f"%{vendor}%"))
@@ -187,7 +190,8 @@ def validation_queue(
 
 def _filtered_contract_query(
     db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
-    expiry_month=None, contract_type=None, tag_id=None, expiring_days=None
+    expiry_month=None, contract_type=None, tag_id=None, expiring_days=None,
+    signing_entity=None
 ):
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
     if expiring_days is not None:
@@ -204,6 +208,8 @@ def _filtered_contract_query(
             raise HTTPException(400, f"Invalid status: {status}")
     if department_id:
         query = query.filter(Contract.department_id == department_id)
+    if signing_entity:
+        query = query.filter(Contract.signing_entity == signing_entity)
     if vendor_id:
         query = query.filter(Contract.vendor_id == vendor_id)
     if contract_type:
@@ -244,6 +250,7 @@ def list_contracts(
     contract_type: str | None = None,
     tag_id: int | None = None,
     expiring_days: int | None = None,  # end_date within the next N days (from today)
+    signing_entity: str | None = None,
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -251,7 +258,7 @@ def list_contracts(
 ):
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
-        expiring_days,
+        expiring_days, signing_entity,
     )
     total = query.count()
     rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()
@@ -268,6 +275,7 @@ def export_contracts(
     expiry_month: str | None = None,
     contract_type: str | None = None,
     tag_id: int | None = None,
+    signing_entity: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
@@ -277,7 +285,8 @@ def export_contracts(
     from ..services.excel_export import contracts_to_register_xlsx
 
     query = _filtered_contract_query(
-        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
+        signing_entity=signing_entity,
     )
     rows = query.order_by(Contract.sr_no).all()
     data = contracts_to_register_xlsx(rows, title="Filtered contracts")
@@ -298,6 +307,7 @@ def contracts_calendar(
     expiry_month: str | None = None,
     contract_type: str | None = None,
     tag_id: int | None = None,
+    signing_entity: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
@@ -308,7 +318,8 @@ def contracts_calendar(
     from ..services.ics import build_calendar
 
     query = _filtered_contract_query(
-        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id
+        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
+        signing_entity=signing_entity,
     )
     rows = query.filter(Contract.end_date.isnot(None)).order_by(Contract.end_date).all()
     events = []
@@ -343,6 +354,21 @@ def contract_types(db: Session = Depends(get_db), _: User = Depends(require_view
     raw = get_setting(db, "contract_types")
     types = [t.strip() for t in raw.replace("\n", ",").split(",") if t.strip()]
     return {"types": types}
+
+
+@router.get("/signing-entities")
+def signing_entities(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Distinct signing-entity values across live contracts, for the entity filter."""
+    rows = (
+        db.query(Contract.signing_entity)
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.signing_entity.isnot(None))
+        .filter(Contract.signing_entity != "")
+        .distinct()
+        .all()
+    )
+    entities = sorted({r[0].strip() for r in rows if r[0] and r[0].strip()}, key=str.lower)
+    return {"entities": entities}
 
 
 @router.post("")

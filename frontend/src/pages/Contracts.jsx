@@ -11,10 +11,12 @@ export default function Contracts() {
   const [departments, setDepartments] = useState([])
   const [types, setTypes] = useState([])
   const [tags, setTags] = useState([])
+  const [entities, setEntities] = useState([])
   const [status, setStatus] = useState(init('status'))
   const [deptId, setDeptId] = useState(init('department_id'))
   const [ctype, setCtype] = useState(init('contract_type'))
   const [tagId, setTagId] = useState(init('tag_id'))
+  const [entity, setEntity] = useState(init('signing_entity'))
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
@@ -29,9 +31,10 @@ export default function Contracts() {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
+    api.get('/contracts/signing-entities').then((r) => setEntities(r.entities)).catch(() => {})
     loadSaved()
   }, [])
-  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, q, inText, expiringDays])
+  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, entity, q, inText, expiringDays])
 
   // The filter state as a plain object — the shape persisted in saved views.
   function currentParams() {
@@ -40,6 +43,7 @@ export default function Contracts() {
       department_id: deptId || '',
       contract_type: ctype || '',
       tag_id: tagId || '',
+      signing_entity: entity || '',
       q: q || '',
       in_text: inText || false,
     }
@@ -50,6 +54,7 @@ export default function Contracts() {
     setDeptId(p.department_id != null ? String(p.department_id) : '')
     setCtype(p.contract_type || '')
     setTagId(p.tag_id != null ? String(p.tag_id) : '')
+    setEntity(p.signing_entity || '')
     setQ(p.q || '')
     setInText(!!p.in_text)
   }
@@ -60,6 +65,7 @@ export default function Contracts() {
     if (deptId) p.set('department_id', deptId)
     if (ctype) p.set('contract_type', ctype)
     if (tagId) p.set('tag_id', tagId)
+    if (entity) p.set('signing_entity', entity)
     if (q) p.set('q', q)
     if (inText) p.set('in_text', 'true')
     if (expiringDays) p.set('expiring_days', expiringDays)
@@ -82,7 +88,7 @@ export default function Contracts() {
     } catch (e) { setError(e.message) }
   }
 
-  const hasActiveFilter = !!(status || deptId || ctype || tagId || q || inText || expiringDays)
+  const hasActiveFilter = !!(status || deptId || ctype || tagId || entity || q || inText || expiringDays)
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -91,7 +97,7 @@ export default function Contracts() {
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, ctype, tagId, q, inText, expiringDays, page])
+  }, [status, deptId, ctype, tagId, entity, q, inText, expiringDays, page])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
@@ -122,6 +128,10 @@ export default function Contracts() {
         <select value={ctype} onChange={(e) => setCtype(e.target.value)}>
           <option value="">All types</option>
           {types.map((t) => <option key={t}>{t}</option>)}
+        </select>
+        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+          <option value="">All signing entities</option>
+          {entities.map((en) => <option key={en}>{en}</option>)}
         </select>
         <select value={tagId} onChange={(e) => setTagId(e.target.value)}>
           <option value="">All tags</option>

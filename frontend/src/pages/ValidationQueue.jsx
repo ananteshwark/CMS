@@ -11,6 +11,8 @@ export default function ValidationQueue() {
   const [order, setOrder] = useState('desc')
   const [deptId, setDeptId] = useState('')
   const [vendor, setVendor] = useState('')
+  const [entity, setEntity] = useState('')
+  const [entities, setEntities] = useState([])
   const [assigneeFilter, setAssigneeFilter] = useState('')  // '' | 'me' | 'unassigned'
   const [selected, setSelected] = useState([])
   const [bulkDept, setBulkDept] = useState('')
@@ -27,6 +29,7 @@ export default function ValidationQueue() {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
+    api.get('/contracts/signing-entities').then((r) => setEntities(r.entities)).catch(() => {})
     api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
   }, [])
 
@@ -34,13 +37,14 @@ export default function ValidationQueue() {
     const params = new URLSearchParams({ sort, order })
     if (deptId) params.set('department_id', deptId)
     if (vendor) params.set('vendor', vendor)
+    if (entity) params.set('signing_entity', entity)
     if (assigneeFilter === 'me' && user) params.set('assignee_id', user.id)
     else if (assigneeFilter === 'unassigned') params.set('assignee_id', 0)
     api.get(`/contracts/validation-queue?${params}`).then((r) => {
       setRows(r)
       setSelected((sel) => sel.filter((id) => r.some((c) => c.sr_no === id)))
     }).catch((e) => setError(e.message))
-  }, [sort, order, deptId, vendor, assigneeFilter, user])
+  }, [sort, order, deptId, vendor, entity, assigneeFilter, user])
 
   async function assignOne(sr_no, userId) {
     setError(null)
@@ -91,6 +95,10 @@ export default function ValidationQueue() {
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <input placeholder="Filter vendor…" value={vendor} onChange={(e) => setVendor(e.target.value)} />
+        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+          <option value="">All signing entities</option>
+          {entities.map((en) => <option key={en}>{en}</option>)}
+        </select>
         <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
           <option value="">All assignees</option>
           <option value="me">Assigned to me</option>
