@@ -25,17 +25,10 @@ def polish_text(db: Session, text: str, clause_type: str, use_ai: bool | None = 
         return src
     want_ai = ai_enabled(db) if use_ai is None else bool(use_ai)
     if want_ai:
-        prompt = (
-            f"Clause type: {clause_type}.\n"
-            "Polish the clause below into clear, professional contract language. "
-            "Preserve its legal meaning, obligations and any figures exactly — do not add, "
-            "remove or weaken terms. Fix grammar, spacing and punctuation; keep it as a single "
-            "clause. Return only the rewritten clause text.\n\n"
-            f"CLAUSE:\n{src[:4000]}"
-        )
+        from .prompts import render, system_for
+        prompt = render(db, "clause_polish", {"clause_type": clause_type, "clause": src[:4000]})
         try:
-            out = llm_text(db, prompt, system="You are a contracts editor. Output only the clause.",
-                           max_tokens=800).strip()
+            out = llm_text(db, prompt, system=system_for("clause_polish"), max_tokens=800).strip()
             if out:
                 return out
         except AIUnavailable:

@@ -92,6 +92,7 @@ def _apply_ai_tags(db, contract, tag_names) -> None:
 def get_active_prompt(db) -> PromptTemplate | None:
     return (
         db.query(PromptTemplate)
+        .filter(PromptTemplate.name == "contract_extraction")
         .filter(PromptTemplate.is_active.is_(True))
         .order_by(PromptTemplate.version.desc())
         .first()

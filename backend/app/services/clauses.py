@@ -132,14 +132,14 @@ def summarize_version(db, version) -> str | None:
     from .ai_client import AIUnavailable, ai_enabled, llm_text
     siblings = [s for s in version.entry.versions if s.id != version.id and s.deleted_at is None]
     if ai_enabled(db):
+        from .prompts import render, system_for
         others = "\n\n".join(f"[{s.label}] {s.text[:600]}" for s in siblings[:4]) or "(no other versions)"
-        prompt = (
-            f"Clause type: {version.entry.clause_type}. Summarize in one sentence how THIS version "
-            "differs from the others (e.g. 'caps liability at 12 months of fees' vs 'uncapped').\n\n"
-            f"THIS VERSION:\n{version.text[:1200]}\n\nOTHER VERSIONS:\n{others}"
-        )
+        prompt = render(db, "clause_summary", {
+            "clause_type": version.entry.clause_type,
+            "this_version": version.text[:1200], "other_versions": others,
+        })
         try:
-            out = llm_text(db, prompt, system="Be concise; one sentence.", max_tokens=120).strip()
+            out = llm_text(db, prompt, system=system_for("clause_summary"), max_tokens=120).strip()
             if out:
                 version.summary = out
                 return out

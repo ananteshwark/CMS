@@ -226,6 +226,7 @@ class SettingsUpdate(BaseModel):
 class PromptIn(BaseModel):
     content: str
     activate: bool = True
+    name: str = "contract_extraction"
 
 
 class EmailTemplateIn(BaseModel):

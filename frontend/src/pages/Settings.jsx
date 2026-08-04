@@ -905,6 +905,12 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>Authoring AI prompts (versioned)</h3>
+        <p className="hint">Prompts the authoring module uses for clause polishing and difference summaries. Saving creates a new version and activates it; each falls back to a built-in default.</p>
+        <AuthoringPromptEditor onSaved={() => setMessage('Prompt version saved')} onError={setError} />
+      </div>
+
+      <div className="card">
         <h3>Notification templates</h3>
         <p className="hint">Subjects and bodies for the emails the system sends — expiry reminders, approval requests, vendor decisions and access codes. Each falls back to a built-in default until you customize it.</p>
         <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage('Template saved'); load() }} onError={setError} />
@@ -1053,6 +1059,46 @@ export default function SettingsPage() {
 
 function StatusBadge({ on, onText, offText }) {
   return <span className={`badge ${on ? 'VALIDATED' : 'REJECTED'}`}>{on ? onText : offText}</span>
+}
+
+function AuthoringPromptEditor({ onSaved, onError }) {
+  const [catalog, setCatalog] = useState([])
+  const [name, setName] = useState('clause_polish')
+  const [content, setContent] = useState('')
+  const current = catalog.find((c) => c.name === name) || catalog[0]
+
+  const reload = () => api.get('/settings/prompt-catalog').then(setCatalog).catch(() => {})
+  useEffect(() => { reload() }, [])
+  useEffect(() => {
+    if (current) { setName(current.name); setContent(current.content || '') }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.name, catalog])
+
+  async function save() {
+    try { await api.post('/settings/prompts', { name, content, activate: true }); await reload(); onSaved() }
+    catch (e) { onError(e.message) }
+  }
+
+  const placeholders = current?.placeholders || []
+  const dirty = current && content !== current.content
+  return (
+    <div>
+      <div className="toolbar" style={{ margin: '0 0 8px' }}>
+        <label style={{ margin: 0 }}>Prompt</label>
+        <select value={name} onChange={(e) => setName(e.target.value)}>
+          {catalog.map((c) => <option key={c.name} value={c.name}>{c.label}{c.customized ? ' — customized' : ''}</option>)}
+        </select>
+      </div>
+      {current?.description && <p className="hint">{current.description}</p>}
+      {placeholders.length > 0 && <p className="hint">Placeholders: {placeholders.map((p) => `{${p}}`).join(' ')}</p>}
+      <textarea rows={8} value={content} onChange={(e) => setContent(e.target.value)} style={{ fontFamily: 'monospace' }} />
+      <div className="toolbar" style={{ marginTop: 10 }}>
+        <button onClick={save} disabled={!dirty}>Save as new version</button>
+        <button className="secondary" onClick={() => current && setContent(current.default || '')}>Load default</button>
+        {current?.customized && <span className="badge">customized</span>}
+      </div>
+    </div>
+  )
 }
 
 function EmailTemplateEditor({ templates, onSaved, onError }) {

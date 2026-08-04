@@ -186,8 +186,12 @@ def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_adm
 # ---------------------------------------------------------------------------
 
 @router.get("/prompts")
-def list_prompts(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    rows = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).all()
+def list_prompts(name: str = "contract_extraction", db: Session = Depends(get_db),
+                 _: User = Depends(require_viewer)):
+    rows = (
+        db.query(PromptTemplate).filter(PromptTemplate.name == name)
+        .order_by(PromptTemplate.version.desc()).all()
+    )
     return [
         {"id": p.id, "name": p.name, "version": p.version, "is_active": p.is_active,
          "content": p.content, "created_at": p.created_at.isoformat()}
@@ -195,22 +199,34 @@ def list_prompts(db: Session = Depends(get_db), _: User = Depends(require_viewer
     ]
 
 
+@router.get("/prompt-catalog")
+def prompt_catalog(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Editable authoring prompt kinds (defaults merged with the active version)."""
+    from ..services.prompts import catalog
+    return catalog(db)
+
+
 @router.post("/prompts")
 def create_prompt_version(payload: PromptIn, db: Session = Depends(get_db), user: User = Depends(require_admin)):
-    latest = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).first()
+    name = payload.name or "contract_extraction"
+    latest = (
+        db.query(PromptTemplate).filter(PromptTemplate.name == name)
+        .order_by(PromptTemplate.version.desc()).first()
+    )
     version = (latest.version + 1) if latest else 1
     prompt = PromptTemplate(
-        name="contract_extraction", version=version, content=payload.content,
-        is_active=payload.activate,
+        name=name, version=version, content=payload.content, is_active=payload.activate,
     )
     if payload.activate:
-        db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+        # Deactivate other versions of the SAME prompt only.
+        db.query(PromptTemplate).filter(PromptTemplate.name == name).update(
+            {PromptTemplate.is_active: False})
     db.add(prompt)
     db.flush()
     log_action(db, "prompt_template", prompt.id, "CREATE", user_id=user.id,
-               new_value=f"version {version}")
+               field=name, new_value=f"version {version}")
     db.commit()
-    return {"id": prompt.id, "version": prompt.version, "is_active": prompt.is_active}
+    return {"id": prompt.id, "name": prompt.name, "version": prompt.version, "is_active": prompt.is_active}
 
 
 @router.post("/prompts/{prompt_id}/activate")
@@ -218,11 +234,12 @@ def activate_prompt(prompt_id: int, db: Session = Depends(get_db), user: User = 
     prompt = db.get(PromptTemplate, prompt_id)
     if prompt is None:
         raise HTTPException(404, "Prompt version not found")
-    db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+    db.query(PromptTemplate).filter(PromptTemplate.name == prompt.name).update(
+        {PromptTemplate.is_active: False})
     prompt.is_active = True
-    log_action(db, "prompt_template", prompt.id, "ACTIVATE", user_id=user.id)
+    log_action(db, "prompt_template", prompt.id, "ACTIVATE", user_id=user.id, field=prompt.name)
     db.commit()
-    return {"id": prompt.id, "version": prompt.version, "is_active": True}
+    return {"id": prompt.id, "name": prompt.name, "version": prompt.version, "is_active": True}
 
 
 # ---------------------------------------------------------------------------
