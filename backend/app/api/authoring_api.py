@@ -553,6 +553,15 @@ def review_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends
     return analyze_gaps(db, draft)
 
 
+@router.get("/drafts/{draft_id}/references")
+def draft_references(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Defined terms and cross-references in the draft, with dangling/unused flags."""
+    from ..services import references
+    draft = _get_draft(db, draft_id)
+    text = authoring.render_text(draft.document, draft.fields or {})
+    return references.analyze(draft.document, text)
+
+
 class InsertClause(__import__("pydantic").BaseModel):
     version_id: int | None = None
     clause_type: str | None = None

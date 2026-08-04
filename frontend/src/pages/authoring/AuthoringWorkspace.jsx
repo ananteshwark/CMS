@@ -377,6 +377,15 @@ export default function AuthoringWorkspace() {
     catch (e) { setError(e.message) }
   }
 
+  // --- References: defined terms + cross-references ---
+  const [refsOpen, setRefsOpen] = useState(false)
+  const [refs, setRefs] = useState(null)
+  async function openReferences() {
+    setRefsOpen(true); setRefs(null)
+    try { await flush(); setRefs(await api.get(`/authoring/drafts/${id}/references`)) }
+    catch (e) { setError(e.message) }
+  }
+
   // --- Clause swap (with redline preview) ---
   const [swapBlocks, setSwapBlocks] = useState([])
   function clauseBlocks() {
@@ -443,6 +452,7 @@ export default function AuthoringWorkspace() {
                 disabled={finalized || !editor || !editor.can().redo()} title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>
         <button className="secondary" onClick={openClauses} disabled={finalized}>Clauses</button>
         <button className="secondary" onClick={openComments}>Comments</button>
+        <button className="secondary" onClick={openReferences}>References</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
         <button className="secondary" onClick={openShare} disabled={finalized}>Share with vendor</button>
         <button className="secondary" onClick={openVersions}>History</button>
@@ -633,6 +643,51 @@ export default function AuthoringWorkspace() {
               </div>
             )}
             <div className="toolbar" style={{ marginTop: 8 }}><button className="secondary" onClick={() => setCommentsOpen(false)}>Close</button></div>
+          </div>
+        </div>
+      )}
+
+      {refsOpen && (
+        <div className="modal-backdrop" onClick={() => setRefsOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+            <h3>Defined terms &amp; cross-references</h3>
+            {!refs && <p className="hint">Analyzing…</p>}
+            {refs && (
+              <>
+                {refs.issues.length > 0 && (
+                  <div className="card" style={{ background: '#fff6f4' }}>
+                    <strong>Issues ({refs.issues.length})</strong>
+                    <ul>{refs.issues.map((i, k) => <li key={k} className="hint" style={{ color: '#b5361f' }}>{i}</li>)}</ul>
+                  </div>
+                )}
+                <div className="split">
+                  <div className="pane">
+                    <h4>Defined terms ({refs.defined_terms.length})</h4>
+                    {refs.defined_terms.length === 0 && <p className="hint">None detected.</p>}
+                    {refs.defined_terms.map((t) => (
+                      <div key={t.term} className="snippet">
+                        <strong>{t.term}</strong> <span className="hint">×{t.occurrences}</span>
+                        {t.unused && <span className="badge warn" style={{ marginLeft: 6 }}>unused</span>}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="pane">
+                    <h4>Cross-references ({refs.cross_refs.length})</h4>
+                    {refs.cross_refs.length === 0 && <p className="hint">None detected.</p>}
+                    {refs.cross_refs.map((c) => (
+                      <div key={`${c.kind} ${c.number}`} className="snippet">
+                        {c.kind} {c.number} <span className="hint">×{c.count}</span>
+                        {c.dangling && <span className="badge REJECTED" style={{ marginLeft: 6 }}>no target</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={openReferences}>Re-scan</button>
+              <button className="secondary" onClick={() => setRefsOpen(false)}>Close</button>
+            </div>
           </div>
         </div>
       )}
