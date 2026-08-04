@@ -225,6 +225,7 @@ def _envelope_out(e: ESignEnvelope) -> dict:
         "created_at": e.created_at.isoformat() if e.created_at else None,
         "completed_at": e.completed_at.isoformat() if e.completed_at else None,
         "signed_pdf": bool(e.signed_pdf_path),
+        "certificate": bool(e.certificate_path),
         "events": [
             {"event_type": ev.event_type, "recipient": ev.recipient, "status": ev.status,
              "detail": ev.detail, "occurred_at": ev.occurred_at.isoformat() if ev.occurred_at else None}
@@ -305,6 +306,29 @@ def draft_envelope(draft_id: int, db: Session = Depends(get_db), _: User = Depen
 def list_envelopes(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     rows = db.query(ESignEnvelope).order_by(ESignEnvelope.id.desc()).limit(200).all()
     return [_envelope_out(e) for e in rows]
+
+
+def _envelope_file(db, env_id, path_attr, label):
+    from fastapi.responses import FileResponse
+    e = db.get(ESignEnvelope, env_id)
+    if e is None:
+        raise HTTPException(404, "Envelope not found")
+    path = getattr(e, path_attr)
+    if not path or not Path(path).exists():
+        raise HTTPException(404, f"No {label} available for this envelope")
+    return FileResponse(path, media_type="application/pdf",
+                        filename=f"envelope-{env_id}-{label}.pdf")
+
+
+@router.get("/envelopes/{env_id}/signed.pdf")
+def download_signed_pdf(env_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    return _envelope_file(db, env_id, "signed_pdf_path", "signed")
+
+
+@router.get("/envelopes/{env_id}/certificate.pdf")
+def download_certificate(env_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """The Certificate of Completion (audit trail) for a completed envelope."""
+    return _envelope_file(db, env_id, "certificate_path", "certificate")
 
 
 @router.post("/envelopes/{env_id}/void")
@@ -397,6 +421,15 @@ def _on_completed(db, env: ESignEnvelope, provider) -> None:
             env.signed_pdf_path = str(p.resolve())
     except Exception:
         pass
+    # 2.5: retrieve the Certificate of Completion and store it alongside the signed PDF.
+    try:
+        cert = provider.download_certificate(env.external_id)
+        if cert:
+            cp = out_dir / f"draft-{env.draft_id}-certificate.pdf"
+            cp.write_bytes(cert)
+            env.certificate_path = str(cp.resolve())
+    except Exception:
+        pass
 
     fields = dict(draft.fields or {})
     from ..services.authoring import recompute_fields, render_text
@@ -428,6 +461,7 @@ def _on_completed(db, env: ESignEnvelope, provider) -> None:
         vendor_signing_authority=fields.get("vendor_signing_authority"),
         contract_service=fields.get("contract_service"), service_summary=fields.get("service_summary"),
         payment_term=fields.get("payment_term"), notice_period=fields.get("notice_period"),
+        line_items=fields.get("line_items") or [], location=fields.get("location"),
         contract_type=draft.contract_type or fields.get("contract_type"),
         contract_link=env.signed_pdf_path or env.document_pdf_path,
         raw_extracted={"authored": True, "draft_id": draft.id, "envelope": env.external_id},
@@ -455,3 +489,32 @@ def _on_completed(db, env: ESignEnvelope, provider) -> None:
     emit_event(db, "contract.validated", contract)
     log_action(db, "contract", contract.sr_no, "EXECUTED", user_id=None,
                new_value=f"Signed via {env.provider} ({env.external_id})")
+    # 2.6: notify both parties that the document is fully executed.
+    _notify_parties_executed(db, env, contract)
+
+
+def _notify_parties_executed(db, env, contract) -> None:
+    """Email every signer that the contract is executed, with a link to the record
+    (signed PDF + Certificate of Completion are attached to the register entry)."""
+    try:
+        from ..config import settings
+        from ..services.notifications import get_channel
+        channel = get_channel("email")
+        if channel is None:
+            return
+        recipients = [s.get("email") for s in (env.signers or []) if s.get("email")]
+        if not recipients:
+            return
+        url = f"{settings.APP_BASE_URL}/contracts/{contract.sr_no}"
+        docs = ["the signed contract"]
+        if env.certificate_path:
+            docs.append("the Certificate of Completion")
+        body = (
+            f"<p>The contract with {contract.vendor_name_raw or 'the vendor'} is now fully "
+            f"executed by all parties.</p>"
+            f"<p>{' and '.join(docs).capitalize()} are attached to the record.</p>"
+            f"<p><a href='{url}'>Open the contract record</a>.</p>"
+        )
+        channel.send(recipients, f"[CMS] Contract executed — #{contract.sr_no}", body)
+    except Exception:  # best-effort close-out notification
+        pass

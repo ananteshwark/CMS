@@ -640,6 +640,12 @@ export default function AuthoringWorkspace() {
                 <p>Envelope <span className="badge">{envelope.status}</span> <span className="hint">{envelope.external_id}</span></p>
                 <ul>{envelope.events.map((ev, i) => <li key={i} className="hint">{ev.event_type} {ev.recipient ? `· ${ev.recipient}` : ''} {ev.status ? `· ${ev.status}` : ''}</li>)}</ul>
                 {envelope.status !== 'COMPLETED' && <button className="danger" onClick={voidEnvelope}>Void envelope</button>}
+                {(envelope.signed_pdf || envelope.certificate) && (
+                  <div className="toolbar" style={{ marginTop: 6 }}>
+                    {envelope.signed_pdf && <a className="btn secondary" href={`/api/esign/envelopes/${envelope.id}/signed.pdf`} target="_blank" rel="noreferrer">Signed PDF</a>}
+                    {envelope.certificate && <a className="btn secondary" href={`/api/esign/envelopes/${envelope.id}/certificate.pdf`} target="_blank" rel="noreferrer">Certificate of Completion</a>}
+                  </div>
+                )}
                 {envelope.contract_id && <p className="success">Executed → contract #{envelope.contract_id}</p>}
               </div>
             ) : (

@@ -73,6 +73,11 @@ class MockProvider(ESignProvider):
         from .pdf import text_to_pdf
         return text_to_pdf("EXECUTED CONTRACT", f"Signed envelope {external_id}.")
 
+    def download_certificate(self, external_id):
+        from .pdf import text_to_pdf
+        return text_to_pdf("CERTIFICATE OF COMPLETION",
+                           f"Audit trail for envelope {external_id}.")
+
     def parse_webhook(self, body, content_type):
         data = json.loads(body or b"{}")
         return {

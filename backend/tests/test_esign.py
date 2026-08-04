@@ -53,6 +53,15 @@ class TestEnvelopeLifecycle:
         assert contract["contract_type"] == "MSA"
         assert contract["end_date"] == "2026-12-31"
 
+        # 2.5: the Certificate of Completion was retrieved and is downloadable.
+        envs = client.get("/api/esign/envelopes", headers=admin_headers).json()
+        row = next(e for e in envs if e["external_id"] == env["external_id"])
+        assert row["certificate"] is True and row["signed_pdf"] is True
+        cert = client.get(f"/api/esign/envelopes/{row['id']}/certificate.pdf", headers=admin_headers)
+        assert cert.status_code == 200 and cert.content[:8] == b"%PDF-1.4"
+        signed = client.get(f"/api/esign/envelopes/{row['id']}/signed.pdf", headers=admin_headers)
+        assert signed.status_code == 200 and signed.content[:8] == b"%PDF-1.4"
+
     def test_void_reopens_editing(self, client, admin_headers):
         d = _draft(client, admin_headers)
         env = client.post(f"/api/esign/drafts/{d['id']}/send", headers=admin_headers, json=_signers()).json()
