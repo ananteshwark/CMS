@@ -19,17 +19,20 @@ def parse_entities(raw: str | None) -> list[str]:
 def matches_org_entity(name: str | None, entities: list[str]) -> bool:
     """True if `name` refers to one of our organization entities.
 
-    Uses normalized substring containment (so "Inventurus Knowledge Solutions"
-    matches the entity "Inventurus") plus a high-threshold fuzzy fallback.
+    Uses whole-token containment (so "Inventurus Knowledge Solutions" matches the
+    entity "Inventurus", but a vendor "Briks" never matches the alias "IKS") plus
+    a high-threshold fuzzy fallback.
     """
     n = normalize_vendor_name(name)
     if not n:
         return False
+    nt = set(n.split())
     for entity in entities:
         ne = normalize_vendor_name(entity)
         if not ne:
             continue
-        if ne in n or n in ne:
+        et = set(ne.split())
+        if et and (et <= nt or nt <= et):
             return True
         if fuzz.token_set_ratio(ne, n) >= 90:
             return True

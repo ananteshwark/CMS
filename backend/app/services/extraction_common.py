@@ -110,15 +110,23 @@ def build_extraction_prompt(template: str, document_text: str, org_entities: str
     """
     org_entities = (org_entities or "").strip()
     text = template
+    # Instruction to normalize the signing entity to its exact canonical name.
+    canonical_note = (
+        " Each entry lists a canonical name and, in parentheses, the other ways it "
+        "may appear; ALWAYS record the signing entity using its exact canonical name "
+        "(the text before any \"also written as\"), not the variant found in the document."
+    ) if org_entities else ""
     if "{organization_entities}" in text:
         text = text.replace("{organization_entities}", org_entities or "(none configured)")
+        if canonical_note:
+            text += "\n\n" + canonical_note.strip()
     elif org_entities:
         text = (
             "IMPORTANT: The following names (and close variants/abbreviations) refer "
             "to OUR organization — the signing entity — and must NEVER be recorded as "
             "the vendor: " + org_entities + ". When one party to the contract matches "
             "one of these, set it as `signing_entity` and record the OTHER party as "
-            "`vendor`.\n\n"
+            "`vendor`." + canonical_note + "\n\n"
         ) + text
     return text.replace("{document_text}", document_text[:400_000])
 

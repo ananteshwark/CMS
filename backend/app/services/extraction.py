@@ -66,7 +66,10 @@ def _resolve_config(secondary: bool = False):
         if not model and provider != "custom":
             model = settings.CLAUDE_MODEL
         base_url = (get_setting(db, base_setting) or None) if base_setting else None
-        org_entities = get_setting(db, "organization_entities")
+        # Structured internal-entity guidance (canonical names + aliases) so the
+        # model outputs the exact canonical signing-entity name.
+        from .internal_entities import prompt_guidance
+        org_entities = prompt_guidance(db, get_setting(db, "organization_entities"))
         classification = _classification_guidance(db, get_setting)
         return provider, api_key, model, base_url, org_entities, classification
     finally:

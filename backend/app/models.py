@@ -114,6 +114,23 @@ class Department(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class InternalEntity(Base):
+    """One of our own organization entities (the signing party, never the vendor).
+
+    `name` is the canonical form to normalize to; `aliases` are the other ways it
+    appears in documents (abbreviations, legal-name variants). Used to guide the
+    AI extractor and to deterministically canonicalize the extracted signing
+    entity to the exact `name`.
+    """
+    __tablename__ = "internal_entities"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    aliases: Mapped[list | None] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Vendor(Base):
     __tablename__ = "vendors"
 

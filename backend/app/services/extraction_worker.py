@@ -138,11 +138,16 @@ def process_file(ingestion_id: int) -> None:
 
         data = result["data"]
 
-        # Deterministic guard: never record a known organization entity as the vendor
+        # Deterministic guard: never record a known organization entity as the
+        # vendor, and normalize the signing entity to its exact canonical name.
+        from .internal_entities import canonicalize_signing_entity, flat_names
         from .org_entities import apply_org_entity_guard
         from .settings_store import get_setting
 
-        data, org_corrected = apply_org_entity_guard(data, get_setting(db, "organization_entities"))
+        legacy = get_setting(db, "organization_entities")
+        org_names = ", ".join(flat_names(db, legacy))  # canonical names + aliases
+        data, org_corrected = apply_org_entity_guard(data, org_names)
+        data, entity_canonicalized = canonicalize_signing_entity(db, data, legacy)
 
         start = parse_date(data.get("start_date"))
         end = parse_date(data.get("end_date"))
@@ -154,6 +159,8 @@ def process_file(ingestion_id: int) -> None:
             # Flag both parties for validator review (highlighted like derived fields;
             # field names match the validation form: vendor_name_raw, signing_entity)
             derived = sorted(set(derived) | {"signing_entity", "vendor_name_raw"})
+        if entity_canonicalized:
+            derived = sorted(set(derived) | {"signing_entity"})
 
         # Vendor master auto-population: link (or create) a master vendor from the
         # scanned contract so newly found vendors are added automatically.

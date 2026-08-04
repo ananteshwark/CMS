@@ -20,6 +20,75 @@ function parseSigners(text) {
   }).filter((s) => s.email)
 }
 
+function InternalEntitiesCard() {
+  const [rows, setRows] = useState([])
+  const [form, setForm] = useState({ name: '', aliases: '' })
+  const [edit, setEdit] = useState(null)
+  const [err, setErr] = useState(null)
+  const load = () => api.get('/internal-entities').then(setRows).catch(() => {})
+  useEffect(() => { load() }, [])
+  const parseAliases = (s) => (s || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
+
+  async function create() {
+    if (!form.name.trim()) return
+    try { await api.post('/internal-entities', { name: form.name.trim(), aliases: parseAliases(form.aliases) }); setForm({ name: '', aliases: '' }); load() }
+    catch (e) { setErr(e.message) }
+  }
+  async function save() {
+    try { await api.put(`/internal-entities/${edit.id}`, { name: edit.name.trim(), aliases: parseAliases(edit.aliases_text) }); setEdit(null); load() }
+    catch (e) { setErr(e.message) }
+  }
+  async function remove(id) {
+    if (!confirm('Delete this internal entity?')) return
+    try { await api.del(`/internal-entities/${id}`); load() } catch (e) { setErr(e.message) }
+  }
+
+  return (
+    <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+      <label>Internal (organization) entities — recognized as the signing entity, never the vendor</label>
+      <p className="hint">
+        Define each of your own entities once, with its aliases/abbreviations. During extraction the AI
+        is given these names and normalizes similar‑looking names in the document to the exact canonical
+        name (e.g. “IKS”, “Inventurus Knowledge Sol Pvt Ltd” → “Inventurus Knowledge Solutions”).
+      </p>
+      {err && <div className="error">{err}</div>}
+      <table className="grid">
+        <thead><tr><th>Canonical name</th><th>Aliases / variants</th><th>Actions</th></tr></thead>
+        <tbody>
+          {rows.map((e) => (edit && edit.id === e.id ? (
+            <tr key={e.id}>
+              <td><input value={edit.name} onChange={(ev) => setEdit({ ...edit, name: ev.target.value })} /></td>
+              <td><input value={edit.aliases_text} placeholder="IKS, Inventurus, Inventurus Knowledge Sol"
+                onChange={(ev) => setEdit({ ...edit, aliases_text: ev.target.value })} /></td>
+              <td><div className="toolbar" style={{ margin: 0 }}>
+                <button disabled={!edit.name.trim()} onClick={save}>Save</button>
+                <button className="secondary" onClick={() => setEdit(null)}>Cancel</button>
+              </div></td>
+            </tr>
+          ) : (
+            <tr key={e.id}>
+              <td>{e.name}</td>
+              <td className="hint">{(e.aliases || []).join(', ') || '—'}</td>
+              <td><div className="toolbar" style={{ margin: 0 }}>
+                <button className="secondary" onClick={() => setEdit({ id: e.id, name: e.name, aliases_text: (e.aliases || []).join(', ') })}>Edit</button>
+                <button className="danger" onClick={() => remove(e.id)}>×</button>
+              </div></td>
+            </tr>
+          )))}
+          {rows.length === 0 && <tr><td colSpan="3" className="hint">No internal entities yet — add yours below.</td></tr>}
+        </tbody>
+      </table>
+      <div className="toolbar" style={{ marginTop: 10 }}>
+        <input placeholder="Canonical name (e.g. Inventurus Knowledge Solutions)" value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <input placeholder="Aliases, comma-separated (IKS, Inventurus)" value={form.aliases}
+          onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
+        <button disabled={!form.name.trim()} onClick={create}>Add entity</button>
+      </div>
+    </div>
+  )
+}
+
 function ModelSelect({ options, value, onChange }) {
   const known = options.includes(value)
   const [custom, setCustom] = useState(value !== '' && value != null && !known)
@@ -541,14 +610,7 @@ export default function SettingsPage() {
 
         <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
 
-        <label style={{ marginTop: 12 }}>Our organization entities — recognized as the signing entity, never the vendor</label>
-        <textarea rows={2} value={values.organization_entities} onChange={set('organization_entities')}
-          placeholder="Inventurus, TruBridge, Arai, WWMG, Western Washington" />
-        <p className="hint">
-          Comma- or newline-separated. When a contract party matches one of these names
-          (or a close variant), the extractor sets it as the signing entity and treats
-          the other party as the vendor.
-        </p>
+        <InternalEntitiesCard />
       </div>
 
       <div className="card">

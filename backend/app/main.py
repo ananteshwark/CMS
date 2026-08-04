@@ -19,6 +19,7 @@ from .api import (
     contracts_api,
     dashboard_api,
     esign_api,
+    internal_entities_api,
     departments_api,
     duplicates_api,
     ingestion_api,
@@ -53,12 +54,32 @@ def ensure_default_prompt() -> None:
         db.close()
 
 
+def ensure_internal_entities() -> None:
+    """One‑time migration: if the internal‑entity master is empty, seed it from
+    the legacy `organization_entities` setting so existing config carries over."""
+    from .models import InternalEntity
+    from .services.org_entities import parse_entities
+    from .services.settings_store import get_setting
+    db = SessionLocal()
+    try:
+        if db.query(InternalEntity).count() == 0:
+            names = parse_entities(get_setting(db, "organization_entities"))
+            for name in names:
+                db.add(InternalEntity(name=name, aliases=[]))
+            if names:
+                db.commit()
+                log.info("Seeded %d internal entities from organization_entities setting", len(names))
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     from .migrations import run_migrations
     run_migrations()
     ensure_default_prompt()
+    ensure_internal_entities()
 
     # Reconcile the application version / build counter with the deployed commit
     # (auto-increments the build number when a new build is deployed).
@@ -128,6 +149,7 @@ for router in (
     clauses_api.router,
     vendor_api.router,
     esign_api.router,
+    internal_entities_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 
