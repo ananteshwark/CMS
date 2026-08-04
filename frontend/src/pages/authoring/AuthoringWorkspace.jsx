@@ -39,6 +39,7 @@ const FIELDS = [
   ['Service Summary', 'service_summary', 'area'],
   ['Payment Term', 'payment_term', 'text'],
   ['Notice Period', 'notice_period', 'text'],
+  ['Location', 'location', 'text'],
 ]
 
 export default function AuthoringWorkspace() {
@@ -199,6 +200,30 @@ export default function AuthoringWorkspace() {
   }
 
   function changeStatus(s) { setStatus(s); scheduleSave({ status: s }) }
+
+  // --- Line items (priced schedule) ---
+  function lineItems() { return Array.isArray(fields.line_items) ? fields.line_items : [] }
+  function commitLineItems(rows) {
+    const next = { ...fieldsRef.current, line_items: rows }
+    fieldsRef.current = next; setFields(next)
+    scheduleSave({ fields: { line_items: rows } })
+  }
+  function updateLineItem(i, key, value) {
+    const rows = lineItems().map((r, j) => {
+      if (j !== i) return r
+      const row = { ...r, [key]: value }
+      if (key === 'quantity' || key === 'unit_rate') {
+        const q = Number(key === 'quantity' ? value : row.quantity)
+        const rate = Number(key === 'unit_rate' ? value : row.unit_rate)
+        if (!Number.isNaN(q) && !Number.isNaN(rate) && (row.quantity !== '' && row.unit_rate !== '')) row.amount = q * rate
+      }
+      return row
+    })
+    commitLineItems(rows)
+  }
+  function addLineItem() { commitLineItems([...lineItems(), { item: '', unit: '', quantity: '', unit_rate: '', amount: '' }]) }
+  function removeLineItem(i) { commitLineItems(lineItems().filter((_, j) => j !== i)) }
+  const lineItemsTotal = lineItems().reduce((a, r) => a + (Number(r.amount) || 0), 0)
 
   async function openVersions() {
     setShowVersions(true)
@@ -552,6 +577,34 @@ export default function AuthoringWorkspace() {
                       value={fields[key] ?? ''} onChange={(e) => setField(key, kind === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} />}
               </div>
             ))}
+
+            <div style={{ marginTop: 14, borderTop: '1px solid #e6ebf0', paddingTop: 10 }}>
+              <div className="toolbar" style={{ margin: 0 }}>
+                <strong>Line items</strong>
+                <span className="hint">priced schedule → register</span>
+                <span className="spacer" />
+                <button type="button" className="secondary" onClick={addLineItem}>+ Add</button>
+              </div>
+              {lineItems().length > 0 && (
+                <table className="grid" style={{ marginTop: 6 }}>
+                  <thead><tr><th>Item</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th><th /></tr></thead>
+                  <tbody>
+                    {lineItems().map((r, i) => (
+                      <tr key={i}>
+                        <td><input value={r.item ?? ''} onChange={(e) => updateLineItem(i, 'item', e.target.value)} /></td>
+                        <td><input style={{ width: 56 }} value={r.unit ?? ''} onChange={(e) => updateLineItem(i, 'unit', e.target.value)} /></td>
+                        <td><input style={{ width: 60 }} type="number" value={r.quantity ?? ''} onChange={(e) => updateLineItem(i, 'quantity', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+                        <td><input style={{ width: 80 }} type="number" value={r.unit_rate ?? ''} onChange={(e) => updateLineItem(i, 'unit_rate', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+                        <td><input style={{ width: 90 }} type="number" value={r.amount ?? ''} onChange={(e) => updateLineItem(i, 'amount', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+                        <td><button type="button" className="danger" style={{ padding: '2px 8px' }} onClick={() => removeLineItem(i)}>×</button></td>
+                      </tr>
+                    ))}
+                    <tr><td colSpan="4" style={{ textAlign: 'right', fontWeight: 600 }}>Total</td><td style={{ fontWeight: 600 }}>{lineItemsTotal.toLocaleString('en-IN')}</td><td /></tr>
+                  </tbody>
+                </table>
+              )}
+              {lineItems().length === 0 && <p className="hint">No line items. Add priced rows to carry a schedule into the register.</p>}
+            </div>
           </fieldset>
         </div>
       </div>
