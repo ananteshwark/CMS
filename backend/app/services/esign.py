@@ -192,6 +192,36 @@ STATUS_MAP = {
 }
 
 
+def verify_webhook(db, body: bytes, headers) -> bool:
+    """Verify a provider webhook's authenticity.
+
+    DocuSign Connect signs the raw body with HMAC‑SHA256 (base64) in the
+    `X-DocuSign-Signature-1` header when an HMAC key is configured. When a
+    `docusign_webhook_secret` is set we require a valid signature; when it is
+    empty (or the provider is the mock) we accept (dev/demo). Returns True if the
+    request should be trusted.
+    """
+    import base64
+    import hashlib
+    import hmac
+
+    which = (get_setting(db, "esign_provider") or "mock").lower()
+    if which != "docusign":
+        return True
+    secret = get_setting(db, "docusign_webhook_secret") or ""
+    if not secret:
+        return True  # no HMAC configured — nothing to verify against
+    expected = base64.b64encode(
+        hmac.new(secret.encode(), body, hashlib.sha256).digest()
+    ).decode()
+    # DocuSign may send several numbered signature headers; any match is valid.
+    for i in range(1, 6):
+        got = headers.get(f"x-docusign-signature-{i}") or headers.get(f"X-DocuSign-Signature-{i}")
+        if got and hmac.compare_digest(got.strip(), expected):
+            return True
+    return False
+
+
 def get_provider(db) -> ESignProvider:
     which = (get_setting(db, "esign_provider") or "mock").lower()
     if which == "docusign":
@@ -209,11 +239,17 @@ def get_provider(db) -> ESignProvider:
     return MockProvider()
 
 
-def build_final_pdf(draft) -> bytes:
-    """Render the frozen draft to a PDF for signing, with anchor markers."""
+def build_final_pdf(draft, signers: list[dict] | None = None) -> bytes:
+    """Render the frozen draft to a PDF for signing, emitting one anchor block per
+    configured signer so every signer's tabs bind (not just the first two)."""
     from .authoring import render_text
     from .pdf import text_to_pdf
     body = render_text(draft.document, draft.fields or {})
     body += "\n\nIN WITNESS WHEREOF the parties have executed this Agreement.\n\n"
-    body += "Company: /sig1/    Date: /date1/\n\nVendor: /sig2/    Date: /date2/\n"
+    if signers:
+        for i, s in enumerate(signers, start=1):
+            label = s.get("name") or s.get("role") or s.get("email") or f"Signatory {i}"
+            body += f"{label}: {s.get('anchor', f'/sig{i}/')}    Date: {s.get('date_anchor', f'/date{i}/')}\n\n"
+    else:
+        body += "Company: /sig1/    Date: /date1/\n\nVendor: /sig2/    Date: /date2/\n"
     return text_to_pdf((draft.title or "CONTRACT").upper(), body)

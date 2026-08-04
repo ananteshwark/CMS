@@ -258,7 +258,7 @@ def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depend
             "anchor": s.anchor or f"/sig{i}/", "date_anchor": s.date_anchor or f"/date{i}/",
         })
 
-    pdf_bytes = ES.build_final_pdf(draft)
+    pdf_bytes = ES.build_final_pdf(draft, signers)
     doc_dir = Path(getattr(settings, "MANUAL_UPLOAD_DIR", "./manual_uploads")) / "esign"
     doc_dir.mkdir(parents=True, exist_ok=True)
     doc_path = doc_dir / f"draft-{draft_id}-final.pdf"
@@ -345,6 +345,8 @@ def resend_envelope(env_id: int, db: Session = Depends(get_db), user: User = Dep
 @router.post("/webhook")
 async def esign_webhook(request: Request, db: Session = Depends(get_db)):
     body = await request.body()
+    if not ES.verify_webhook(db, body, request.headers):
+        raise HTTPException(401, "Invalid webhook signature")
     provider = ES.get_provider(db)
     try:
         parsed = provider.parse_webhook(body, request.headers.get("content-type", ""))

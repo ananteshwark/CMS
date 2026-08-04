@@ -58,6 +58,7 @@ export default function AuthoringWorkspace() {
   const pending = useRef({})
   const saveTimer = useRef(null)
   const loaded = useRef(false)
+  const revRef = useRef(0)
 
   const editor = useEditor({
     extensions: [StarterKit, MergeField],
@@ -83,6 +84,7 @@ export default function AuthoringWorkspace() {
       setDraft(d)
       setFields(d.fields || {})
       fieldsRef.current = d.fields || {}
+      revRef.current = d.rev || 0
       setStatus(d.status)
       if (editor && d.document) {
         editor.commands.setContent(d.document, false)
@@ -109,13 +111,23 @@ export default function AuthoringWorkspace() {
     pending.current = {}
     if (Object.keys(body).length === 0) { setSaving('saved'); return }
     try {
-      const d = await api.put(`/authoring/drafts/${id}`, body)
+      const d = await api.put(`/authoring/drafts/${id}`, { ...body, base_rev: revRef.current })
       // Server recomputes derived values (end date, amounts in words) — reflect them.
       setFields(d.fields || {})
       fieldsRef.current = d.fields || {}
+      revRef.current = d.rev || 0
       if (editor) syncMergeFields(editor, d.fields || {})
       setSaving('saved')
-    } catch (e) { setError(e.message); setSaving('idle') }
+    } catch (e) {
+      // 409 = someone else saved since we loaded — reload to their version.
+      if (/changed elsewhere|changed since/i.test(e.message)) {
+        setError('This draft was edited in another session — reloading the latest version.')
+        setTimeout(load, 400)
+      } else {
+        setError(e.message)
+      }
+      setSaving('idle')
+    }
   }
 
   function setField(key, value) {

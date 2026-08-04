@@ -618,6 +618,9 @@ class ContractDraft(Base):
     renews_contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
     link_as: Mapped[str | None] = mapped_column(String(20), nullable=True)  # renewal|amendment
 
+    # Monotonic revision for optimistic-concurrency autosave (bumped per save).
+    rev: Mapped[int] = mapped_column(Integer, default=0)
+
     # Set once finalized into a register contract
     contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
 
@@ -788,6 +791,7 @@ class VendorShareLink(Base):
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     otp_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
     otp_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    otp_failures: Mapped[int] = mapped_column(Integer, default=0)
     watermark: Mapped[bool] = mapped_column(Boolean, default=True)
     allow_download: Mapped[bool] = mapped_column(Boolean, default=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

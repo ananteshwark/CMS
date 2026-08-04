@@ -82,7 +82,36 @@ def create_share(
     from ..models import DraftStatus
     draft.status = DraftStatus.SHARED_WITH_VENDOR
     db.flush()
+    # Deliver the one-time code to any OTP-protected recipients.
+    for link in db.query(VendorShareLink).filter(VendorShareLink.round_id == rnd.id).all():
+        if link.otp_code:
+            send_otp_email(link)
     return rnd
+
+
+def send_otp_email(link: VendorShareLink) -> bool:
+    """Email a recipient their one-time access code (best-effort). Returns sent?"""
+    if not link.otp_code or not link.recipient_email:
+        return False
+    try:
+        from ..config import settings
+        from .notifications import get_channel
+        channel = get_channel("email")
+        if channel is None:
+            return False
+        url = f"{settings.APP_BASE_URL}/vendor/{link.token}"
+        body = (
+            f"<p>Hello {link.recipient_name or ''},</p>"
+            f"<p>You've been invited to review a contract. Open the secure link and enter "
+            f"this one-time code when prompted:</p>"
+            f"<p style='font-size:20px;font-weight:700;letter-spacing:3px'>{link.otp_code}</p>"
+            f"<p><a href='{url}'>Open the document</a></p>"
+            f"<p>This code and link are single-purpose and expire.</p>"
+        )
+        channel.send([link.recipient_email], "[CMS] Your access code for the contract review", body)
+        return True
+    except Exception:  # best-effort — never block the share
+        return False
 
 
 def link_is_valid(link: VendorShareLink) -> tuple[bool, str | None]:

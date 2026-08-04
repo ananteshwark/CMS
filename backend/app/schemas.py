@@ -256,6 +256,7 @@ class DraftUpdate(BaseModel):
     link_as: str | None = None
     renews_contract_id: int | None = None
     note: str | None = None                   # optional label for the saved snapshot
+    base_rev: int | None = None               # optimistic-concurrency guard (see rev)
 
 
 class TemplateIn(BaseModel):

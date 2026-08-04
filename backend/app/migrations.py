@@ -34,6 +34,8 @@ _ADD_COLUMNS = [
     ("departments", "approval_require_legal", "BOOLEAN"),
     ("departments", "approval_value_threshold", "NUMERIC(18,2)"),
     ("departments", "default_signers", "JSON"),
+    ("vendor_share_links", "otp_failures", "INTEGER DEFAULT 0"),
+    ("contract_drafts", "rev", "INTEGER DEFAULT 0"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

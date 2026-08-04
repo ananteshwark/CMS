@@ -28,8 +28,28 @@ def _client(request: Request) -> tuple[str | None, str | None]:
     return ip, request.headers.get("user-agent")
 
 
+def _throttle(request: Request, token: str, max_hits: int = 60, window_s: float = 60.0) -> None:
+    """Rate-limit the unauthenticated surface by IP+token."""
+    from ..services.rate_limit import allow
+    ip = request.client.host if request.client else "?"
+    if not allow(f"{ip}:{token[:16]}", max_hits, window_s):
+        raise HTTPException(429, "Too many requests — please slow down and try again shortly.")
+
+
+_OTP_MAX_FAILURES = 5
+
+
+def _register_otp_failure(db, link) -> None:
+    """Count a wrong OTP; lock the link (revoke) after too many attempts."""
+    link.otp_failures = (link.otp_failures or 0) + 1
+    if link.otp_failures >= _OTP_MAX_FAILURES:
+        link.revoked_at = CO._now()
+    db.commit()
+
+
 @router.get("/{token}")
 def open_draft(token: str, request: Request, db: Session = Depends(get_db)):
+    _throttle(request, token)
     link = _link(db, token)
     ip, ua = _client(request)
     CO.record_open(db, link, ip, ua)
@@ -43,14 +63,27 @@ def open_draft(token: str, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/{token}/verify-otp")
 def verify_otp(token: str, payload: OtpVerify, request: Request, db: Session = Depends(get_db)):
+    _throttle(request, token, max_hits=10, window_s=60.0)   # stricter for OTP guesses
     link = _link(db, token)
     if not link.otp_code:
         return {"ok": True}
     if payload.code.strip() != link.otp_code:
+        _register_otp_failure(db, link)
         raise HTTPException(401, "Incorrect verification code.")
     link.otp_verified = True
     db.commit()
     return {"ok": True}
+
+
+@router.post("/{token}/resend-otp")
+def resend_otp(token: str, db: Session = Depends(get_db)):
+    """Re-email the one-time code to the recipient on file."""
+    link = _link(db, token)
+    if not link.otp_code:
+        return {"ok": True, "sent": False}
+    from ..services.collaboration import send_otp_email
+    sent = send_otp_email(link)
+    return {"ok": True, "sent": sent}
 
 
 def _require_verified(link: VendorShareLink):
@@ -60,6 +93,7 @@ def _require_verified(link: VendorShareLink):
 
 @router.post("/{token}/changes")
 def submit_change(token: str, payload: VendorChangeIn, request: Request, db: Session = Depends(get_db)):
+    _throttle(request, token)
     link = _link(db, token)
     _require_verified(link)
     if link.access == ShareAccess.VIEW:

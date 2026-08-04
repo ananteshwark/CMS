@@ -53,6 +53,7 @@ def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
         "source_contract_id": d.source_contract_id, "template_id": d.template_id,
         "renews_contract_id": d.renews_contract_id, "link_as": d.link_as,
         "contract_id": d.contract_id,
+        "rev": d.rev or 0,
         "created_by_id": d.created_by_id,
         "created_at": d.created_at.isoformat() if d.created_at else None,
         "updated_at": d.updated_at.isoformat() if d.updated_at else None,
@@ -290,6 +291,13 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
         raise HTTPException(409, "Draft has been finalized into a contract and is read-only")
     if draft.status in (DraftStatus.OUT_FOR_SIGNATURE, DraftStatus.EXECUTED):
         raise HTTPException(409, "Draft is frozen for signature — void the envelope to edit")
+    # Optimistic concurrency: reject a save based on a stale revision so two
+    # editors don't silently clobber each other.
+    if payload.base_rev is not None and (draft.rev or 0) != payload.base_rev:
+        raise HTTPException(409, {
+            "message": "This draft was changed elsewhere since you loaded it.",
+            "current_rev": draft.rev or 0,
+        })
 
     before_doc, before_fields = draft.document, draft.fields
 
@@ -321,6 +329,7 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
 
     changed = (draft.document != before_doc) or (draft.fields != before_fields)
     if changed:
+        draft.rev = (draft.rev or 0) + 1
         _snapshot(db, draft, user.id, note=payload.note)
     log_action(db, "contract_draft", draft.id, "UPDATE", user_id=user.id)
     db.commit()
