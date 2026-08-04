@@ -471,6 +471,15 @@ export default function AuthoringWorkspace() {
         <div className="pane doc-pane">
           <div className="toolbar" style={{ margin: '0 0 8px' }}>
             <strong>Document</strong>
+            {editor && !finalized && !preview && (
+              <span className="fmt-bar">
+                <button className={`secondary${editor.isActive('bold') ? ' active' : ''}`} title="Bold (Ctrl/Cmd+B)" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleBold().run() }}><b>B</b></button>
+                <button className={`secondary${editor.isActive('italic') ? ' active' : ''}`} title="Italic (Ctrl/Cmd+I)" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleItalic().run() }}><i>I</i></button>
+                <button className={`secondary${editor.isActive('heading', { level: 2 }) ? ' active' : ''}`} title="Heading" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleHeading({ level: 2 }).run() }}>H</button>
+                <button className={`secondary${editor.isActive('bulletList') ? ' active' : ''}`} title="Bulleted list" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleBulletList().run() }}>• List</button>
+                <button className={`secondary${editor.isActive('orderedList') ? ' active' : ''}`} title="Numbered list" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleOrderedList().run() }}>1. List</button>
+              </span>
+            )}
             <span className="hint">clause-aware · bound values are chips</span>
             <span className="spacer" />
             <button className="secondary" title="Collapse fields" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>

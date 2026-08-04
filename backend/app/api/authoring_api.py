@@ -469,7 +469,10 @@ def export_pdf(draft_id: int, db: Session = Depends(get_db), _: User = Depends(r
     from ..services.pdf import text_to_pdf
     draft = _get_draft(db, draft_id)
     body = render_text(draft.document, draft.fields or {})
-    data = text_to_pdf((draft.title or "Contract").upper(), body)
+    # Unfinalized drafts carry a DRAFT watermark so exported copies aren't mistaken
+    # for an executed contract.
+    watermark = None if draft.contract_id else "DRAFT"
+    data = text_to_pdf((draft.title or "Contract").upper(), body, watermark=watermark)
     return Response(
         content=data, media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}.pdf"'},

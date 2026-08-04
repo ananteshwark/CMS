@@ -175,3 +175,5 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .clause-preview { margin-top: 3px; max-width: 520px; line-height: 1.4; overflow: hidden; }
 .clause-list td { vertical-align: top; }
 button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bcd6f5; }
+.fmt-bar { display: inline-flex; gap: 4px; margin-left: 8px; }
+.fmt-bar button { padding: 2px 8px; min-width: 28px; }

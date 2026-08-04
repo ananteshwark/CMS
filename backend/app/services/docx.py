@@ -30,10 +30,12 @@ RELS = (
 _W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
 
-def _run(text: str, *, bold=False, size=None, underline=False, strike=False, color=None) -> str:
+def _run(text: str, *, bold=False, italic=False, size=None, underline=False, strike=False, color=None) -> str:
     props = []
     if bold:
         props.append("<w:b/>")
+    if italic:
+        props.append("<w:i/>")
     if underline:
         props.append('<w:u w:val="single"/>')
     if strike:
@@ -46,11 +48,10 @@ def _run(text: str, *, bold=False, size=None, underline=False, strike=False, col
     return f'<w:r>{rpr}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
 
 
-def _para(runs: str, *, heading=False) -> str:
-    ppr = '<w:pPr><w:spacing w:after="120"/></w:pPr>'
-    if heading:
-        ppr = '<w:pPr><w:spacing w:before="160" w:after="80"/></w:pPr>'
-    return f"<w:p>{ppr}{runs}</w:p>"
+def _para(runs: str, *, heading=False, indent=0) -> str:
+    spacing = '<w:spacing w:before="160" w:after="80"/>' if heading else '<w:spacing w:after="120"/>'
+    ind = f'<w:ind w:left="{indent * 360}"/>' if indent else ""
+    return f"<w:p><w:pPr>{spacing}{ind}</w:pPr>{runs}</w:p>"
 
 
 def _resolve(field: str, fields: dict) -> str:
@@ -58,27 +59,53 @@ def _resolve(field: str, fields: dict) -> str:
     return _display(field, fields or {})
 
 
-def _block_runs(block: dict, fields: dict) -> tuple[str, bool]:
-    """Return (runs_xml, is_heading) for a ProseMirror block."""
-    heading = block.get("type") == "heading"
-    level = (block.get("attrs") or {}).get("level", 2)
-    size = 32 if level == 1 else 26 if heading else None
+_MARKS = {"bold", "italic", "underline", "strike"}
+
+
+def _inline_runs(block: dict, fields: dict, *, heading=False, size=None) -> str:
+    """Render a block's inline nodes as runs, honoring bold/italic/underline/strike."""
     parts = []
     for inline in block.get("content", []) or []:
+        marks = {m.get("type") for m in (inline.get("marks") or [])}
+        style = dict(bold=heading or "bold" in marks, italic="italic" in marks,
+                     underline="underline" in marks, strike="strike" in marks, size=size)
         if inline.get("type") == "text":
-            parts.append(_run(inline.get("text", ""), bold=heading, size=size))
+            parts.append(_run(inline.get("text", ""), **style))
         elif inline.get("type") == "mergeField":
             val = _resolve((inline.get("attrs") or {}).get("field", ""), fields)
-            parts.append(_run(val, bold=heading, size=size))
-    return "".join(parts), heading
+            parts.append(_run(val, **style))
+    return "".join(parts)
+
+
+def _walk_blocks(blocks, fields, paras, *, list_kind=None, depth=0):
+    counter = 0
+    for block in blocks or []:
+        btype = block.get("type")
+        if btype in ("bulletList", "orderedList"):
+            _walk_blocks(block.get("content"), fields, paras, list_kind=btype, depth=depth + 1)
+        elif btype == "listItem":
+            counter += 1
+            children = block.get("content") or []
+            if children:
+                marker = f"{counter}. " if list_kind == "orderedList" else "• "
+                runs = _run(marker) + _inline_runs(children[0], fields)
+                paras.append(_para(runs, indent=depth))
+                _walk_blocks(children[1:], fields, paras, depth=depth)
+        elif btype == "heading":
+            level = (block.get("attrs") or {}).get("level", 2)
+            size = 32 if level == 1 else 26
+            runs = _inline_runs(block, fields, heading=True, size=size)
+            if runs:
+                paras.append(_para(runs, heading=True))
+        else:
+            runs = _inline_runs(block, fields)
+            if runs:
+                paras.append(_para(runs, indent=depth))
 
 
 def _body_from_doc(doc: dict, fields: dict) -> str:
-    paras = []
-    for block in (doc or {}).get("content", []) or []:
-        runs, heading = _block_runs(block, fields)
-        if runs:
-            paras.append(_para(runs, heading=heading))
+    paras: list[str] = []
+    _walk_blocks((doc or {}).get("content", []) or [], fields, paras)
     return "".join(paras)
 
 

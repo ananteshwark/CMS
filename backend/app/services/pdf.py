@@ -45,7 +45,16 @@ def _paginate(lines: list[str]) -> list[list[str]]:
     return pages
 
 
-def text_to_pdf(title: str, body: str, footer: str | None = None) -> bytes:
+def _watermark_ops(text: str) -> str:
+    """A faint, diagonal watermark drawn once per page (wrapped in q…Q)."""
+    esc = _escape(text)
+    # ~45° rotation matrix; light gray fill so it sits behind the body text.
+    return ("q\n0.9 0.9 0.9 rg\nBT\n/F1 64 Tf\n"
+            "0.707 0.707 -0.707 0.707 120 250 Tm\n"
+            f"({esc}) Tj\nET\nQ\n")
+
+
+def text_to_pdf(title: str, body: str, footer: str | None = None, watermark: str | None = None) -> bytes:
     """Render title + body text into a PDF document (bytes)."""
     lines = [title, ""] + (body or "").split("\n")
     if footer:
@@ -64,8 +73,9 @@ def text_to_pdf(title: str, body: str, footer: str | None = None) -> bytes:
     content_nums: list[int] = []
     # Reserve the Pages object number (created after we know kids); build page + content objects
     for page_lines in pages:
-        stream_parts = ["BT", f"/F1 {FONT_SIZE} Tf", f"{LEADING} TL",
-                        f"1 0 0 1 {MARGIN} {PAGE_H - MARGIN} Tm"]
+        stream_parts = [_watermark_ops(watermark)] if watermark else []
+        stream_parts += ["BT", f"/F1 {FONT_SIZE} Tf", f"{LEADING} TL",
+                         f"1 0 0 1 {MARGIN} {PAGE_H - MARGIN} Tm"]
         first = True
         for ln in page_lines:
             if first:

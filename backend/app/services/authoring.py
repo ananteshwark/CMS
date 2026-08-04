@@ -91,19 +91,45 @@ def _display(field: str, fields: dict) -> str:
     return str(val)
 
 
+def _inline_text(block: dict, fields: dict) -> str:
+    parts: list[str] = []
+    for inline in block.get("content", []) or []:
+        if inline.get("type") == "text":
+            parts.append(inline.get("text", ""))
+        elif inline.get("type") == "mergeField":
+            parts.append(_display((inline.get("attrs") or {}).get("field", ""), fields))
+    return "".join(parts)
+
+
 def render_text(document: dict | None, fields: dict) -> str:
-    """Plain-text rendering with merge values substituted (export/search base)."""
+    """Plain-text rendering with merge values substituted (export/search base).
+
+    Lists are flattened with bullet/number prefixes so their content is not lost.
+    """
     lines: list[str] = []
-    for block in (document or {}).get("content", []) or []:
-        parts: list[str] = []
-        for inline in block.get("content", []) or []:
-            if inline.get("type") == "text":
-                parts.append(inline.get("text", ""))
-            elif inline.get("type") == "mergeField":
-                parts.append(_display((inline.get("attrs") or {}).get("field", ""), fields))
-        text = "".join(parts).strip()
-        if text:
-            lines.append(text)
+
+    def walk(blocks, list_kind=None, depth=0):
+        counter = 0
+        for block in blocks or []:
+            btype = block.get("type")
+            if btype in ("bulletList", "orderedList"):
+                walk(block.get("content"), list_kind=btype, depth=depth + 1)
+            elif btype == "listItem":
+                counter += 1
+                # Render the item's first paragraph inline with a marker; recurse the rest.
+                children = block.get("content") or []
+                if children:
+                    marker = f"{counter}. " if list_kind == "orderedList" else "• "
+                    head = _inline_text(children[0], fields).strip()
+                    if head:
+                        lines.append("  " * depth + marker + head)
+                    walk(children[1:], depth=depth)
+            else:
+                text = _inline_text(block, fields).strip()
+                if text:
+                    lines.append(("  " * depth + text) if depth else text)
+
+    walk((document or {}).get("content", []) or [])
     return "\n\n".join(lines)
 
 
