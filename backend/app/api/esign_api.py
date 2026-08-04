@@ -167,11 +167,15 @@ def _notify_approvers(db, draft: ContractDraft, gate: str, requested_by: User) -
         try:
             from ..config import settings
             from ..services.notifications import get_channel
+            from ..services.email_templates import render_named
             channel = get_channel("email")
             if channel is not None:
                 url = f"{settings.APP_BASE_URL}{link}"
-                channel.send(emails, f"[CMS] {gate.title()} approval requested — draft #{draft.id}",
-                             f"<p>{msg}.</p><p><a href='{url}'>Open the draft to review and decide</a>.</p>")
+                subject, body = render_named(db, "approval_request", {
+                    "gate": gate.title(), "draft_id": draft.id, "draft_title": draft.title,
+                    "requested_by": requested_by.name, "message": msg, "url": url,
+                })
+                channel.send(emails, subject, body)
         except Exception:  # best-effort
             pass
 

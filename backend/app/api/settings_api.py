@@ -231,10 +231,9 @@ def activate_prompt(prompt_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.get("/email-templates")
 def list_email_templates(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    return [
-        {"id": t.id, "name": t.name, "subject": t.subject, "body": t.body}
-        for t in db.query(EmailTemplate).all()
-    ]
+    # Every known notification kind (built-in default merged with any override).
+    from ..services.email_templates import catalog
+    return catalog(db)
 
 
 @router.put("/email-templates/{name}")
@@ -252,3 +251,14 @@ def upsert_email_template(
     log_action(db, "email_template", template.id, "UPSERT", user_id=user.id, field=name)
     db.commit()
     return {"id": template.id, "name": template.name}
+
+
+@router.delete("/email-templates/{name}")
+def reset_email_template(name: str, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Remove an override so the built-in default is used again."""
+    template = db.query(EmailTemplate).filter(EmailTemplate.name == name).first()
+    if template is not None:
+        db.delete(template)
+        log_action(db, "email_template", template.id, "RESET", user_id=user.id, field=name)
+        db.commit()
+    return {"name": name, "reset": True}

@@ -82,7 +82,7 @@ def resend_otp(token: str, db: Session = Depends(get_db)):
     if not link.otp_code:
         return {"ok": True, "sent": False}
     from ..services.collaboration import send_otp_email
-    sent = send_otp_email(link)
+    sent = send_otp_email(link, db)
     return {"ok": True, "sent": sent}
 
 

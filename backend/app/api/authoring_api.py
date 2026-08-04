@@ -1054,20 +1054,24 @@ def notify_vendor(draft_id: int, db: Session = Depends(get_db), user: User = Dep
 def _send_disposition_emails(db, links, summary) -> None:
     from ..config import settings
     from ..services.notifications import get_channel
+    from ..services.email_templates import render_named
     channel = get_channel("email")
     if channel is None:
         return
+    parts = ["<ul>"]
+    for disp in ("ACCEPTED", "REJECTED", "COUNTERED"):
+        items = summary.get(disp, [])
+        if items:
+            parts.append(f"<li><b>{disp.title()}</b>: {', '.join(items)}</li>")
+    parts.append("</ul>")
+    summary_html = "".join(parts)
     for link in links:
         url = f"{settings.APP_BASE_URL}/vendor/{link.token}"
-        body = ["<p>We have reviewed your proposed changes. Summary:</p><ul>"]
-        for disp in ("ACCEPTED", "REJECTED", "COUNTERED"):
-            items = summary.get(disp, [])
-            if items:
-                body.append(f"<li><b>{disp.title()}</b>: {', '.join(items)}</li>")
-        body.append("</ul>")
-        body.append(f'<p><a href="{url}">Open the updated draft</a> (link expires and is single-use).</p>')
+        subject, body = render_named(db, "vendor_disposition", {
+            "summary_html": summary_html, "url": url, "vendor_email": link.recipient_email,
+        })
         try:
-            channel.send([link.recipient_email], "[CMS] Updated contract draft for your review", "".join(body))
+            channel.send([link.recipient_email], subject, body)
         except Exception:  # best-effort
             pass
 

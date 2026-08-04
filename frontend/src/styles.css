@@ -152,6 +152,13 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 }
 .merge-chip.empty { background: #fdecea; border-color: #f2c4bb; color: #b5361f; }
 .merge-chip.hot { animation: mergeflash 1.3s ease-out; }
+.merge-chip.conflict { background: #fff4e0; border-color: #e8b93b; color: #8a5a00; }
+.merge-chip-warn { color: #b5361f; font-weight: 700; }
+.merge-chip.editing { background: transparent; border-color: transparent; padding: 0; }
+.merge-chip-input {
+  font: inherit; color: #14508a; background: #fffdf5; border: 1px solid #bcd6f5;
+  border-radius: 4px; padding: 0 4px; margin: 0 1px; min-width: 6ch;
+}
 @keyframes mergeflash { 0% { background: #ffe9a8; border-color: #e8b93b; } 100% { } }
 .fields-pane label { margin-top: 8px; }
 .fields-pane .flash { outline: 2px solid #4da3ff; outline-offset: 1px; }

@@ -895,7 +895,8 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
-        <h3>Reminder email template</h3>
+        <h3>Notification templates</h3>
+        <p className="hint">Subjects and bodies for the emails the system sends — expiry reminders, approval requests, vendor decisions and access codes. Each falls back to a built-in default until you customize it.</p>
         <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage('Template saved'); load() }} onError={setError} />
       </div>
 
@@ -1045,31 +1046,57 @@ function StatusBadge({ on, onText, offText }) {
 }
 
 function EmailTemplateEditor({ templates, onSaved, onError }) {
-  const existing = templates.find((t) => t.name === 'expiry_reminder')
-  const [subject, setSubject] = useState(existing?.subject || '[CMS] Contract with {vendor} expires in {days_remaining} day(s)')
-  const [body, setBody] = useState(existing?.body || '')
+  const [name, setName] = useState('expiry_reminder')
+  const current = templates.find((t) => t.name === name) || templates[0]
+  const [subject, setSubject] = useState('')
+  const [body, setBody] = useState('')
 
+  // Reflect the selected template (server merges built-in defaults with overrides).
   useEffect(() => {
-    if (existing) { setSubject(existing.subject); setBody(existing.body) }
-  }, [existing])
+    if (current) { setName(current.name); setSubject(current.subject || ''); setBody(current.body || '') }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.name, templates])
 
   async function save() {
-    try {
-      await api.put('/settings/email-templates/expiry_reminder', { subject, body })
-      onSaved()
-    } catch (e) { onError(e.message) }
+    try { await api.put(`/settings/email-templates/${name}`, { subject, body }); onSaved() }
+    catch (e) { onError(e.message) }
   }
+  async function reset() {
+    if (!confirm('Reset this template to its built-in default?')) return
+    try { await api.del(`/settings/email-templates/${name}`); onSaved() }
+    catch (e) { onError(e.message) }
+  }
+  function resetToDefaultLocal() {
+    if (current) { setSubject(current.default_subject || ''); setBody(current.default_body || '') }
+  }
+
+  const placeholders = current?.placeholders || []
+  const dirty = current && (subject !== current.subject || body !== current.body)
 
   return (
     <div>
-      <p className="hint">
-        Placeholders: {'{vendor} {signing_entity} {department} {contract_service} {po_number} {contract_value} {currency} {end_date} {days_remaining} {contract_url} {document_link}'}
-      </p>
+      <div className="toolbar" style={{ margin: '0 0 8px' }}>
+        <label style={{ margin: 0 }}>Template</label>
+        <select value={name} onChange={(e) => setName(e.target.value)}>
+          {templates.map((t) => (
+            <option key={t.name} value={t.name}>{t.label || t.name}{t.customized ? ' — customized' : ''}</option>
+          ))}
+        </select>
+      </div>
+      {current?.description && <p className="hint">{current.description}</p>}
+      {placeholders.length > 0 && (
+        <p className="hint">Placeholders: {placeholders.map((p) => `{${p}}`).join(' ')}</p>
+      )}
       <label>Subject</label>
       <input value={subject} onChange={(e) => setSubject(e.target.value)} />
       <label>Body (HTML)</label>
       <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: 'monospace' }} />
-      <div style={{ marginTop: 10 }}><button onClick={save}>Save template</button></div>
+      <div className="toolbar" style={{ marginTop: 10 }}>
+        <button onClick={save} disabled={!dirty}>Save template</button>
+        <button className="secondary" onClick={resetToDefaultLocal}>Load default text</button>
+        {current?.customized && <button className="danger" onClick={reset}>Reset to default</button>}
+        {current?.customized && <span className="badge">customized</span>}
+      </div>
     </div>
   )
 }

@@ -85,12 +85,16 @@ def create_share(
     # Deliver the one-time code to any OTP-protected recipients.
     for link in db.query(VendorShareLink).filter(VendorShareLink.round_id == rnd.id).all():
         if link.otp_code:
-            send_otp_email(link)
+            send_otp_email(link, db)
     return rnd
 
 
-def send_otp_email(link: VendorShareLink) -> bool:
-    """Email a recipient their one-time access code (best-effort). Returns sent?"""
+def send_otp_email(link: VendorShareLink, db=None) -> bool:
+    """Email a recipient their one-time access code (best-effort). Returns sent?
+
+    When a session is passed, the admin-editable "vendor_otp" template is used;
+    otherwise a built-in default body is sent.
+    """
     if not link.otp_code or not link.recipient_email:
         return False
     try:
@@ -100,15 +104,22 @@ def send_otp_email(link: VendorShareLink) -> bool:
         if channel is None:
             return False
         url = f"{settings.APP_BASE_URL}/vendor/{link.token}"
-        body = (
-            f"<p>Hello {link.recipient_name or ''},</p>"
-            f"<p>You've been invited to review a contract. Open the secure link and enter "
-            f"this one-time code when prompted:</p>"
-            f"<p style='font-size:20px;font-weight:700;letter-spacing:3px'>{link.otp_code}</p>"
-            f"<p><a href='{url}'>Open the document</a></p>"
-            f"<p>This code and link are single-purpose and expire.</p>"
-        )
-        channel.send([link.recipient_email], "[CMS] Your access code for the contract review", body)
+        if db is not None:
+            from .email_templates import render_named
+            subject, body = render_named(db, "vendor_otp", {
+                "code": link.otp_code, "url": url, "vendor_email": link.recipient_email,
+            })
+        else:
+            subject = "[CMS] Your access code for the contract review"
+            body = (
+                f"<p>Hello {link.recipient_name or ''},</p>"
+                f"<p>You've been invited to review a contract. Open the secure link and enter "
+                f"this one-time code when prompted:</p>"
+                f"<p style='font-size:20px;font-weight:700;letter-spacing:3px'>{link.otp_code}</p>"
+                f"<p><a href='{url}'>Open the document</a></p>"
+                f"<p>This code and link are single-purpose and expire.</p>"
+            )
+        channel.send([link.recipient_email], subject, body)
         return True
     except Exception:  # best-effort — never block the share
         return False

@@ -4,7 +4,21 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
-import { MergeField, syncMergeFields } from '../../authoring/mergeField'
+import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
+
+// Kind per register field, used to interpret an inline chip edit written back to
+// the form. Fields needing a structured picker (vendor/department) aren't here.
+const FIELD_KIND = {
+  vendor_address: 'text', service_summary: 'text',
+  start_date: 'date', end_date: 'date', contract_value: 'number',
+}
+function normalizeDate(text) {
+  const t = (text || '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t
+  const ms = Date.parse(t)
+  if (Number.isNaN(ms)) return null
+  return new Date(ms).toISOString().slice(0, 10)
+}
 
 const STATUSES = ['DRAFT', 'INTERNAL_REVIEW', 'SHARED_WITH_VENDOR', 'NEGOTIATION',
   'INTERNAL_APPROVED', 'OUT_FOR_SIGNATURE', 'ON_HOLD', 'ABANDONED']
@@ -36,6 +50,7 @@ export default function AuthoringWorkspace() {
   const [status, setStatus] = useState('DRAFT')
   const [saving, setSaving] = useState('idle')   // idle | saving | saved
   const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
   const [showVersions, setShowVersions] = useState(false)
   const [versions, setVersions] = useState([])
   const [collapse, setCollapse] = useState('')   // '' | 'left' | 'right'
@@ -70,14 +85,43 @@ export default function AuthoringWorkspace() {
     },
   })
 
-  // Focus a field in the form when its chip is clicked.
+  // Focus a field in the form when its chip is clicked; write an inline chip
+  // edit back to the register field (reverse two-way binding).
   useEffect(() => {
     if (!editor) return
     editor.storage.mergeField.onFieldClick = (field) => {
       const el = document.getElementById(`fld-${field}`)
       if (el) { el.focus(); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200) }
     }
+    editor.storage.mergeField.onFieldEdit = (field, rawText) => {
+      const text = (rawText || '').trim()
+      // Structured fields can't be resolved from free text — flag and defer to the form.
+      if (field === 'vendor' || field === 'department') {
+        flagFieldConflict(editor, field)
+        setError(`"${field}" is chosen from a list — edit it in the form to reconcile.`)
+        const el = document.getElementById(`fld-${field}`); if (el) el.focus()
+        return
+      }
+      const kind = FIELD_KIND[field] || 'text'
+      if (kind === 'number') {
+        const m = text.replace(/[\s,]/g, '').match(/^[A-Za-z]{0,3}(-?\d+(?:\.\d+)?)$/)
+        if (!m) { flagFieldConflict(editor, field); setError(`Ambiguous value for ${field} — set it in the form.`); return }
+        setField(field, Number(m[1]))
+      } else if (kind === 'date') {
+        const iso = normalizeDate(text)
+        if (!iso) { flagFieldConflict(editor, field); setError(`Couldn't read a date for ${field} — set it in the form.`); return }
+        setField(field, iso)
+      } else {
+        setField(field, text)
+      }
+      setError(null)
+    }
   }, [editor])
+
+  // Lock the document (and inline chip editing) once finalized or in preview.
+  useEffect(() => {
+    if (editor) editor.setEditable(!draft?.contract_id && !preview)
+  }, [editor, draft, preview])
 
   const load = useCallback(() => {
     api.get(`/authoring/drafts/${id}`).then((d) => {
@@ -361,6 +405,7 @@ export default function AuthoringWorkspace() {
         <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>
       </div>
       {error && <div className="error">{error}</div>}
+      {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
       {finalized && <div className="success">Finalized into contract #{draft.contract_id} — this draft is read-only.</div>}
 
       <div className={`authoring-split collapse-${collapse}`}>
