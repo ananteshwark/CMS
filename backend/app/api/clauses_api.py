@@ -192,6 +192,44 @@ def list_curated(clause_type: str | None = None, db: Session = Depends(get_db),
     return [_version_out(v, detail=True) for v in rows]
 
 
+@router.get("/clusters")
+def clause_clusters(clause_type: str | None = None, threshold: float = 0.82,
+                    db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Group near-duplicate versions (embedding cosine) so they can be merged.
+    Uses an offline hashing-embedding; returns only multi-member clusters."""
+    from ..services.embeddings import cluster as embed_cluster
+    query = (
+        db.query(ClauseVersion)
+        .join(ClauseLibraryEntry, ClauseLibraryEntry.id == ClauseVersion.entry_id)
+        .filter(ClauseVersion.deleted_at.is_(None))
+        .filter(ClauseLibraryEntry.deleted_at.is_(None))
+    )
+    if clause_type:
+        query = query.filter(ClauseLibraryEntry.clause_type == clause_type)
+    versions = query.all()
+    by_type: dict[str, list] = {}
+    for v in versions:
+        by_type.setdefault(v.entry.clause_type, []).append(v)
+
+    out = []
+    for ctype, vs in by_type.items():
+        by_id = {v.id: v for v in vs}
+        for group in embed_cluster([(v.id, v.text or "") for v in vs], threshold=threshold):
+            if len(group) < 2:
+                continue
+            members = [by_id[i] for i in group]
+            # Representative = most-used version in the cluster.
+            members.sort(key=lambda v: -(v.usage_count or 0))
+            out.append({
+                "clause_type": ctype,
+                "representative_id": members[0].id,
+                "members": [{"id": m.id, "label": m.label, "usage_count": m.usage_count,
+                             "status": m.status.value, "text": (m.text or "")[:280]} for m in members],
+            })
+    out.sort(key=lambda c: -len(c["members"]))
+    return out
+
+
 @router.get("/{version_id}")
 def get_version(version_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     v = db.get(ClauseVersion, version_id)

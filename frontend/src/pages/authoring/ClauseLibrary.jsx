@@ -19,6 +19,7 @@ export default function ClauseLibrary() {
   const [curatedMode, setCuratedMode] = useState(false)
   const [selected, setSelected] = useState(null)
   const [polishDraft, setPolishDraft] = useState('')
+  const [clusters, setClusters] = useState(null)
   const [learn, setLearn] = useState(null)
   const [challenged, setChallenged] = useState([])
   const [error, setError] = useState(null)
@@ -70,6 +71,19 @@ export default function ClauseLibrary() {
     catch (e) { setError(e.message) }
   }
 
+  async function findDuplicates() {
+    setError(null); setClusters([])
+    try {
+      const p = new URLSearchParams()
+      if (type) p.set('clause_type', type)
+      setClusters(await api.get(`/clauses/clusters?${p}`))
+    } catch (e) { setError(e.message); setClusters(null) }
+  }
+  async function mergeInto(keepId, mergeId) {
+    try { await api.post('/clauses/versions/merge', { keep_id: keepId, merge_id: mergeId }); setMessage('Merged'); loadStats(); reload(); findDuplicates() }
+    catch (e) { setError(e.message) }
+  }
+
   async function curate() {
     setError(null)
     setMessage(`Curating top 5 clause versions${type ? ` for ${type}` : ' across the library'}${ai && ai.enabled ? ` and polishing with ${ai.model}` : ' (deterministic polish)'}…`)
@@ -114,6 +128,10 @@ export default function ClauseLibrary() {
           {canAuthor && <button className="secondary" onClick={curate}
                                 title="Mark the 5 most-used versions per clause type as curated and polish their text">
             Curate &amp; polish{type ? ` ${type}` : ' all'}
+          </button>}
+          {canAuthor && <button className="secondary" onClick={findDuplicates}
+                                title="Find near-duplicate versions (embedding similarity) to merge">
+            Near-duplicates
           </button>}
           {isAdmin && <button className="secondary" onClick={() => runLearn(false)}>Learn new</button>}
           {isAdmin && <button className="secondary" onClick={() => runLearn(true)}>Re-learn all</button>}
@@ -197,6 +215,33 @@ export default function ClauseLibrary() {
           </table>
         </div>
       </div>
+
+      {clusters !== null && (
+        <div className="modal-backdrop" onClick={() => setClusters(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Near-duplicate clause versions <span className="hint">— embedding similarity</span></h3>
+            {clusters.length === 0 && <p className="hint">No near-duplicate groups found{type ? ` in ${type}` : ''}.</p>}
+            {clusters.map((c, i) => (
+              <div key={i} className="card" style={{ background: '#f7fafc' }}>
+                <strong>{c.clause_type}</strong> <span className="hint">— keep the most-used, merge the rest</span>
+                <table className="grid" style={{ marginTop: 6 }}>
+                  <tbody>
+                    {c.members.map((m) => (
+                      <tr key={m.id}>
+                        <td>{m.id === c.representative_id ? <span className="badge VALIDATED">keep</span> : ''}</td>
+                        <td>{m.label} <span className="hint">used {m.usage_count}</span><div className="hint">{m.text}</div></td>
+                        <td>{m.id !== c.representative_id && canAuthor &&
+                          <button className="secondary" onClick={() => mergeInto(c.representative_id, m.id)}>Merge into keep</button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setClusters(null)}>Close</button></div>
+          </div>
+        </div>
+      )}
 
       {selected && (
         <div className="modal-backdrop" onClick={() => setSelected(null)}>
