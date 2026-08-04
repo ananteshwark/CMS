@@ -608,6 +608,16 @@ export default function SettingsPage() {
           <p className="hint">Powers AI gap analysis, clause-difference summaries and vendor change-risk commentary using the primary provider/model above. Falls back to the built-in deterministic engine when off or when no key is configured.</p>
         </div>
 
+        <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+          <label>
+            <input type="checkbox" style={{ width: 'auto', marginRight: 6 }}
+              checked={values.clause_autolearn !== 'false'}
+              onChange={(e) => setValues({ ...values, clause_autolearn: e.target.checked ? 'true' : 'false' })} />
+            Auto-feed the clause library on validation
+          </label>
+          <p className="hint">When a contract is validated, its clauses are segmented and added to the library automatically, so it grows without a manual “Learn” run. Curate the top versions from the Clause Library page.</p>
+        </div>
+
         <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
 
         <InternalEntitiesCard />

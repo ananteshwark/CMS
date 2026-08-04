@@ -103,6 +103,20 @@ def _expire_due(db: Session) -> bool:
     return sweep_expired(db) > 0
 
 
+def _autolearn_clauses(db: Session, contract: Contract) -> None:
+    """Best-effort: feed a newly validated contract's clauses into the library so
+    it grows automatically (deterministic segmentation; controlled by a setting)."""
+    try:
+        from ..services.settings_store import get_setting
+        from ..services.clauses import learn_from_contract
+        if (get_setting(db, "clause_autolearn") or "true") == "false":
+            return
+        if contract.extracted_text:
+            learn_from_contract(db, contract, use_ai=False)
+    except Exception:  # never block validation on library upkeep
+        pass
+
+
 def _snapshot(c: Contract) -> dict:
     return {f: getattr(c, f) for f in [
         "signing_entity", "vendor_id", "vendor_name_raw", "vendor_address", "start_date",
@@ -1102,6 +1116,7 @@ def validate_contract(
         ingestion = db.get(IngestionFile, contract.ingestion_file_id)
         if ingestion:
             ingestion.status = IngestionStatus.VALIDATED
+    _autolearn_clauses(db, contract)
     db.commit()
     from ..services.event_webhooks import emit_event
     emit_event(db, "contract.validated", contract)

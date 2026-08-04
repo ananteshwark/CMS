@@ -128,6 +128,9 @@ DEFAULTS = {
     # change-risk commentary. Falls back to the deterministic engine when off or
     # unavailable.
     "clause_ai_enabled": "true",
+    # Automatically feed a contract's clauses into the library when it is
+    # validated, so the library grows without a manual "Learn" run.
+    "clause_autolearn": "true",
 }
 
 
