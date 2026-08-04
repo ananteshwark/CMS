@@ -120,6 +120,9 @@ DEFAULTS = {
     # above a contract-value threshold, before sending for signature.
     "approval_require_legal": "false",
     "approval_value_threshold": "0",      # 0 = no finance gate
+    # Require the approval gates to be satisfied before a draft may be shared
+    # externally (not only before signature).
+    "require_approval_before_share": "false",
     # Use the configured AI model (extraction_provider) for the authoring
     # module's AI features: gap analysis, clause-difference summaries and
     # change-risk commentary. Falls back to the deterministic engine when off or

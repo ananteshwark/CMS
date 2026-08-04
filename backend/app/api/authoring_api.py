@@ -681,6 +681,14 @@ def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_d
     draft = _get_draft(db, draft_id)
     if draft.contract_id is not None:
         raise HTTPException(409, "Draft has been finalized")
+    # Optional gate: require internal approval before sharing externally.
+    from ..services.settings_store import get_setting
+    if get_setting(db, "require_approval_before_share") == "true":
+        from .esign_api import _approvals_state
+        state = _approvals_state(db, draft)
+        if not state["satisfied"]:
+            missing = [x["gate"] for x in state["required"] if x["status"] != "APPROVED"]
+            raise HTTPException(403, f"Internal approval required before sharing: {', '.join(missing)}")
     rnd = CO.create_share(
         db, draft, [r.model_dump() for r in payload.recipients], access=payload.access,
         expires_days=payload.expires_days, due_days=payload.due_days,
@@ -749,6 +757,53 @@ def decide_change(change_id: int, payload: ChangeDecision, db: Session = Depends
                field=change.clause_type, new_value=payload.decision)
     db.commit()
     return _change_out(change)
+
+
+class BulkDecision(__import__("pydantic").BaseModel):
+    change_ids: list[int]
+    decision: str
+    reason: str | None = None
+    countered_text: str | None = None
+
+
+@router.post("/changes/bulk-decide")
+def bulk_decide(payload: BulkDecision, db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Accept/reject/counter several tracked changes at once."""
+    from ..models import TrackedChange
+    if payload.decision == "REJECTED" and not (payload.reason or "").strip():
+        raise HTTPException(400, "A reason is required to reject")
+    updated = 0
+    for cid in payload.change_ids:
+        change = db.get(TrackedChange, cid)
+        if change is None:
+            continue
+        CO.decide_change(db, change, payload.decision, payload.reason, payload.countered_text, user.id)
+        updated += 1
+    db.commit()
+    return {"updated": updated, "decision": payload.decision}
+
+
+@router.get("/insights/most-challenged")
+def most_challenged_clauses(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Cross‑vendor: which clause types are challenged/rejected most often — shown
+    in the clause library to spot systematically contentious clauses."""
+    from ..models import ChangeType, Disposition, TrackedChange
+    rows = (
+        db.query(TrackedChange)
+        .filter(TrackedChange.change_type != ChangeType.COMMENT)
+        .all()
+    )
+    by: dict[str, dict] = {}
+    for c in rows:
+        b = by.setdefault(c.clause_type or "Other", {"challenged": 0, "accepted": 0, "rejected": 0})
+        b["challenged"] += 1
+        if c.disposition == Disposition.ACCEPTED:
+            b["accepted"] += 1
+        elif c.disposition == Disposition.REJECTED:
+            b["rejected"] += 1
+    out = [{"clause_type": k, **v} for k, v in by.items()]
+    out.sort(key=lambda r: -r["challenged"])
+    return out
 
 
 @router.get("/drafts/{draft_id}/ledger")

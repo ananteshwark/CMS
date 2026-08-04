@@ -10,6 +10,7 @@ export default function RedlineReview() {
   const [ledger, setLedger] = useState(null)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
+  const [selected, setSelected] = useState([])
 
   const load = useCallback(() => {
     api.get(`/authoring/drafts/${id}/changes`).then(setChanges).catch((e) => setError(e.message))
@@ -26,6 +27,18 @@ export default function RedlineReview() {
       load()
     } catch (e) { setError(e.message) }
   }
+
+  async function bulkDecide(decision) {
+    if (selected.length === 0) return
+    let reason = null, countered = null
+    if (decision === 'REJECTED') { reason = prompt(`Reason for rejecting ${selected.length} change(s):`); if (!reason) return }
+    if (decision === 'COUNTERED') { countered = prompt('Counter text applied to all selected:'); if (!countered) return }
+    try {
+      await api.post('/authoring/changes/bulk-decide', { change_ids: selected, decision, reason, countered_text: countered })
+      setSelected([]); load()
+    } catch (e) { setError(e.message) }
+  }
+  function toggleSel(id) { setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) }
 
   async function notifyVendor() {
     if (!confirm('Email the vendor a fresh link with the itemized disposition summary? This supersedes prior links.')) return
@@ -44,6 +57,12 @@ export default function RedlineReview() {
       {message && <div className="success">{message}</div>}
       <div className="toolbar">
         <span className="hint">{pending.length} change(s) awaiting decision</span>
+        {selected.length > 0 && <>
+          <strong>{selected.length} selected:</strong>
+          <button className="secondary" onClick={() => bulkDecide('ACCEPTED')}>Accept</button>
+          <button className="danger" onClick={() => bulkDecide('REJECTED')}>Reject</button>
+          <button className="secondary" onClick={() => bulkDecide('COUNTERED')}>Counter</button>
+        </>}
         <span className="spacer" />
         <button className="secondary" onClick={() => api.download(`/authoring/drafts/${id}/redline.docx`, `draft-${id}-redline.docx`).catch((e) => setError(e.message))}>Export redline (DOCX)</button>
         <button className="secondary" onClick={notifyVendor}>Notify vendor of decisions</button>
@@ -52,6 +71,9 @@ export default function RedlineReview() {
       {changes.map((c) => (
         <div className="card" key={c.id}>
           <div className="toolbar" style={{ margin: 0 }}>
+            {c.disposition === 'PENDING' && (
+              <input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(c.id)} onChange={() => toggleSel(c.id)} />
+            )}
             <strong>{c.clause_type || 'General'}</strong>
             <span className="badge">{c.change_type}</span>
             <span className="hint">by {c.author_email}</span>

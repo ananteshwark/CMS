@@ -18,6 +18,7 @@ export default function ClauseLibrary() {
   const [mostUsed, setMostUsed] = useState(false)
   const [selected, setSelected] = useState(null)
   const [learn, setLearn] = useState(null)
+  const [challenged, setChallenged] = useState([])
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -25,6 +26,7 @@ export default function ClauseLibrary() {
   useEffect(() => {
     api.get('/clauses/taxonomy').then((r) => setTaxonomy(r.types)).catch(() => {})
     api.get('/clauses/ai-status').then(setAi).catch(() => {})
+    api.get('/authoring/insights/most-challenged').then((r) => setChallenged(r.slice(0, 8))).catch(() => {})
     loadStats()
   }, [])
 
@@ -71,11 +73,31 @@ export default function ClauseLibrary() {
           <strong>Learned from validated + authored contracts</strong>
           <span className="hint">{stats.reduce((a, s) => a + s.versions, 0)} versions across {stats.length} clause types</span>
           {ai && <span className={`badge ${ai.enabled ? 'VALIDATED' : 'ARCHIVED'}`} title={`Provider: ${ai.provider} · model: ${ai.model || '—'}`}>AI {ai.enabled ? `on (${ai.model})` : 'off'}</span>}
+          {isLegal && <button className="secondary" onClick={() => setStatus(status === 'DRAFT' ? '' : 'DRAFT')} title="Clause versions awaiting Legal review">
+            {status === 'DRAFT' ? 'Show all' : 'Needs review (Legal)'}
+          </button>}
           <span className="spacer" />
           {isAdmin && <button className="secondary" onClick={() => runLearn(false)}>Learn new</button>}
           {isAdmin && <button className="secondary" onClick={() => runLearn(true)}>Re-learn all</button>}
         </div>
       </div>
+
+      {challenged.length > 0 && (
+        <div className="card">
+          <h3>Most challenged clauses <span className="hint">— across all vendor negotiations</span></h3>
+          <table className="grid">
+            <thead><tr><th>Clause type</th><th>Challenged</th><th>Accepted</th><th>Rejected</th></tr></thead>
+            <tbody>
+              {challenged.map((c) => (
+                <tr key={c.clause_type}>
+                  <td><span style={{ cursor: 'pointer', color: '#14508a' }} onClick={() => setType(c.clause_type)}>{c.clause_type}</span></td>
+                  <td>{c.challenged}</td><td>{c.accepted}</td><td>{c.rejected}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="split">
         <div className="pane" style={{ flex: '0 0 260px' }}>

@@ -5,10 +5,12 @@ import { api } from '../api'
 export default function VendorHistory() {
   const { vendorId } = useParams()
   const [data, setData] = useState(null)
+  const [insights, setInsights] = useState(null)
   const [error, setError] = useState(null)
 
   useEffect(() => {
     api.get(`/vendors/${vendorId}/history`).then(setData).catch((e) => setError(e.message))
+    api.get(`/authoring/vendors/${vendorId}/insights`).then(setInsights).catch(() => {})
   }, [vendorId])
 
   if (error) return <div className="error">{error}</div>
@@ -36,6 +38,22 @@ export default function VendorHistory() {
           Export to Excel (register format)
         </button>
       </div>
+
+      {insights && insights.total_changes > 0 && (
+        <div className="card">
+          <h3>Negotiation insights <span className="hint">— {insights.total_changes} tracked change(s) across this vendor's drafts</span></h3>
+          <table className="grid">
+            <thead><tr><th>Clause type</th><th>Challenged</th><th>Accepted</th><th>Rejected</th></tr></thead>
+            <tbody>
+              {insights.by_clause.map((r) => (
+                <tr key={r.clause_type}>
+                  <td>{r.clause_type}</td><td>{r.challenged}</td><td>{r.accepted}</td><td>{r.rejected}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <h3>Contract chronology ({contracts.length})</h3>

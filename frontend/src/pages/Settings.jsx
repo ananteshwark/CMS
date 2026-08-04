@@ -661,6 +661,12 @@ export default function SettingsPage() {
               <label>Finance sign-off above value (0 = never)</label>
               <input type="number" value={values.approval_value_threshold} onChange={set('approval_value_threshold')} />
             </div>
+            <div>
+              <label>Require approval before sharing externally</label>
+              <select value={values.require_approval_before_share} onChange={set('require_approval_before_share')}>
+                <option value="false">No (only before signature)</option><option value="true">Yes</option>
+              </select>
+            </div>
           </div>
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save approval settings</button></div>
         </div>
