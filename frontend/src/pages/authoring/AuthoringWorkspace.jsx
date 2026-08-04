@@ -240,7 +240,35 @@ export default function AuthoringWorkspace() {
       const d = await api.post(`/authoring/drafts/${id}/insert-clause`, body)
       if (editor && d.document) { editor.commands.setContent(d.document, false); syncMergeFields(editor, d.fields || {}) }
       setFields(d.fields || {}); fieldsRef.current = d.fields || {}
+      revRef.current = d.rev || revRef.current
     } catch (e) { setError(e.message) }
+  }
+
+  // --- Drag-and-drop clause insertion (2.15) ---
+  const CLAUSE_DND = 'application/x-cms-clause'
+  function onClauseDragStart(e, versionId) {
+    e.dataTransfer.setData(CLAUSE_DND, JSON.stringify({ version_id: versionId }))
+    e.dataTransfer.effectAllowed = 'copy'
+    setClausePanel(false)   // expose the editor so it can receive the drop
+  }
+  function onEditorDragOver(e) {
+    if (Array.from(e.dataTransfer.types).includes(CLAUSE_DND)) {
+      e.preventDefault(); e.dataTransfer.dropEffect = 'copy'
+    }
+  }
+  async function onEditorDrop(e) {
+    const raw = e.dataTransfer.getData(CLAUSE_DND)
+    if (!raw || !editor) return
+    e.preventDefault()
+    let data
+    try { data = JSON.parse(raw) } catch { return }
+    let index
+    try {
+      const info = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })
+      if (info) index = editor.state.doc.resolve(info.pos).index(0) + 1  // after the block dropped on
+    } catch { /* fall back to append */ }
+    await insertClause({ version_id: data.version_id, index })
+    setMessage('Clause inserted.')
   }
 
   async function runReview() {
@@ -416,7 +444,7 @@ export default function AuthoringWorkspace() {
             <span className="spacer" />
             <button className="secondary" title="Collapse fields" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>
           </div>
-          <div className={`doc-surface${preview ? ' preview' : ''}`}>
+          <div className={`doc-surface${preview ? ' preview' : ''}`} onDragOver={onEditorDragOver} onDrop={onEditorDrop}>
             <EditorContent editor={editor} />
           </div>
         </div>
@@ -592,6 +620,7 @@ export default function AuthoringWorkspace() {
         <div className="modal-backdrop" onClick={() => setClausePanel(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Insert clause from library</h3>
+            <p className="hint">Tip: drag a clause row onto the document to drop it exactly where you want it.</p>
             {clauseBlocks().length > 0 && (
               <div className="card" style={{ background: '#f7fafc' }}>
                 <strong>Swap an existing clause</strong>
@@ -626,8 +655,8 @@ export default function AuthoringWorkspace() {
               <thead><tr><th>Type</th><th>Ver</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
               <tbody>
                 {clauseRows.map((v) => (
-                  <tr key={v.id}>
-                    <td>{v.clause_type}</td><td>{v.label}</td>
+                  <tr key={v.id} draggable onDragStart={(e) => onClauseDragStart(e, v.id)} title="Drag onto the document, or click Insert" style={{ cursor: 'grab' }}>
+                    <td>⠿ {v.clause_type}</td><td>{v.label}</td>
                     <td><span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span></td>
                     <td>{v.status}</td><td>{v.usage_count}</td>
                     <td><button className="secondary" onClick={() => { insertClause({ version_id: v.id }); setClausePanel(false) }}>Insert</button></td>

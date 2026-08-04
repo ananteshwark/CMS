@@ -97,6 +97,12 @@ def _get_contract(db: Session, sr_no: int) -> Contract:
     return contract
 
 
+def _expire_due(db: Session) -> bool:
+    """Flip any contract past its end date to EXPIRED. Returns True if any changed."""
+    from ..services.lifecycle import sweep_expired
+    return sweep_expired(db) > 0
+
+
 def _snapshot(c: Contract) -> dict:
     return {f: getattr(c, f) for f in [
         "signing_entity", "vendor_id", "vendor_name_raw", "vendor_address", "start_date",
@@ -257,6 +263,8 @@ def list_contracts(
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
+    if _expire_due(db):
+        db.commit()
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
         expiring_days, signing_entity,
@@ -657,6 +665,9 @@ def import_contracts(
 @router.get("/{sr_no}")
 def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     contract = _get_contract(db, sr_no)
+    if _expire_due(db):
+        db.commit()
+        db.refresh(contract)
     out = contract_out(contract, detail=True)
     out["completeness"] = _completeness(contract)
     return out

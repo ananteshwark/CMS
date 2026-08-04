@@ -37,6 +37,9 @@ _ADD_COLUMNS = [
     ("vendor_share_links", "otp_failures", "INTEGER DEFAULT 0"),
     ("contract_drafts", "rev", "INTEGER DEFAULT 0"),
     ("contracts", "location", "VARCHAR(255)"),
+    ("clause_versions", "polished_text", "TEXT"),
+    ("clause_versions", "is_curated", "BOOLEAN DEFAULT FALSE"),
+    ("clause_versions", "curated_rank", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

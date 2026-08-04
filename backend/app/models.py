@@ -719,6 +719,9 @@ class ClauseVersion(Base):
     text: Mapped[str] = mapped_column(Text)
     normalized: Mapped[str | None] = mapped_column(Text, nullable=True)  # for similarity matching
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)     # plain-language difference
+    polished_text: Mapped[str | None] = mapped_column(Text, nullable=True)  # AI-enhanced, author-editable
+    is_curated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # in the top-N curated set
+    curated_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)      # 1..N by usage
     risk_posture: Mapped[RiskPosture] = mapped_column(Enum(RiskPosture), default=RiskPosture.BALANCED)
     legal_approved: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[ClauseStatus] = mapped_column(Enum(ClauseStatus), default=ClauseStatus.DRAFT)

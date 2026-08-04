@@ -236,6 +236,11 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
     if today is None:
         today = datetime.now(ZoneInfo(settings.TIMEZONE)).date()
 
+    # Flip any past-end-date contract to EXPIRED first, so contracts without a
+    # reminder rule still transition their lifecycle status.
+    from .lifecycle import sweep_expired
+    sweep_expired(db, today)
+
     contracts = (
         db.query(Contract)
         .filter(Contract.status == ContractStatus.VALIDATED)

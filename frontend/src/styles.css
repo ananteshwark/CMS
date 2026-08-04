@@ -172,3 +172,6 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .riskbadge.COMPANY_FAVOURABLE { background: #d8f2dd; color: #1c6b31; }
 .riskbadge.BALANCED { background: #e3e7eb; color: #566; }
 .riskbadge.VENDOR_FAVOURABLE { background: #fbdcdc; color: #9c2121; }
+.clause-preview { margin-top: 3px; max-width: 520px; line-height: 1.4; overflow: hidden; }
+.clause-list td { vertical-align: top; }
+button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bcd6f5; }

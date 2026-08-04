@@ -26,10 +26,17 @@ router = APIRouter(prefix="/clauses", tags=["clauses"])
 class VersionEdit(BaseModel):
     label: str | None = None
     text: str | None = None
+    polished_text: str | None = None
     summary: str | None = None
     risk_posture: str | None = None
     legal_approved: bool | None = None
     status: str | None = None
+
+
+class CurateRequest(BaseModel):
+    clause_type: str | None = None   # omit to curate/backfill the whole library
+    use_ai: bool | None = None       # None -> follow the configured AI setting
+    refresh: bool = False            # re-polish versions that already have polished text
 
 
 class NewVersion(BaseModel):
@@ -56,6 +63,11 @@ def _version_out(v: ClauseVersion, detail: bool = False) -> dict:
         "first_used": v.first_used.isoformat() if v.first_used else None,
         "last_used": v.last_used.isoformat() if v.last_used else None,
         "summary": v.summary,
+        # 2.13: the clause text is available on the list view, not only on drill-in.
+        "text": v.text,
+        "polished_text": v.polished_text,
+        "is_curated": bool(v.is_curated),
+        "curated_rank": v.curated_rank,
     }
     if detail:
         out["text"] = v.text
@@ -149,6 +161,37 @@ def library_stats(db: Session = Depends(get_db), _: User = Depends(require_viewe
     return [{"clause_type": t, "versions": vc, "usage": int(u)} for t, vc, u in rows]
 
 
+# Registered before "/{version_id}" so the literal path wins over the id capture.
+@router.post("/curate")
+def curate(payload: CurateRequest, db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Curate the top-N most-used versions per clause type and polish them.
+    With no clause_type this backfills the entire existing library."""
+    from ..services.clause_curation import curate_library
+    result = curate_library(db, clause_type=payload.clause_type, use_ai=payload.use_ai,
+                            refresh=payload.refresh)
+    log_action(db, "clause_library", 0, "CURATE", user_id=user.id,
+               new_value=f"{result['curated']} curated, {result['polished']} polished")
+    db.commit()
+    return result
+
+
+@router.get("/curated")
+def list_curated(clause_type: str | None = None, db: Session = Depends(get_db),
+                 _: User = Depends(require_viewer)):
+    """Curated top-N versions (with polished text), grouped-friendly ordering."""
+    query = (
+        db.query(ClauseVersion)
+        .join(ClauseLibraryEntry, ClauseLibraryEntry.id == ClauseVersion.entry_id)
+        .filter(ClauseVersion.is_curated.is_(True))
+        .filter(ClauseVersion.deleted_at.is_(None))
+        .filter(ClauseLibraryEntry.deleted_at.is_(None))
+    )
+    if clause_type:
+        query = query.filter(ClauseLibraryEntry.clause_type == clause_type)
+    rows = query.order_by(ClauseLibraryEntry.clause_type, ClauseVersion.curated_rank).all()
+    return [_version_out(v, detail=True) for v in rows]
+
+
 @router.get("/{version_id}")
 def get_version(version_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     v = db.get(ClauseVersion, version_id)
@@ -187,6 +230,8 @@ def edit_version(version_id: int, payload: VersionEdit, db: Session = Depends(ge
     if payload.text is not None:
         v.text = payload.text
         v.normalized = C.normalize_clause(payload.text)
+    if payload.polished_text is not None:
+        v.polished_text = payload.polished_text
     if payload.summary is not None:
         v.summary = payload.summary
     if payload.risk_posture is not None:
@@ -210,6 +255,19 @@ def summarize_version(version_id: int, db: Session = Depends(get_db), user: User
     summary = C.summarize_version(db, v)
     db.commit()
     return {"id": v.id, "summary": summary}
+
+
+@router.post("/versions/{version_id}/polish")
+def polish_version(version_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """(Re)generate the AI-polished, editable wording for a single clause version."""
+    from ..services.clause_curation import polish_text
+    v = db.get(ClauseVersion, version_id)
+    if v is None or v.deleted_at is not None:
+        raise HTTPException(404, "Clause version not found")
+    v.polished_text = polish_text(db, v.text, v.entry.clause_type)
+    log_action(db, "clause_version", v.id, "POLISH", user_id=user.id)
+    db.commit()
+    return _version_out(v, detail=True)
 
 
 @router.post("/versions/{version_id}/approve")

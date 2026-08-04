@@ -6,7 +6,7 @@ const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
 
 export default function ClauseLibrary() {
-  const { isAdmin, isLegal } = useAuth()
+  const { isAdmin, isLegal, canAuthor } = useAuth()
   const [ai, setAi] = useState(null)
   const [taxonomy, setTaxonomy] = useState([])
   const [stats, setStats] = useState([])
@@ -16,7 +16,9 @@ export default function ClauseLibrary() {
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
   const [mostUsed, setMostUsed] = useState(false)
+  const [curatedMode, setCuratedMode] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [polishDraft, setPolishDraft] = useState('')
   const [learn, setLearn] = useState(null)
   const [challenged, setChallenged] = useState([])
   const [error, setError] = useState(null)
@@ -31,6 +33,12 @@ export default function ClauseLibrary() {
   }, [])
 
   useEffect(() => {
+    if (curatedMode) {
+      const p = new URLSearchParams()
+      if (type) p.set('clause_type', type)
+      api.get(`/clauses/curated?${p}`).then(setRows).catch((e) => setError(e.message))
+      return
+    }
     const p = new URLSearchParams()
     if (type) p.set('clause_type', type)
     if (risk) p.set('risk_posture', risk)
@@ -39,15 +47,37 @@ export default function ClauseLibrary() {
     if (mostUsed) p.set('most_used', 'true')
     const t = setTimeout(() => api.get(`/clauses?${p}`).then(setRows).catch((e) => setError(e.message)), 200)
     return () => clearTimeout(t)
-  }, [type, risk, status, q, mostUsed])
+  }, [type, risk, status, q, mostUsed, curatedMode])
+
+  function reload() {
+    const p = new URLSearchParams()
+    if (type) p.set('clause_type', type)
+    if (curatedMode) { api.get(`/clauses/curated?${p}`).then(setRows).catch(() => {}); return }
+    if (risk) p.set('risk_posture', risk)
+    if (status) p.set('status', status)
+    if (q) p.set('q', q)
+    if (mostUsed) p.set('most_used', 'true')
+    api.get(`/clauses?${p}`).then(setRows).catch(() => {})
+  }
 
   async function open(v) {
-    setSelected(await api.get(`/clauses/${v.id}`).catch(() => null))
+    const d = await api.get(`/clauses/${v.id}`).catch(() => null)
+    setSelected(d); setPolishDraft(d?.polished_text || '')
   }
 
   async function act(fn) {
-    try { await fn(); setMessage('Updated'); loadStats(); if (selected) open(selected) }
+    try { await fn(); setMessage('Updated'); loadStats(); reload(); if (selected) open(selected) }
     catch (e) { setError(e.message) }
+  }
+
+  async function curate() {
+    setError(null)
+    setMessage(`Curating top 5 clause versions${type ? ` for ${type}` : ' across the library'}${ai && ai.enabled ? ` and polishing with ${ai.model}` : ' (deterministic polish)'}…`)
+    try {
+      const r = await api.post('/clauses/curate', { clause_type: type || null })
+      setMessage(`Curated ${r.curated} version(s), polished ${r.polished}.`)
+      loadStats(); reload()
+    } catch (e) { setError(e.message) }
   }
 
   async function runLearn(reset) {
@@ -76,7 +106,15 @@ export default function ClauseLibrary() {
           {isLegal && <button className="secondary" onClick={() => setStatus(status === 'DRAFT' ? '' : 'DRAFT')} title="Clause versions awaiting Legal review">
             {status === 'DRAFT' ? 'Show all' : 'Needs review (Legal)'}
           </button>}
+          <button className={`secondary${curatedMode ? ' active' : ''}`} onClick={() => setCuratedMode((c) => !c)}
+                  title="Show the curated top-5 versions with AI-polished text">
+            {curatedMode ? 'Show all versions' : 'Curated top 5'}
+          </button>
           <span className="spacer" />
+          {canAuthor && <button className="secondary" onClick={curate}
+                                title="Mark the 5 most-used versions per clause type as curated and polish their text">
+            Curate &amp; polish{type ? ` ${type}` : ' all'}
+          </button>}
           {isAdmin && <button className="secondary" onClick={() => runLearn(false)}>Learn new</button>}
           {isAdmin && <button className="secondary" onClick={() => runLearn(true)}>Re-learn all</button>}
         </div>
@@ -130,19 +168,31 @@ export default function ClauseLibrary() {
               <input type="checkbox" style={{ width: 'auto' }} checked={mostUsed} onChange={(e) => setMostUsed(e.target.checked)} /> most used
             </label>
           </div>
-          <table className="grid">
-            <thead><tr><th>Type</th><th>Ver</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
+          {curatedMode && <p className="hint">Showing the 5 most-used versions per clause type with AI-polished, editable wording. Open one to edit its polished text.</p>}
+          <table className="grid clause-list">
+            <thead><tr>
+              {curatedMode && <th style={{ width: 32 }}>#</th>}
+              <th>Type</th><th>Ver</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
             <tbody>
               {rows.map((v) => (
                 <tr key={v.id}>
-                  <td>{v.clause_type}</td><td>{v.label}</td>
+                  {curatedMode && <td><span className="badge">{v.curated_rank}</span></td>}
+                  <td>
+                    {v.clause_type}
+                    {v.is_curated && !curatedMode && <span className="badge VALIDATED" style={{ marginLeft: 4 }} title={`Curated #${v.curated_rank}`}>curated</span>}
+                    <div className="hint clause-preview" title={v.text}>
+                      {(curatedMode && v.polished_text ? v.polished_text : v.text || '').slice(0, 200)}
+                      {((curatedMode && v.polished_text ? v.polished_text : v.text || '').length > 200) ? '…' : ''}
+                    </div>
+                  </td>
+                  <td>{v.label}</td>
                   <td><span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span></td>
                   <td><span className={`badge ${v.status === 'APPROVED' ? 'VALIDATED' : v.status === 'DEPRECATED' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>{v.status}</span></td>
                   <td>{v.usage_count}</td>
                   <td><button className="secondary" onClick={() => open(v)}>View</button></td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan="6" className="hint">No clauses — run “Learn new”.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={curatedMode ? 7 : 6} className="hint">{curatedMode ? 'No curated versions yet — click “Curate & polish”.' : 'No clauses — run “Learn new”.'}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -165,7 +215,20 @@ export default function ClauseLibrary() {
               {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/deprecate`))}>Deprecate</button>}
             </div>
             {selected.summary && <p className="hint">Difference summary: {selected.summary}</p>}
-            <div className="snippet" style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }}>{selected.text}</div>
+            <h4 style={{ marginBottom: 4 }}>Original clause text</h4>
+            <div className="snippet" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto' }}>{selected.text}</div>
+            <div className="toolbar" style={{ margin: '10px 0 4px' }}>
+              <h4 style={{ margin: 0 }}>Polished text <span className="hint">— AI-enhanced, editable</span></h4>
+              <span className="spacer" />
+              {canAuthor && <button className="secondary" onClick={async () => {
+                try { const d = await api.post(`/clauses/versions/${selected.id}/polish`); setSelected(d); setPolishDraft(d.polished_text || ''); setMessage('Polished') }
+                catch (e) { setError(e.message) }
+              }}>Polish (AI)</button>}
+              {canAuthor && <button onClick={() => act(() => api.put(`/clauses/versions/${selected.id}`, { polished_text: polishDraft }))} disabled={polishDraft === (selected.polished_text || '')}>Save polished</button>}
+            </div>
+            <textarea rows={6} value={polishDraft} onChange={(e) => setPolishDraft(e.target.value)}
+                      placeholder="No polished version yet — click “Polish (AI)” or type one." disabled={!canAuthor}
+                      style={{ fontFamily: 'inherit', width: '100%' }} />
             {selected.siblings && selected.siblings.length > 0 && (
               <>
                 <h4>Other versions</h4>
