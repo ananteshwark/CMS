@@ -235,10 +235,27 @@ export default function AuthoringWorkspace() {
     p.set('most_used', 'true')
     api.get(`/clauses?${p}`).then(setClauseRows).catch(() => {})
   }
+  // Apply a server-returned document. `undoable` replaces the whole doc as a
+  // single history step (so clause insert/swap/drop can be undone), otherwise it
+  // resets content without touching the undo stack (load/restore).
+  function applyServerDoc(docJSON, fieldsJSON, { undoable = false } = {}) {
+    if (!editor || !docJSON) return
+    if (undoable) {
+      try {
+        const { state, view } = editor
+        const node = editor.schema.nodeFromJSON(docJSON)
+        view.dispatch(state.tr.replaceWith(0, state.doc.content.size, node.content))
+      } catch { editor.commands.setContent(docJSON, false) }
+    } else {
+      editor.commands.setContent(docJSON, false)
+    }
+    syncMergeFields(editor, fieldsJSON || {})
+  }
+
   async function insertClause(body) {
     try {
       const d = await api.post(`/authoring/drafts/${id}/insert-clause`, body)
-      if (editor && d.document) { editor.commands.setContent(d.document, false); syncMergeFields(editor, d.fields || {}) }
+      applyServerDoc(d.document, d.fields, { undoable: true })
       setFields(d.fields || {}); fieldsRef.current = d.fields || {}
       revRef.current = d.rev || revRef.current
     } catch (e) { setError(e.message) }
@@ -374,7 +391,7 @@ export default function AuthoringWorkspace() {
   async function doSwap(blockIndex, versionId) {
     try {
       const res = await api.post(`/authoring/drafts/${id}/swap-clause`, { block_index: blockIndex, version_id: Number(versionId) })
-      if (editor && res.draft.document) { editor.commands.setContent(res.draft.document, false); syncMergeFields(editor, res.draft.fields || {}) }
+      applyServerDoc(res.draft.document, res.draft.fields, { undoable: true })
       revRef.current = res.draft.rev || revRef.current
       setMessage('Clause swapped.')
     } catch (e) { setError(e.message) }
@@ -420,6 +437,10 @@ export default function AuthoringWorkspace() {
             {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
+        <button className="secondary" onClick={() => editor && editor.chain().focus().undo().run()}
+                disabled={finalized || !editor || !editor.can().undo()} title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
+        <button className="secondary" onClick={() => editor && editor.chain().focus().redo().run()}
+                disabled={finalized || !editor || !editor.can().redo()} title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>
         <button className="secondary" onClick={openClauses} disabled={finalized}>Clauses</button>
         <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
