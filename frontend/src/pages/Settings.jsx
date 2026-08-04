@@ -614,6 +614,59 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>E-signature (DocuSign)</h3>
+        <p className="hint">Credentials are stored server-side only (the private key and webhook secret are write-only).</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Provider</label>
+            <select value={values.esign_provider} onChange={set('esign_provider')}>
+              <option value="mock">Mock (testing — drive status via webhook)</option>
+              <option value="docusign">DocuSign</option>
+            </select>
+          </div>
+          <div>
+            <label>Environment base URL</label>
+            <input value={values.docusign_base_url} onChange={set('docusign_base_url')} placeholder="https://demo.docusign.net" />
+          </div>
+        </div>
+        {values.esign_provider === 'docusign' && (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div><label>OAuth host</label><input value={values.docusign_oauth_host} onChange={set('docusign_oauth_host')} placeholder="account-d.docusign.com" /></div>
+              <div><label>Account ID</label><input value={values.docusign_account_id} onChange={set('docusign_account_id')} /></div>
+              <div><label>Integration key (client ID)</label><input value={values.docusign_integration_key} onChange={set('docusign_integration_key')} /></div>
+              <div><label>Impersonated user ID</label><input value={values.docusign_user_id} onChange={set('docusign_user_id')} /></div>
+            </div>
+            <label>RSA private key (JWT grant) {values.docusign_private_key ? '(configured — leave masked to keep)' : ''}</label>
+            <textarea rows={3} value={values.docusign_private_key} onChange={set('docusign_private_key')}
+              placeholder="-----BEGIN RSA PRIVATE KEY-----" style={{ fontFamily: 'monospace' }} autoComplete="off" />
+            <label>Connect webhook HMAC secret {values.docusign_webhook_secret ? '(configured — leave masked to keep)' : ''}</label>
+            <input value={values.docusign_webhook_secret} onChange={set('docusign_webhook_secret')} placeholder="shared secret for X-DocuSign-Signature" autoComplete="off" />
+            <p className="hint">Point DocuSign Connect at <code>{`${window.location.origin}/api/esign/webhook`}</code> and set the same HMAC secret there.</p>
+          </>
+        )}
+        <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save e-signature settings</button></div>
+
+        <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+          <h4 style={{ margin: '0 0 6px' }}>Approval gates (global defaults)</h4>
+          <p className="hint">Per-department overrides live on each department; these are the org-wide defaults.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label>Require Legal sign-off before signature</label>
+              <select value={values.approval_require_legal} onChange={set('approval_require_legal')}>
+                <option value="false">No</option><option value="true">Yes</option>
+              </select>
+            </div>
+            <div>
+              <label>Finance sign-off above value (0 = never)</label>
+              <input type="number" value={values.approval_value_threshold} onChange={set('approval_value_threshold')} />
+            </div>
+          </div>
+          <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save approval settings</button></div>
+        </div>
+      </div>
+
+      <div className="card">
         <h3>Email (SMTP)</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div><label>SMTP host</label><input value={values.smtp_host} onChange={set('smtp_host')} /></div>

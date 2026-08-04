@@ -248,6 +248,10 @@ class Contract(Base):
     # Category of contract (NDA, MSA, SOW, Lease, …) — free value from an
     # admin-configured vocabulary; used for grouping and filtering.
     contract_type: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    # Location / site / jurisdiction the contract pertains to (extracted; also a
+    # duplicate-detection signal — same everything but a different location is
+    # usually a distinct contract).
+    location: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
 
     status: Mapped[ContractStatus] = mapped_column(
         Enum(ContractStatus), default=ContractStatus.PENDING_VALIDATION, index=True

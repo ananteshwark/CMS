@@ -161,7 +161,7 @@ export default function Contracts() {
       {error && <div className="error">{error}</div>}
       <table className="grid">
         <thead>
-          <tr><th>#</th><th>Vendor</th><th>Service</th><th>Type</th><th>Tags</th><th>Department</th><th>PO</th>
+          <tr><th>#</th><th>Vendor</th><th>Service</th><th>Type</th><th>Location</th><th>Tags</th><th>Department</th><th>PO</th>
             <th>Start</th><th>End</th><th>Value</th><th>Status</th><th>Lifecycle</th><th></th></tr>
         </thead>
         <tbody>
@@ -171,6 +171,7 @@ export default function Contracts() {
               <td>{c.vendor_name}</td>
               <td>{c.contract_service}</td>
               <td>{c.contract_type || '—'}</td>
+              <td>{c.location || '—'}</td>
               <td>
                 {(c.tags && c.tags.length)
                   ? c.tags.map((t) => (

@@ -29,6 +29,7 @@ class ContractFacts:
     start_date: date | None
     end_date: date | None
     contract_type: str | None = None
+    location: str | None = None
 
 
 def _norm_po(po: str | None) -> str:
@@ -67,6 +68,17 @@ def _type_compatible(a: str | None, b: str | None) -> bool:
     return a == b
 
 
+def _location_compatible(a: str | None, b: str | None) -> bool:
+    """Same rule as contract type for locations: differing known locations
+    (fuzzily distinct) rule out a duplicate; a missing location never blocks."""
+    from rapidfuzz import fuzz
+    a = (a or "").strip().lower()
+    b = (b or "").strip().lower()
+    if not a or not b:
+        return True
+    return fuzz.token_set_ratio(a, b) >= 85
+
+
 def check_pair(candidate: ContractFacts, existing: ContractFacts) -> tuple[bool, str, float]:
     """Returns (is_potential_duplicate, reason, score)."""
     sim = vendor_similarity(candidate.vendor_name, existing.vendor_name)
@@ -89,11 +101,12 @@ def check_pair(candidate: ContractFacts, existing: ContractFacts) -> tuple[bool,
         )
         and _same_service(candidate.contract_service, existing.contract_service)
         and _type_compatible(candidate.contract_type, existing.contract_type)
+        and _location_compatible(candidate.location, existing.location)
     ):
         return (
             True,
             f"Same vendor (similarity {sim:.0f}), same signing entity, "
-            "overlapping period, same contract service and compatible contract type",
+            "overlapping period, same contract service, compatible contract type and location",
             sim,
         )
 

@@ -17,6 +17,7 @@ const CONFIDENCE_KEY = {
   service_summary: 'service_summary',
   payment_term: 'payment_term',
   notice_period: 'notice_period',
+  location: 'location',
 }
 
 export function fieldClass(contract, field, threshold = 0.8) {
@@ -221,9 +222,14 @@ export default function ContractForm({ contract, form, setForm, departments, typ
         </Field>
       </div>
 
-      <Field contract={contract} field="contract_service" label="Contract Service *" threshold={threshold}>
-        <input value={form.contract_service || ''} onChange={set('contract_service')} />
-      </Field>
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
+        <Field contract={contract} field="contract_service" label="Contract Service *" threshold={threshold}>
+          <input value={form.contract_service || ''} onChange={set('contract_service')} />
+        </Field>
+        <Field contract={contract} field="location" label="Location" threshold={threshold}>
+          <input value={form.location || ''} onChange={set('location')} placeholder="site / city / jurisdiction" />
+        </Field>
+      </div>
 
       <Field contract={contract} field="service_summary" label="Service Summary" threshold={threshold}>
         <textarea rows={3} value={form.service_summary || ''} onChange={set('service_summary')} />

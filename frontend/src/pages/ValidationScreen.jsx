@@ -7,7 +7,7 @@ const FORM_FIELDS = [
   'signing_entity', 'vendor_id', 'vendor_address', 'start_date', 'end_date',
   'contract_tenure', 'department_id', 'po_number', 'contract_value', 'currency',
   'iks_signing_authority', 'vendor_signing_authority', 'contract_service', 'service_summary',
-  'payment_term', 'notice_period', 'line_items', 'contract_type',
+  'payment_term', 'notice_period', 'line_items', 'contract_type', 'location',
 ]
 
 const COMPARE_FIELDS = [

@@ -106,6 +106,7 @@ class ContractUpdate(BaseModel):
     notice_period: str | None = None
     line_items: list[dict] | None = None
     contract_type: str | None = None
+    location: str | None = None
 
 
 class LinkDocument(BaseModel):

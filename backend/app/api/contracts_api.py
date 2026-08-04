@@ -75,6 +75,7 @@ def _facts(c: Contract) -> ContractFacts:
         start_date=c.start_date,
         end_date=c.end_date,
         contract_type=c.contract_type,
+        location=c.location,
     )
 
 
@@ -102,7 +103,7 @@ def _snapshot(c: Contract) -> dict:
         "end_date", "contract_tenure", "department_id", "po_number", "contract_value",
         "currency", "iks_signing_authority", "vendor_signing_authority",
         "contract_service", "service_summary", "payment_term", "notice_period",
-        "contract_type",
+        "contract_type", "location",
     ]}
 
 

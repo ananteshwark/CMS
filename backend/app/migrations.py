@@ -36,6 +36,7 @@ _ADD_COLUMNS = [
     ("departments", "default_signers", "JSON"),
     ("vendor_share_links", "otp_failures", "INTEGER DEFAULT 0"),
     ("contract_drafts", "rev", "INTEGER DEFAULT 0"),
+    ("contracts", "location", "VARCHAR(255)"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

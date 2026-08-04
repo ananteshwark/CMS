@@ -98,6 +98,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "notice_period": c.notice_period,
         "contract_link": c.contract_link,
         "contract_type": c.contract_type,
+        "location": c.location,
         "tags": [
             {"id": t.id, "name": t.name, "color": t.color}
             for t in c.tags if t.deleted_at is None

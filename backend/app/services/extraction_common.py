@@ -30,6 +30,7 @@ EXTRACTED_FIELDS = [
     "payment_term",
     "notice_period",
     "contract_type",
+    "location",
 ]
 
 _STRING_OR_NULL = {"type": ["string", "null"]}
@@ -78,6 +79,7 @@ EXTRACTION_SCHEMA = {
                 "payment_term": _STRING_OR_NULL,
                 "notice_period": _STRING_OR_NULL,
                 "contract_type": _STRING_OR_NULL,
+                "location": _STRING_OR_NULL,
                 "line_items": {"type": "array", "items": LINE_ITEM_SCHEMA},
                 "tags": {"type": "array", "items": {"type": "string"}},
             },
