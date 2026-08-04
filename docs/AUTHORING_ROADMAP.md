@@ -9,6 +9,8 @@ _Last updated: 2026-08-01 (audit rev. 2) · branch `claude/contract-management-s
 > deleted drafts not restorable).
 > rev. 4: convergence sweep — no new material gaps found (see §6). Rows are tagged
 > with the revision that added them.
+> rev. 5: **user‑requested backlog** — nine items from the product owner, folded into
+> the tiers below and mapped in §7. (These are feature requests, not audit findings.)
 
 This document is the output of a deliberate "what is still missing?" pass over the
 Contract Authoring Module against its specification (Modules A–F) and the platform's
@@ -69,6 +71,8 @@ Effort legend: **S** ≤ 1 day · **M** 2–4 days · **L** 1–2 weeks.
 | 1.8 | **Legal review queue for proposed clause versions** | New texts land as DRAFT versions; no queue for Legal to triage. | Closes the "new contracts feed the library → Legal review" loop. | S–M |
 | 1.9 _(rev.2)_ | **Watermark & download control not enforced on server output** | `watermark`/`allow_download` are stored; watermark is a client‑only overlay and there is no controlled download path, so `allow_download` is inert. | Spec: "optionally watermark and restrict download." Confidential drafts leave the app un‑watermarked; the restriction is unenforceable. | M |
 | 1.10 _(rev.2)_ | **Notification templates not admin‑editable** | Approval‑request and vendor‑decision emails are hardcoded. | Spec (D): "Notification templates are admin‑editable." | M |
+| 1.11 _(rev.5 · user #1)_ | **New "Location" register field** | Not in the 15/21‑field register at all. | Requested: extract it, show it on the validation screen and Contracts page, **and use it as a duplicate‑detection signal**. Touches models + migration, extraction schema/prompt, serializer, validation form, Contracts table/filter, and `duplicates.ContractFacts` + Rule B. | M |
+| 1.12 _(rev.5 · user #9)_ | **DocuSign admin config UI** — _elevated dup of 2.12_ | Settings exist but there is no form on the admin page. | Product owner re‑flagged: "no option for configuring DocuSign in admin page." Elevated from P2 → deliver in R2. | S–M |
 
 ### P2 — Fidelity & intelligence
 
@@ -85,7 +89,11 @@ Effort legend: **S** ≤ 1 day · **M** 2–4 days · **L** 1–2 weeks.
 | 2.9 _(rev.2)_ | **Authoring AI prompts are hardcoded, not versioned/editable** | Extraction has admin‑editable versioned prompts; clause segmentation, difference‑summary, gap‑analysis and change‑risk prompts live in code. | Named deliverable: "Versioned, admin‑editable Claude prompt templates" for exactly these four. | M |
 | 2.10 _(rev.2)_ | **Line items / rate card not authorable** | The workspace field form omits `line_items`; only ingested/validated contracts capture them. | Authored contracts can't carry the rate card that feeds vendor year‑on‑year rate analysis. | M |
 | 2.11 _(rev.2)_ | **Exports & vendor view drop rich formatting** | DOCX/PDF and the vendor render handle headings + paragraphs + merge values, but ignore bold/italic marks and lists, and don't apply the watermark. | Formatting authored in TipTap is lost on export; ties to 1.9. | M |
-| 2.12 _(rev.3)_ | **No Admin UI to configure DocuSign / e‑sign** | The `esign_provider` + `docusign_*` settings exist and are editable via the settings API, but there is no form on the Settings page. | An admin cannot turn on real DocuSign from the UI — blocks the "full DocuSign now" path without API/env edits. | S–M |
+| 2.12 _(rev.3)_ | **No Admin UI to configure DocuSign / e‑sign** _(elevated to R2 as 1.12 per user #9)_ | The `esign_provider` + `docusign_*` settings exist and are editable via the settings API, but there is no form on the Settings page. | An admin cannot turn on real DocuSign from the UI — blocks the "full DocuSign now" path without API/env edits. | S–M |
+| 2.13 _(rev.5 · user #3)_ | **Show clause text on the Clause Library main window** | The list shows type/version/risk/status/usage; the full text appears only in the detail modal. | Requested: surface the clause text inline in the main list (expandable row / preview column). | S |
+| 2.14 _(rev.5 · user #4, #6)_ | **Curated "top‑5 most‑used" versions per clause, AI‑polished + author‑editable** | All learned versions are retained equally; no curation, no AI polish, editing is manual. | Requested: keep the 5 most‑used versions per clause type, have the AI enhance/polish their wording, let the Author edit them, and **backfill this over the existing library** (a one‑time job). Deprecate/merge the long tail. | M–L |
+| 2.15 _(rev.5 · user #7)_ | **Drag‑and‑drop a clause into the editor** | Insertion is via the "Clauses" panel + Insert button only. | Requested: drag a clause from the library panel and drop it at the cursor position in the TipTap document. | M |
+| 2.16 _(rev.5 · user #2)_ | **Auto‑expire lifecycle the moment the end date passes** | `lifecycle_status` flips to `EXPIRED` only during the once‑a‑day reminder run (`run_daily_check`). | Requested: reflect EXPIRED as soon as the end date is in the past — compute it on read/serialize (effective status) and/or a lightweight scheduler tick, so the register never shows a past‑dated contract as ACTIVE between daily runs. | S |
 
 ### P3 — Scale, ops & polish
 
@@ -109,6 +117,7 @@ Effort legend: **S** ≤ 1 day · **M** 2–4 days · **L** 1–2 weeks.
 | 3.16 _(rev.2)_ | **Clause search uses `ILIKE`, no full‑text index** | Works, but scans; part of the 50k‑clause target (3.2). | Sub‑second search at scale needs a `tsvector`/FTS index. | S–M |
 | 3.17 _(rev.3)_ | **Global approval‑gate defaults have no Admin UI** | Per‑department gates are editable; the global `approval_require_legal` / `approval_value_threshold` are API‑only. | Admins can't set the org‑wide default from the UI. | S |
 | 3.18 _(rev.3)_ | **Soft‑deleted authored drafts aren't restorable** | Drafts have `deleted_at` but aren't listed on the retention screen (only Contract/Vendor/Department are). The negotiation ledger is **safe** — it is never purged. | A deleted draft can't be recovered from the UI. | S |
+| 3.19 _(rev.5 · user #8)_ | **Multi‑step undo (last 5) in the editor** | TipTap StarterKit ships an undo/redo history (Ctrl‑Z/⌘‑Z works), but there is no visible control and the depth isn't guaranteed. | Requested: an explicit Undo/Redo control with at least a 5‑step depth in the authoring workspace. | S |
 
 ---
 
@@ -127,7 +136,9 @@ existing workflow.
 - 1.1 reverse binding + conflict flag, 1.2 clause swap w/ redline, 1.3 clause comments,
   1.4 ledger filter + Excel/PDF, 1.5 bulk redline decisions, 1.6 approval‑before‑share,
   1.7 insights in Vendor History + clause library, 1.8 Legal review queue,
-  1.9 enforce watermark/download on server output, 1.10 admin‑editable notification templates.
+  1.9 enforce watermark/download on server output, 1.10 admin‑editable notification templates,
+  1.11 **Location field** (extract → validate → contracts → duplicate check),
+  1.12 **DocuSign admin config UI**.
 - **Exit:** every named A–D requirement is present (suggestion‑mode redline deferred to R3).
 
 ### R3 — Fidelity & intelligence (P2) · ~2 sprints
@@ -135,7 +146,10 @@ existing workflow.
   2.3 inline suggestion‑mode redline, 2.4 cross‑refs/defined terms, 2.5–2.6 COC +
   party delivery, 2.7 DocuSign templates/reminders/correct, 2.8 clause gutter,
   2.9 versioned/editable authoring prompts, 2.10 line‑item authoring,
-  2.11 rich‑formatting + watermark in exports, 2.12 DocuSign/e‑sign admin settings UI.
+  2.11 rich‑formatting + watermark in exports, 2.13 clause text on the main window,
+  2.14 curated top‑5 AI‑polished editable clause versions (+ backfill existing),
+  2.15 drag‑and‑drop clause insertion, 2.16 immediate lifecycle expiry.
+  _(2.12 DocuSign admin UI is pulled forward to R2 as 1.12.)_
 - **Exit:** the module matches the spec's "intelligent" behaviours end‑to‑end.
 
 ### R4 — Scale & production‑readiness (P3a) · ~1–2 sprints
@@ -148,7 +162,8 @@ existing workflow.
 ### R5 — Polish (P3b) · ~1 sprint
 - 3.6 Indian numbering words, 3.7 template re‑tokenization, 3.8 field‑level permissions,
   3.9 pane resize/fullscreen, 3.10 accessibility, 3.15 tags/attachments while drafting,
-  3.17 global approval‑gate settings UI, 3.18 restore deleted drafts.
+  3.17 global approval‑gate settings UI, 3.18 restore deleted drafts,
+  3.19 multi‑step undo/redo control.
 - **Exit:** no known spec or UX gaps remain.
 
 ---
@@ -188,7 +203,29 @@ Checked and clean:
 Re‑running this sweep after each milestone (R1–R5) is the intended way to keep the register
 honest; append a new revision to the audit log whenever a check turns something up.
 
+## 7. User‑requested backlog mapping (rev. 5)
+
+The nine product‑owner requests, mapped to register rows and phase:
+
+| Req | Ask | Roadmap item | Tier / phase |
+|----:|-----|--------------|--------------|
+| 1 | "Location" field in extraction; show on validation + Contracts; use for duplicate check | **1.11** | P1 · R2 |
+| 2 | Mark lifecycle EXPIRED as soon as the end date passes | **2.16** | P2 · R3 |
+| 3 | Clause library shows the clause text on the main window | **2.13** | P2 · R3 |
+| 4 | Keep top‑5 most‑used clause versions per clause; AI‑enhance/polish; author‑editable | **2.14** | P2 · R3 |
+| 6 | Apply #4 to the existing clause library (backfill) | **2.14** (backfill job) | P2 · R3 |
+| 7 | Drag‑and‑drop a clause into the editor | **2.15** | P2 · R3 |
+| 8 | Undo the last 5 changes | **3.19** | P3 · R5 |
+| 9 | No option to configure DocuSign in the admin page | **1.12** (= elevated 2.12) | P1 · R2 |
+
+_(The list the owner supplied skips "5"; items are recorded under their given numbers.)_
+
+**Suggested build order for this batch:** 1.12 (DocuSign UI) and 2.13 (clause text) are
+quick wins; 1.11 (Location) is the highest‑value functional add; 2.14 (clause curation +
+AI polish + backfill) is the largest and is best done alongside the R3 clause work.
+
 ---
 
-_This register is considered exhaustive as of rev. 4. New gaps should be appended with a
-`(rev.N)` tag and slotted into the phase plan by priority._
+_This register is considered exhaustive as of rev. 4; rev. 5 adds the user‑requested
+backlog (§7). New items should be appended with a `(rev.N)` tag and slotted into the
+phase plan by priority._
