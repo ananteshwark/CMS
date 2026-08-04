@@ -55,6 +55,7 @@ export default function AuthoringWorkspace() {
   const [versions, setVersions] = useState([])
   const [collapse, setCollapse] = useState('')   // '' | 'left' | 'right'
   const [preview, setPreview] = useState(false)
+  const [showOutline, setShowOutline] = useState(false)
   const [clausePanel, setClausePanel] = useState(false)
   const [clauseType, setClauseType] = useState('')
   const [taxonomy, setTaxonomy] = useState([])
@@ -434,6 +435,25 @@ export default function AuthoringWorkspace() {
 
   const finalized = draft.contract_id != null
 
+  // Document outline (clause gutter): headings and clause-typed blocks with their
+  // editor position, recomputed each render (useEditor re-renders on transactions).
+  function buildOutline() {
+    if (!editor) return []
+    const items = []
+    editor.state.doc.forEach((node, offset) => {
+      const text = node.textContent
+      if (node.type.name === 'heading') {
+        items.push({ pos: offset + 1, label: text || 'Section', kind: 'heading', level: node.attrs?.level || 2 })
+      } else if (node.type.name === 'paragraph' && node.attrs?.clauseType) {
+        items.push({ pos: offset + 1, label: node.attrs.clauseType, kind: 'clause' })
+      }
+    })
+    return items
+  }
+  function gotoBlock(pos) {
+    editor.chain().focus().setTextSelection(pos).scrollIntoView().run()
+  }
+
   return (
     <div>
       <div className="toolbar">
@@ -482,10 +502,25 @@ export default function AuthoringWorkspace() {
             )}
             <span className="hint">clause-aware · bound values are chips</span>
             <span className="spacer" />
+            <button className={`secondary${showOutline ? ' active' : ''}`} title="Toggle clause outline" onClick={() => setShowOutline((s) => !s)}>☰ Outline</button>
             <button className="secondary" title="Collapse fields" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>
           </div>
-          <div className={`doc-surface${preview ? ' preview' : ''}`} onDragOver={onEditorDragOver} onDrop={onEditorDrop}>
-            <EditorContent editor={editor} />
+          <div className="doc-with-gutter">
+            {showOutline && (
+              <div className="clause-gutter">
+                <div className="hint" style={{ padding: '4px 6px' }}>Outline</div>
+                {buildOutline().map((it, i) => (
+                  <div key={i} className={`gutter-item ${it.kind}`} style={{ paddingLeft: 6 + (it.level ? (it.level - 1) * 8 : 8) }}
+                       onClick={() => gotoBlock(it.pos)} title={it.label}>
+                    {it.kind === 'clause' ? '§ ' : ''}{it.label}
+                  </div>
+                ))}
+                {buildOutline().length === 0 && <div className="hint" style={{ padding: 6 }}>No sections yet.</div>}
+              </div>
+            )}
+            <div className={`doc-surface${preview ? ' preview' : ''}`} onDragOver={onEditorDragOver} onDrop={onEditorDrop} style={{ flex: 1 }}>
+              <EditorContent editor={editor} />
+            </div>
           </div>
         </div>
 

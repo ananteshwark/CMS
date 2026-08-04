@@ -177,3 +177,9 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bcd6f5; }
 .fmt-bar { display: inline-flex; gap: 4px; margin-left: 8px; }
 .fmt-bar button { padding: 2px 8px; min-width: 28px; }
+.doc-with-gutter { display: flex; gap: 10px; align-items: flex-start; }
+.clause-gutter { flex: 0 0 190px; max-height: 70vh; overflow: auto; border-right: 1px solid #e6ebf0; padding-right: 6px; font-size: 12px; }
+.gutter-item { padding: 3px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gutter-item:hover { background: #f0f4f8; }
+.gutter-item.heading { font-weight: 600; color: #223; }
+.gutter-item.clause { color: #14508a; }
