@@ -269,6 +269,44 @@ export default function AuthoringWorkspace() {
     const ext = kind === 'pdf' ? 'pdf' : 'docx'
     api.download(`/authoring/drafts/${id}/export.${ext}`, `${draft.title || 'contract'}.${ext}`).catch((e) => setError(e.message))
   }
+
+  // --- Internal comments ---
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [comments, setComments] = useState([])
+  const [newComment, setNewComment] = useState('')
+  function openComments() {
+    setCommentsOpen(true)
+    api.get(`/authoring/drafts/${id}/comments`).then(setComments).catch(() => {})
+  }
+  async function addComment() {
+    if (!newComment.trim()) return
+    try { await api.post(`/authoring/drafts/${id}/comments`, { body: newComment.trim() }); setNewComment(''); api.get(`/authoring/drafts/${id}/comments`).then(setComments) }
+    catch (e) { setError(e.message) }
+  }
+  async function delComment(cid) {
+    try { await api.del(`/authoring/comments/${cid}`); api.get(`/authoring/drafts/${id}/comments`).then(setComments) }
+    catch (e) { setError(e.message) }
+  }
+
+  // --- Clause swap (with redline preview) ---
+  const [swapBlocks, setSwapBlocks] = useState([])
+  function clauseBlocks() {
+    const doc = editor ? editor.getJSON() : draft.document
+    const out = []
+    ;(doc?.content || []).forEach((b, i) => {
+      const vid = b.attrs?.clauseVersionId
+      if (b.type === 'paragraph' && vid) out.push({ index: i, clauseType: b.attrs?.clauseType, versionId: vid })
+    })
+    return out
+  }
+  async function doSwap(blockIndex, versionId) {
+    try {
+      const res = await api.post(`/authoring/drafts/${id}/swap-clause`, { block_index: blockIndex, version_id: Number(versionId) })
+      if (editor && res.draft.document) { editor.commands.setContent(res.draft.document, false); syncMergeFields(editor, res.draft.fields || {}) }
+      revRef.current = res.draft.rev || revRef.current
+      setMessage('Clause swapped.')
+    } catch (e) { setError(e.message) }
+  }
   async function requestApproval(gate) {
     try { await api.post(`/esign/drafts/${id}/request-approval?gate=${gate}`); api.get(`/esign/drafts/${id}/approvals`).then(setApprovals) }
     catch (e) { setError(e.message) }
@@ -311,6 +349,7 @@ export default function AuthoringWorkspace() {
           </select>
         )}
         <button className="secondary" onClick={openClauses} disabled={finalized}>Clauses</button>
+        <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
         <button className="secondary" onClick={openShare} disabled={finalized}>Share with vendor</button>
         <button className="secondary" onClick={openVersions}>History</button>
@@ -482,10 +521,56 @@ export default function AuthoringWorkspace() {
         </div>
       )}
 
+      {commentsOpen && (
+        <div className="modal-backdrop" onClick={() => setCommentsOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+            <h3>Internal comments <span className="hint">— not shared with the vendor</span></h3>
+            {comments.map((c) => (
+              <div key={c.id} className="snippet" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{c.body} <span className="hint">— {c.author || 'someone'} · {c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span></span>
+                {!finalized && <button className="danger" style={{ padding: '2px 8px' }} onClick={() => delComment(c.id)}>×</button>}
+              </div>
+            ))}
+            {comments.length === 0 && <p className="hint">No comments yet.</p>}
+            {!finalized && (
+              <div className="toolbar" style={{ marginTop: 10 }}>
+                <input placeholder="Add an internal note…" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
+                <button onClick={addComment} disabled={!newComment.trim()}>Add</button>
+              </div>
+            )}
+            <div className="toolbar" style={{ marginTop: 8 }}><button className="secondary" onClick={() => setCommentsOpen(false)}>Close</button></div>
+          </div>
+        </div>
+      )}
+
       {clausePanel && (
         <div className="modal-backdrop" onClick={() => setClausePanel(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Insert clause from library</h3>
+            {clauseBlocks().length > 0 && (
+              <div className="card" style={{ background: '#f7fafc' }}>
+                <strong>Swap an existing clause</strong>
+                <table className="grid" style={{ marginTop: 6 }}>
+                  <thead><tr><th>Clause in document</th><th>Swap to version</th></tr></thead>
+                  <tbody>
+                    {clauseBlocks().map((b) => (
+                      <tr key={b.index}>
+                        <td>{b.clauseType || 'Clause'} <span className="hint">(block {b.index})</span></td>
+                        <td>
+                          <select defaultValue="" onChange={(e) => { if (e.target.value && confirm('Swap this clause to the selected version?')) { doSwap(b.index, e.target.value); setClausePanel(false) } }}>
+                            <option value="">choose version…</option>
+                            {clauseRows.filter((v) => v.clause_type === b.clauseType).map((v) => (
+                              <option key={v.id} value={v.id}>{v.label} · {v.risk_posture.replace('_', ' ').toLowerCase()} · used {v.usage_count}</option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="hint">Load a clause type below to populate its versions for swapping.</p>
+              </div>
+            )}
             <div className="toolbar" style={{ margin: '0 0 8px' }}>
               <select value={clauseType} onChange={(e) => loadClauses(e.target.value)}>
                 <option value="">All types (most used)</option>

@@ -81,7 +81,13 @@ export default function VendorPortal() {
         <span className="hint">You are reviewing as {draft.recipient_name || draft.recipient_email} · access: {draft.access}</span>
       </div>
       {draft.cover_message && <div className="card" style={{ background: '#f3f8ff' }}>{draft.cover_message}</div>}
-      {draft.due_at && <p className="hint">Response requested by {new Date(draft.due_at).toLocaleDateString()}.</p>}
+      <div className="toolbar">
+        {draft.due_at && <span className="hint">Response requested by {new Date(draft.due_at).toLocaleDateString()}.</span>}
+        <span className="spacer" />
+        {draft.allow_download && (
+          <a className="btn secondary" href={`/api/vendor/${token}/document.pdf`} target="_blank" rel="noreferrer">Download PDF</a>
+        )}
+      </div>
       {message && <div className="success">{message}</div>}
       {error && <div className="error">{error}</div>}
 

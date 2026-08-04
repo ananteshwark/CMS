@@ -500,6 +500,51 @@ def export_redline_docx(draft_id: int, db: Session = Depends(get_db), _: User = 
     )
 
 
+class CommentIn(__import__("pydantic").BaseModel):
+    body: str
+    block_index: int | None = None
+    clause_type: str | None = None
+
+
+@router.get("/drafts/{draft_id}/comments")
+def list_comments(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    from ..models import DraftComment
+    _get_draft(db, draft_id)
+    rows = (
+        db.query(DraftComment).filter(DraftComment.draft_id == draft_id, DraftComment.deleted_at.is_(None))
+        .order_by(DraftComment.id).all()
+    )
+    return [{"id": c.id, "body": c.body, "block_index": c.block_index, "clause_type": c.clause_type,
+             "author": c.author.name if c.author else None,
+             "created_at": c.created_at.isoformat() if c.created_at else None} for c in rows]
+
+
+@router.post("/drafts/{draft_id}/comments")
+def add_comment(draft_id: int, payload: CommentIn, db: Session = Depends(get_db),
+                user: User = Depends(require_author)):
+    from ..models import DraftComment
+    _get_draft(db, draft_id)
+    if not payload.body.strip():
+        raise HTTPException(400, "Comment body is required")
+    c = DraftComment(draft_id=draft_id, body=payload.body.strip(), block_index=payload.block_index,
+                     clause_type=payload.clause_type, author_id=user.id)
+    db.add(c); db.flush()
+    log_action(db, "contract_draft", draft_id, "COMMENT", user_id=user.id)
+    db.commit()
+    return {"id": c.id}
+
+
+@router.delete("/comments/{comment_id}")
+def delete_comment(comment_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
+    from ..models import DraftComment
+    c = db.get(DraftComment, comment_id)
+    if c is None or c.deleted_at is not None:
+        raise HTTPException(404, "Comment not found")
+    c.deleted_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/drafts/{draft_id}/review")
 def review_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """AI gap analysis: missing/weak clauses, inconsistencies and a score."""
@@ -547,13 +592,55 @@ def insert_clause(draft_id: int, payload: InsertClause, db: Session = Depends(ge
     at = payload.index if payload.index is not None else len(content)
     at = max(0, min(at, len(content)))
     content[at:at] = [heading, para]
-    doc["content"] = _renumber_sections(content)
-    draft.document = doc
+    # Reassign a NEW dict so SQLAlchemy flags the JSON column dirty and persists it.
+    draft.document = {**doc, "content": _renumber_sections(content)}
+    draft.rev = (draft.rev or 0) + 1
 
     _snapshot(db, draft, user.id, note=f"insert clause: {clause_type}")
     log_action(db, "contract_draft", draft.id, "INSERT_CLAUSE", user_id=user.id, new_value=clause_type or "")
     db.commit()
     return _draft_out(draft, detail=True)
+
+
+class SwapClause(__import__("pydantic").BaseModel):
+    block_index: int
+    version_id: int
+
+
+@router.post("/drafts/{draft_id}/swap-clause")
+def swap_clause(draft_id: int, payload: SwapClause, db: Session = Depends(get_db),
+                user: User = Depends(require_author)):
+    """Replace a clause block's text with a different library version. Returns the
+    old and new text for a redline preview."""
+    from ..models import ClauseVersion
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized and is read-only")
+    v = db.get(ClauseVersion, payload.version_id)
+    if v is None or v.deleted_at is not None:
+        raise HTTPException(404, "Clause version not found")
+    doc = draft.document or {"type": "doc", "content": []}
+    content = list(doc.get("content", []))
+    if not (0 <= payload.block_index < len(content)):
+        raise HTTPException(400, "Invalid block index")
+    block = content[payload.block_index]
+    if block.get("type") != "paragraph":
+        raise HTTPException(400, "That block is not a clause paragraph")
+    old_text = "".join(t.get("text", "") for t in (block.get("content") or []) if t.get("type") == "text")
+    new_block = {
+        **block,
+        "content": [{"type": "text", "text": v.text}],
+        "attrs": {**(block.get("attrs") or {}), "clauseVersionId": v.id, "clauseType": v.entry.clause_type},
+    }
+    content[payload.block_index] = new_block
+    v.usage_count = (v.usage_count or 0) + 1
+    # New dict so the JSON column is flagged dirty and persisted.
+    draft.document = {**doc, "content": content}
+    draft.rev = (draft.rev or 0) + 1
+    _snapshot(db, draft, user.id, note=f"swap clause: {v.entry.clause_type} → {v.label}")
+    log_action(db, "contract_draft", draft.id, "SWAP_CLAUSE", user_id=user.id, new_value=v.entry.clause_type)
+    db.commit()
+    return {"draft": _draft_out(draft, detail=True), "old_text": old_text, "new_text": v.text}
 
 
 def _renumber_sections(content: list[dict]) -> list[dict]:
@@ -806,21 +893,36 @@ def most_challenged_clauses(db: Session = Depends(get_db), _: User = Depends(req
     return out
 
 
-@router.get("/drafts/{draft_id}/ledger")
-def negotiation_ledger(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    """Immutable record of every round + proposed change and its disposition."""
+def _ledger_data(db, draft_id, clause_type=None, disposition=None, vendor=None):
     from ..models import NegotiationRound, TrackedChange
-    _get_draft(db, draft_id)
     rounds = (
-        db.query(NegotiationRound)
-        .filter(NegotiationRound.draft_id == draft_id)
-        .order_by(NegotiationRound.round_no)
-        .all()
+        db.query(NegotiationRound).filter(NegotiationRound.draft_id == draft_id)
+        .order_by(NegotiationRound.round_no).all()
     )
-    changes = db.query(TrackedChange).filter(TrackedChange.draft_id == draft_id).order_by(TrackedChange.id).all()
+    q = db.query(TrackedChange).filter(TrackedChange.draft_id == draft_id)
+    if clause_type:
+        q = q.filter(TrackedChange.clause_type == clause_type)
+    if disposition:
+        from ..models import Disposition
+        q = q.filter(TrackedChange.disposition == Disposition(disposition))
+    if vendor:
+        q = q.filter(TrackedChange.author_email.ilike(f"%{vendor}%"))
+    changes = q.order_by(TrackedChange.id).all()
     by_round: dict = {}
     for c in changes:
         by_round.setdefault(c.round_id, []).append(_change_out(c))
+    return rounds, by_round, changes
+
+
+@router.get("/drafts/{draft_id}/ledger")
+def negotiation_ledger(
+    draft_id: int, clause_type: str | None = None, disposition: str | None = None,
+    vendor: str | None = None, db: Session = Depends(get_db), _: User = Depends(require_viewer),
+):
+    """Immutable record of every round + proposed change and its disposition.
+    Filterable by clause type, disposition and vendor (author email)."""
+    _get_draft(db, draft_id)
+    rounds, by_round, _changes = _ledger_data(db, draft_id, clause_type, disposition, vendor)
     return {
         "rounds": [
             {"round_no": r.round_no, "shared_with": r.shared_with, "status": r.status.value,
@@ -830,6 +932,59 @@ def negotiation_ledger(draft_id: int, db: Session = Depends(get_db), _: User = D
             for r in rounds
         ],
     }
+
+
+@router.get("/drafts/{draft_id}/ledger.xlsx")
+def ledger_xlsx(draft_id: int, clause_type: str | None = None, disposition: str | None = None,
+                vendor: str | None = None, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Export the (filtered) negotiation ledger to Excel."""
+    import io
+    from fastapi.responses import Response
+    from openpyxl import Workbook
+    from ..models import NegotiationRound
+    _get_draft(db, draft_id)
+    rounds, _by, changes = _ledger_data(db, draft_id, clause_type, disposition, vendor)
+    round_no = {r.id: r.round_no for r in rounds}
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Negotiation ledger"
+    ws.append(["Round", "Clause type", "Change", "Vendor", "Original", "Proposed",
+               "Disposition", "Reason", "Counter", "Decided at"])
+    for c in changes:
+        ws.append([round_no.get(c.round_id), c.clause_type, c.change_type.value, c.author_email,
+                   c.original_text, c.proposed_text, c.disposition.value, c.disposition_reason,
+                   c.countered_text, c.decided_at.isoformat() if c.decided_at else None])
+    buf = io.BytesIO(); wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}-ledger.xlsx"'},
+    )
+
+
+@router.get("/drafts/{draft_id}/ledger.pdf")
+def ledger_pdf(draft_id: int, clause_type: str | None = None, disposition: str | None = None,
+               vendor: str | None = None, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Export the (filtered) negotiation ledger to PDF."""
+    from fastapi.responses import Response
+    from ..services.pdf import text_to_pdf
+    draft = _get_draft(db, draft_id)
+    rounds, _by, changes = _ledger_data(db, draft_id, clause_type, disposition, vendor)
+    round_no = {r.id: r.round_no for r in rounds}
+    lines = []
+    for c in changes:
+        lines.append(f"[R{round_no.get(c.round_id)}] {c.clause_type or 'General'} — {c.change_type.value} "
+                     f"[{c.disposition.value}] by {c.author_email or 'vendor'}")
+        if c.original_text:
+            lines.append(f"    original: {c.original_text}")
+        if c.proposed_text:
+            lines.append(f"    proposed: {c.proposed_text}")
+        if c.disposition_reason:
+            lines.append(f"    reason: {c.disposition_reason}")
+        lines.append("")
+    data = text_to_pdf(f"NEGOTIATION LEDGER — {draft.title}", "\n".join(lines) or "No changes recorded.")
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}-ledger.pdf"'})
 
 
 @router.get("/inbox")

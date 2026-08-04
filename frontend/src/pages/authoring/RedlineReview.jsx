@@ -12,10 +12,12 @@ export default function RedlineReview() {
   const [message, setMessage] = useState(null)
   const [selected, setSelected] = useState([])
 
+  const [ledgerDispo, setLedgerDispo] = useState('')
   const load = useCallback(() => {
     api.get(`/authoring/drafts/${id}/changes`).then(setChanges).catch((e) => setError(e.message))
-    api.get(`/authoring/drafts/${id}/ledger`).then(setLedger).catch(() => {})
-  }, [id])
+    const q = ledgerDispo ? `?disposition=${ledgerDispo}` : ''
+    api.get(`/authoring/drafts/${id}/ledger${q}`).then(setLedger).catch(() => {})
+  }, [id, ledgerDispo])
   useEffect(load, [load])
 
   async function decide(c, decision) {
@@ -103,7 +105,16 @@ export default function RedlineReview() {
 
       {ledger && ledger.rounds.length > 0 && (
         <div className="card">
-          <h3>Negotiation ledger</h3>
+          <div className="toolbar" style={{ margin: 0 }}>
+            <h3 style={{ margin: 0 }}>Negotiation ledger</h3>
+            <select value={ledgerDispo} onChange={(e) => setLedgerDispo(e.target.value)}>
+              <option value="">All dispositions</option>
+              {['PENDING', 'ACCEPTED', 'REJECTED', 'COUNTERED', 'WITHDRAWN'].map((d) => <option key={d}>{d}</option>)}
+            </select>
+            <span className="spacer" />
+            <button className="secondary" onClick={() => api.download(`/authoring/drafts/${id}/ledger.xlsx${ledgerDispo ? `?disposition=${ledgerDispo}` : ''}`, `draft-${id}-ledger.xlsx`)}>Excel</button>
+            <button className="secondary" onClick={() => api.download(`/authoring/drafts/${id}/ledger.pdf${ledgerDispo ? `?disposition=${ledgerDispo}` : ''}`, `draft-${id}-ledger.pdf`)}>PDF</button>
+          </div>
           {ledger.rounds.map((r) => (
             <div key={r.round_no} style={{ marginBottom: 10 }}>
               <strong>Round {r.round_no}</strong> <span className="badge">{r.status}</span>

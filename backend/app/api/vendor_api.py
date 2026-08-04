@@ -126,6 +126,26 @@ def my_changes(token: str, db: Session = Depends(get_db)):
     ]
 
 
+@router.get("/{token}/document.pdf")
+def download_document(token: str, request: Request, db: Session = Depends(get_db)):
+    """Watermarked PDF of the draft — only when the link permits download."""
+    from fastapi.responses import Response
+    from ..services.authoring import render_text
+    from ..services.pdf import text_to_pdf
+    _throttle(request, token)
+    link = _link(db, token)
+    _require_verified(link)
+    if not link.allow_download:
+        raise HTTPException(403, "Download is not permitted for this link.")
+    draft = db.get(ContractDraft, link.draft_id)
+    banner = (f"CONFIDENTIAL DRAFT — for review by {link.recipient_email} — not for distribution\n\n"
+              if link.watermark else "")
+    data = text_to_pdf((draft.title or "CONTRACT").upper(),
+                       banner + render_text(draft.document, draft.fields or {}))
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="contract-draft.pdf"'})
+
+
 @router.post("/{token}/submit")
 def submit_round(token: str, request: Request, db: Session = Depends(get_db)):
     """Vendor returns the draft — marks the round RETURNED for internal review."""

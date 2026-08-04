@@ -658,6 +658,23 @@ class DraftVersion(Base):
     draft: Mapped["ContractDraft"] = relationship(back_populates="versions")
 
 
+class DraftComment(Base):
+    """Internal comment / note on a draft (optionally anchored to a clause block).
+    Never exported to the vendor copy."""
+    __tablename__ = "draft_comments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    block_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    clause_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    body: Mapped[str] = mapped_column(Text)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    author: Mapped["User | None"] = relationship()
+
+
 # ---------------------------------------------------------------------------
 # Clause Intelligence & Clause Library (Module C)
 # ---------------------------------------------------------------------------
