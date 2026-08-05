@@ -209,6 +209,51 @@ def _ai_risk_commentary(db, info: dict) -> str | None:
         return None
 
 
+def _inline_plain(block: dict) -> str:
+    """Block text using text nodes plus each merge field's rendered value, matching
+    the flattened document the vendor edits (so unchanged blocks diff as equal)."""
+    parts = []
+    for i in block.get("content") or []:
+        if i.get("type") == "text":
+            parts.append(i.get("text", ""))
+        elif i.get("type") == "mergeField":
+            parts.append((i.get("attrs") or {}).get("value") or "")
+    return "".join(parts).strip()
+
+
+def _block_texts(doc: dict | None) -> list[str]:
+    """Plain text of each paragraph/heading block, non-empty."""
+    out = []
+    for b in (doc or {}).get("content", []) or []:
+        if b.get("type") in ("paragraph", "heading"):
+            text = _inline_plain(b)
+            if text:
+                out.append(text)
+    return out
+
+
+def derive_inline_changes(original_doc: dict | None, edited_doc: dict | None) -> list[dict]:
+    """Diff an edited document against the original block-by-block, producing
+    discrete tracked-change payloads (REPLACE/INSERT/DELETE) — the bridge from
+    inline suggestion-mode editing to the change ledger."""
+    import difflib
+    a = _block_texts(original_doc)
+    b = _block_texts(edited_doc)
+    changes: list[dict] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        old = "\n".join(a[i1:i2]).strip()
+        new = "\n".join(b[j1:j2]).strip()
+        if tag == "replace":
+            changes.append({"change_type": "REPLACE", "original_text": old, "proposed_text": new})
+        elif tag == "delete":
+            changes.append({"change_type": "DELETE", "original_text": old})
+        elif tag == "insert":
+            changes.append({"change_type": "INSERT", "proposed_text": new})
+    return changes
+
+
 def add_change(db, draft, link, payload: dict) -> TrackedChange:
     ctype = payload.get("clause_type") or classify_clause(
         payload.get("original_text") or payload.get("proposed_text") or ""

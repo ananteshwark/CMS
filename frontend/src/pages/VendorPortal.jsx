@@ -1,5 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { EditorContent, useEditor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+
+// Flatten an authoring document to plain blocks (merge chips → their value text)
+// so the vendor can edit it inline without the MergeField extension. The server
+// diffs this same flattened form, so unchanged blocks read as equal.
+function flattenDoc(doc) {
+  if (!doc || !doc.content) return { type: 'doc', content: [{ type: 'paragraph' }] }
+  const content = doc.content.map((block) => {
+    const inline = (block.content || []).map((n) =>
+      n.type === 'mergeField' ? { type: 'text', text: n.attrs?.value || '' } : n
+    ).filter((n) => n.type !== 'text' || n.text)
+    const out = { ...block, content: inline }
+    if (block.type === 'heading') out.attrs = block.attrs || { level: 2 }
+    return out
+  })
+  return { type: 'doc', content }
+}
 
 // Public, token-only vendor view. Uses raw fetch (no auth header, no api helper
 // which would redirect to /login on 401).
@@ -34,6 +52,9 @@ export default function VendorPortal() {
   const [changes, setChanges] = useState([])
   const [form, setForm] = useState({ change_type: 'REPLACE', original_text: '', proposed_text: '', rationale: '' })
   const [message, setMessage] = useState(null)
+  const [mode, setMode] = useState('form')   // 'form' | 'inline'
+
+  const inlineEditor = useEditor({ extensions: [StarterKit], content: { type: 'doc', content: [{ type: 'paragraph' }] } })
 
   const load = useCallback(() => {
     vget(token).then((d) => {
@@ -57,6 +78,18 @@ export default function VendorPortal() {
   }
   async function submitAll() {
     try { const r = await vpost(token, '/submit'); setMessage(r.message) } catch (e) { setError(e.message) }
+  }
+  function startInline() {
+    setMode('inline')
+    if (inlineEditor && draft) inlineEditor.commands.setContent(flattenDoc(draft.document), false)
+  }
+  async function submitInline() {
+    try {
+      const r = await vpost(token, '/suggest-inline', { document: inlineEditor.getJSON() })
+      setMessage(r.created > 0 ? `${r.created} change(s) captured from your edits.` : 'No changes detected.')
+      setMode('form')
+      vget(token, '/changes').then(setChanges).catch(() => {})
+    } catch (e) { setError(e.message) }
   }
 
   if (state === 'loading') return <div className="login-wrap"><p>Loading…</p></div>
@@ -94,7 +127,21 @@ export default function VendorPortal() {
       <div className="split">
         <div className="pane card" style={{ position: 'relative' }}>
           {draft.watermark && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.06, fontSize: 48, display: 'grid', placeItems: 'center', transform: 'rotate(-20deg)' }}>CONFIDENTIAL DRAFT</div>}
-          {renderDoc(draft.document)}
+          {canReplace && (
+            <div className="toolbar" style={{ margin: '0 0 8px' }}>
+              <span className="hint">{mode === 'inline' ? 'Edit the text directly — your changes are captured as tracked edits.' : 'Read-only view.'}</span>
+              <span className="spacer" />
+              {mode === 'form'
+                ? <button className="secondary" onClick={startInline}>Edit inline</button>
+                : <>
+                    <button onClick={submitInline}>Submit inline edits</button>
+                    <button className="secondary" onClick={() => setMode('form')}>Cancel</button>
+                  </>}
+            </div>
+          )}
+          {mode === 'inline' && canReplace
+            ? <div className="doc-surface"><EditorContent editor={inlineEditor} /></div>
+            : renderDoc(draft.document)}
         </div>
         {canEdit && (
           <div className="pane" style={{ flex: '0 0 380px' }}>

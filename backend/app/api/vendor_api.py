@@ -108,6 +108,30 @@ def submit_change(token: str, payload: VendorChangeIn, request: Request, db: Ses
     return {"id": change.id, "change_type": change.change_type.value, "clause_type": change.clause_type}
 
 
+class InlineSuggest(__import__("pydantic").BaseModel):
+    document: dict
+
+
+@router.post("/{token}/suggest-inline")
+def suggest_inline(token: str, payload: InlineSuggest, request: Request, db: Session = Depends(get_db)):
+    """Accept the vendor's edited document and derive tracked changes from the
+    block-level diff against the current draft (inline suggestion-mode redline)."""
+    _throttle(request, token)
+    link = _link(db, token)
+    _require_verified(link)
+    if link.access != ShareAccess.SUGGEST:
+        raise HTTPException(403, "This link does not allow editing.")
+    ip, ua = _client(request)
+    CO.record_open(db, link, ip, ua)
+    draft = db.get(ContractDraft, link.draft_id)
+    derived = CO.derive_inline_changes(draft.document, payload.document)
+    created = [CO.add_change(db, draft, link, c) for c in derived]
+    db.commit()
+    return {"created": len(created),
+            "changes": [{"id": c.id, "change_type": c.change_type.value,
+                         "clause_type": c.clause_type} for c in created]}
+
+
 @router.get("/{token}/changes")
 def my_changes(token: str, db: Session = Depends(get_db)):
     link = _link(db, token)
