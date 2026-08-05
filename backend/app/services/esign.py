@@ -26,7 +26,8 @@ class ESignError(Exception):
 class ESignProvider:
     name = "base"
 
-    def create_envelope(self, subject: str, pdf_bytes: bytes, signers: list[dict]) -> str:
+    def create_envelope(self, subject: str, pdf_bytes: bytes, signers: list[dict],
+                        options: dict | None = None) -> str:
         raise NotImplementedError
 
     def get_status(self, external_id: str) -> dict:
@@ -37,6 +38,10 @@ class ESignProvider:
 
     def resend(self, external_id: str) -> None:
         raise NotImplementedError
+
+    def correct(self, external_id: str, options: dict) -> None:
+        """Modify an in-flight envelope (reminders/expiration). No-op by default."""
+        return None
 
     def download_signed(self, external_id: str) -> bytes | None:
         return None
@@ -56,7 +61,7 @@ class MockProvider(ESignProvider):
     name = "mock"
     _counter = 0
 
-    def create_envelope(self, subject, pdf_bytes, signers):
+    def create_envelope(self, subject, pdf_bytes, signers, options=None):
         MockProvider._counter += 1
         return f"mock-{MockProvider._counter}-{int(time.time())}"
 
@@ -138,7 +143,26 @@ class DocuSignProvider(ESignProvider):
         except Exception as exc:  # pragma: no cover - network
             raise ESignError(f"DocuSign API {method} {path} failed: {exc}") from exc
 
-    def create_envelope(self, subject, pdf_bytes, signers):
+    @staticmethod
+    def _notification(options: dict | None) -> dict | None:
+        """Build DocuSign reminders/expiration from the send options (2.7)."""
+        if not options:
+            return None
+        return {
+            "useAccountDefaults": "false",
+            "reminders": {
+                "reminderEnabled": "true" if options.get("reminder_enabled", True) else "false",
+                "reminderDelay": str(options.get("reminder_delay_days", 3)),
+                "reminderFrequency": str(options.get("reminder_frequency_days", 3)),
+            },
+            "expirations": {
+                "expireEnabled": "true",
+                "expireAfter": str(options.get("expire_days", 30)),
+                "expireWarn": "0",
+            },
+        }
+
+    def create_envelope(self, subject, pdf_bytes, signers, options=None):
         # Anchor-tagged signature/date fields pre-populated from register roles.
         sign_tabs = []
         for i, s in enumerate(signers, start=1):
@@ -159,8 +183,22 @@ class DocuSignProvider(ESignProvider):
                            "name": "contract.pdf", "fileExtension": "pdf", "documentId": "1"}],
             "recipients": {"signers": sign_tabs},
         }
+        notification = self._notification(options)
+        if notification:
+            env["notification"] = notification
+        if options and options.get("template_id"):
+            # Use a server-side template composited with the generated document.
+            env["compositeTemplates"] = [{
+                "serverTemplates": [{"sequence": "1", "templateId": options["template_id"]}],
+                "inlineTemplates": [{"sequence": "2", "recipients": {"signers": sign_tabs}}],
+            }]
         resp = self._api("POST", "/envelopes", env)
         return resp["envelopeId"]
+
+    def correct(self, external_id, options):  # pragma: no cover - network
+        notification = self._notification(options)
+        if notification:
+            self._api("PUT", f"/envelopes/{external_id}", {"notification": notification})
 
     def get_status(self, external_id):
         return {"status": self._api("GET", f"/envelopes/{external_id}").get("status", "").upper()}

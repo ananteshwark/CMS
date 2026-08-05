@@ -48,6 +48,18 @@ class Signer(BaseModel):
 class SendRequest(BaseModel):
     subject: str | None = None
     signers: list[Signer]
+    # 2.7: DocuSign delivery options.
+    reminder_enabled: bool = True
+    reminder_delay_days: int = 3      # days after send before first reminder
+    reminder_frequency_days: int = 3  # days between reminders
+    expire_days: int = 30             # envelope voids after this many days
+    template_id: str | None = None    # optional DocuSign server template
+
+
+class CorrectRequest(BaseModel):
+    expire_days: int | None = None
+    reminder_enabled: bool | None = None
+    reminder_frequency_days: int | None = None
 
 
 class ApprovalDecision(BaseModel):
@@ -226,6 +238,7 @@ def _envelope_out(e: ESignEnvelope) -> dict:
         "completed_at": e.completed_at.isoformat() if e.completed_at else None,
         "signed_pdf": bool(e.signed_pdf_path),
         "certificate": bool(e.certificate_path),
+        "options": e.options or {},
         "events": [
             {"event_type": ev.event_type, "recipient": ev.recipient, "status": ev.status,
              "detail": ev.detail, "occurred_at": ev.occurred_at.isoformat() if ev.occurred_at else None}
@@ -271,8 +284,15 @@ def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depend
 
     provider = ES.get_provider(db)
     subject = payload.subject or f"Signature request: {draft.title}"
+    options = {
+        "reminder_enabled": payload.reminder_enabled,
+        "reminder_delay_days": max(0, payload.reminder_delay_days),
+        "reminder_frequency_days": max(1, payload.reminder_frequency_days),
+        "expire_days": max(1, payload.expire_days),
+        "template_id": payload.template_id or None,
+    }
     try:
-        external_id = provider.create_envelope(subject, pdf_bytes, signers)
+        external_id = provider.create_envelope(subject, pdf_bytes, signers, options=options)
     except ES.ESignError as exc:
         draft.status = DraftStatus.INTERNAL_APPROVED
         db.commit()
@@ -280,7 +300,7 @@ def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depend
 
     env = ESignEnvelope(
         draft_id=draft_id, provider=provider.name, external_id=external_id,
-        status=EnvelopeStatus.SENT, subject=subject, signers=signers,
+        status=EnvelopeStatus.SENT, subject=subject, signers=signers, options=options,
         document_pdf_path=str(doc_path.resolve()), created_by_id=user.id,
     )
     db.add(env)
@@ -364,6 +384,34 @@ def resend_envelope(env_id: int, db: Session = Depends(get_db), user: User = Dep
     db.add(EnvelopeEvent(envelope_id=e.id, event_type="resent", status=e.status.value))
     db.commit()
     return {"ok": True}
+
+
+@router.post("/envelopes/{env_id}/correct")
+def correct_envelope(env_id: int, payload: CorrectRequest, db: Session = Depends(get_db),
+                     user: User = Depends(require_author)):
+    """Modify an in-flight envelope's reminders/expiration (DocuSign 'correct')."""
+    e = db.get(ESignEnvelope, env_id)
+    if e is None:
+        raise HTTPException(404, "Envelope not found")
+    if e.status in (EnvelopeStatus.COMPLETED, EnvelopeStatus.VOIDED, EnvelopeStatus.DECLINED):
+        raise HTTPException(409, f"Envelope is {e.status.value}; cannot correct")
+    opts = dict(e.options or {})
+    if payload.expire_days is not None:
+        opts["expire_days"] = max(1, payload.expire_days)
+    if payload.reminder_enabled is not None:
+        opts["reminder_enabled"] = payload.reminder_enabled
+    if payload.reminder_frequency_days is not None:
+        opts["reminder_frequency_days"] = max(1, payload.reminder_frequency_days)
+    try:
+        ES.get_provider(db).correct(e.external_id, opts)
+    except ES.ESignError as exc:
+        raise HTTPException(502, str(exc))
+    e.options = opts
+    db.add(EnvelopeEvent(envelope_id=e.id, event_type="corrected", status=e.status.value,
+                         detail="reminders/expiration updated"))
+    log_action(db, "contract_draft", e.draft_id, "CORRECT_ENVELOPE", user_id=user.id)
+    db.commit()
+    return _envelope_out(e)
 
 
 # ---------------------------------------------------------------------------

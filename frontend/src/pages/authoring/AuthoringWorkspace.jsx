@@ -70,6 +70,7 @@ export default function AuthoringWorkspace() {
   const [approvals, setApprovals] = useState(null)
   const [envelope, setEnvelope] = useState(null)
   const [signers, setSigners] = useState([{ name: '', email: '', role: 'Signer', order: 1 }, { name: '', email: '', role: 'Signer', order: 2 }])
+  const [sendOpts, setSendOpts] = useState({ reminder_enabled: true, reminder_frequency_days: 3, expire_days: 30, template_id: '' })
 
   const fieldsRef = useRef({})
   const pending = useRef({})
@@ -444,8 +445,24 @@ export default function AuthoringWorkspace() {
   async function sendForSignature() {
     try {
       await flush()
-      const env = await api.post(`/esign/drafts/${id}/send`, { signers: signers.filter((s) => s.email.trim()) })
+      const env = await api.post(`/esign/drafts/${id}/send`, {
+        signers: signers.filter((s) => s.email.trim()),
+        reminder_enabled: sendOpts.reminder_enabled,
+        reminder_frequency_days: Number(sendOpts.reminder_frequency_days) || 3,
+        expire_days: Number(sendOpts.expire_days) || 30,
+        template_id: sendOpts.template_id.trim() || null,
+      })
       setEnvelope(env); setMessage('Sent for signature.'); load()
+    } catch (e) { setError(e.message) }
+  }
+  async function correctEnvelope() {
+    try {
+      const env = await api.post(`/esign/envelopes/${envelope.id}/correct`, {
+        expire_days: Number(sendOpts.expire_days) || 30,
+        reminder_enabled: sendOpts.reminder_enabled,
+        reminder_frequency_days: Number(sendOpts.reminder_frequency_days) || 3,
+      })
+      setEnvelope(env); setMessage('Envelope reminders/expiration updated.')
     } catch (e) { setError(e.message) }
   }
   async function voidEnvelope() {
@@ -639,6 +656,10 @@ export default function AuthoringWorkspace() {
               <div className="card">
                 <p>Envelope <span className="badge">{envelope.status}</span> <span className="hint">{envelope.external_id}</span></p>
                 <ul>{envelope.events.map((ev, i) => <li key={i} className="hint">{ev.event_type} {ev.recipient ? `· ${ev.recipient}` : ''} {ev.status ? `· ${ev.status}` : ''}</li>)}</ul>
+                {envelope.options && (envelope.options.expire_days || envelope.options.reminder_enabled !== undefined) && (
+                  <p className="hint">Reminders {envelope.options.reminder_enabled ? `every ${envelope.options.reminder_frequency_days}d` : 'off'} · expires in {envelope.options.expire_days}d{envelope.options.template_id ? ` · template ${envelope.options.template_id}` : ''}</p>
+                )}
+                {!['COMPLETED', 'VOIDED', 'DECLINED'].includes(envelope.status) && <button className="secondary" onClick={correctEnvelope}>Update reminders/expiry</button>}
                 {envelope.status !== 'COMPLETED' && <button className="danger" onClick={voidEnvelope}>Void envelope</button>}
                 {(envelope.signed_pdf || envelope.certificate) && (
                   <div className="toolbar" style={{ marginTop: 6 }}>
@@ -660,6 +681,24 @@ export default function AuthoringWorkspace() {
                     </select>
                   </div>
                 ))}
+                <div className="card" style={{ background: '#f7fafc', marginTop: 8 }}>
+                  <strong>Delivery options</strong>
+                  <div className="split" style={{ marginTop: 6 }}>
+                    <div className="pane">
+                      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400 }}>
+                        <input type="checkbox" style={{ width: 'auto' }} checked={sendOpts.reminder_enabled} onChange={(e) => setSendOpts({ ...sendOpts, reminder_enabled: e.target.checked })} /> Send reminders
+                      </label>
+                      <label>Reminder every (days)</label>
+                      <input type="number" value={sendOpts.reminder_frequency_days} onChange={(e) => setSendOpts({ ...sendOpts, reminder_frequency_days: e.target.value })} disabled={!sendOpts.reminder_enabled} />
+                    </div>
+                    <div className="pane">
+                      <label>Expires after (days)</label>
+                      <input type="number" value={sendOpts.expire_days} onChange={(e) => setSendOpts({ ...sendOpts, expire_days: e.target.value })} />
+                      <label>DocuSign template ID (optional)</label>
+                      <input value={sendOpts.template_id} onChange={(e) => setSendOpts({ ...sendOpts, template_id: e.target.value })} placeholder="server template id" />
+                    </div>
+                  </div>
+                </div>
                 <div className="toolbar" style={{ marginTop: 10 }}>
                   <button onClick={sendForSignature} disabled={approvals && !approvals.satisfied}>Send</button>
                   <button className="secondary" onClick={() => setSignOpen(false)}>Cancel</button>

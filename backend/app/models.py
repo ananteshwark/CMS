@@ -888,6 +888,7 @@ class ESignEnvelope(Base):
     document_pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     signed_pdf_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     certificate_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    options: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # reminders/expiration/template
     void_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
