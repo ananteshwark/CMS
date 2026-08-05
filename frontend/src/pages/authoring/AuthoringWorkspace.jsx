@@ -369,8 +369,16 @@ export default function AuthoringWorkspace() {
 
   async function runReview() {
     setReviewing(true); setError(null)
-    try { setReview(await api.post(`/authoring/drafts/${id}/review`)) }
-    catch (e) { setError(e.message) }
+    try {
+      await api.post(`/authoring/drafts/${id}/review-async`)
+      // Poll for completion so large / AI-backed analyses don't block the request.
+      for (let i = 0; i < 120; i++) {
+        const s = await api.get(`/authoring/drafts/${id}/review-status`)
+        if (s.status === 'done') { setReview(s.result); break }
+        if (s.status === 'error') { setError(s.error || 'Review failed'); break }
+        await new Promise((r) => setTimeout(r, 500))
+      }
+    } catch (e) { setError(e.message) }
     finally { setReviewing(false) }
   }
   async function insertMissing(m) {

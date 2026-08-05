@@ -682,6 +682,49 @@ def review_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends
     return analyze_gaps(db, draft)
 
 
+# In-process review jobs for async gap analysis with progress (3.1).
+_review_jobs: dict[int, dict] = {}
+
+
+def _run_review_job(draft_id: int) -> None:
+    from ..database import SessionLocal
+    from ..services.clauses import analyze_gaps
+    job = _review_jobs[draft_id]
+    db = SessionLocal()
+    try:
+        job.update(status="running", progress=40)
+        draft = db.get(ContractDraft, draft_id)
+        result = analyze_gaps(db, draft)
+        job.update(status="done", progress=100, result=result, error=None)
+    except Exception as exc:  # surface the failure to the poller
+        job.update(status="error", progress=100, error=str(exc))
+    finally:
+        db.close()
+
+
+@router.post("/drafts/{draft_id}/review-async")
+def review_draft_async(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Kick off gap analysis in the background; poll /review-status for the result.
+    Large documents (and AI-backed analysis) then don't block the request."""
+    import threading
+    _get_draft(db, draft_id)
+    existing = _review_jobs.get(draft_id)
+    if existing and existing.get("status") == "running":
+        return {"status": "running", "progress": existing.get("progress", 0)}
+    _review_jobs[draft_id] = {"status": "running", "progress": 5, "result": None, "error": None}
+    threading.Thread(target=_run_review_job, args=(draft_id,), daemon=True).start()
+    return {"status": "running", "progress": 5}
+
+
+@router.get("/drafts/{draft_id}/review-status")
+def review_status(draft_id: int, _: User = Depends(require_viewer)):
+    job = _review_jobs.get(draft_id)
+    if job is None:
+        return {"status": "idle"}
+    return {"status": job["status"], "progress": job.get("progress", 0),
+            "result": job.get("result"), "error": job.get("error")}
+
+
 @router.get("/drafts/{draft_id}/references")
 def draft_references(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Defined terms and cross-references in the draft, with dangling/unused flags."""
