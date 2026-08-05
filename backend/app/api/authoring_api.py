@@ -276,6 +276,34 @@ def create_draft(payload: DraftCreate, db: Session = Depends(get_db), user: User
     return _draft_out(draft, detail=True)
 
 
+# Registered before "/drafts/{draft_id}" so the literal path wins.
+@router.get("/drafts/deleted")
+def list_deleted_drafts(db: Session = Depends(get_db), _: User = Depends(require_author)):
+    """Soft-deleted drafts, most-recently-deleted first, for restore (3.18)."""
+    rows = (
+        db.query(ContractDraft)
+        .filter(ContractDraft.deleted_at.isnot(None))
+        .order_by(ContractDraft.deleted_at.desc())
+        .limit(200).all()
+    )
+    return [{"id": d.id, "title": d.title, "contract_type": d.contract_type,
+             "deleted_at": d.deleted_at.isoformat() if d.deleted_at else None}
+            for d in rows]
+
+
+@router.post("/drafts/{draft_id}/restore-deleted")
+def restore_deleted_draft(draft_id: int, db: Session = Depends(get_db),
+                          user: User = Depends(require_author)):
+    """Bring a soft-deleted draft back."""
+    draft = db.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is None:
+        raise HTTPException(404, "No deleted draft with that id")
+    draft.deleted_at = None
+    log_action(db, "contract_draft", draft.id, "RESTORE", user_id=user.id)
+    db.commit()
+    return _draft_out(draft, detail=True)
+
+
 @router.get("/drafts/{draft_id}")
 def get_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     return _draft_out(_get_draft(db, draft_id), detail=True)
@@ -339,6 +367,12 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
 @router.delete("/drafts/{draft_id}")
 def delete_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
     draft = _get_draft(db, draft_id)
+    # Ledger-retention safety: a finalized/executed draft is the source of a
+    # registered contract and its negotiation ledger — it must not be deleted.
+    if draft.contract_id is not None:
+        raise HTTPException(
+            409, f"Draft is finalized into contract #{draft.contract_id}; its negotiation "
+                 "ledger is retained and the draft cannot be deleted.")
     draft.deleted_at = datetime.now(timezone.utc)
     log_action(db, "contract_draft", draft.id, "DELETE", user_id=user.id)
     db.commit()

@@ -15,11 +15,19 @@ export default function NewContract() {
   const [results, setResults] = useState([])
   const [picked, setPicked] = useState(null)
   const [linkAs, setLinkAs] = useState('')
+  const [deleted, setDeleted] = useState([])
 
+  const loadDeleted = () => api.get('/authoring/drafts/deleted').then(setDeleted).catch(() => {})
   useEffect(() => {
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
     api.get('/authoring/templates').then(setTemplates).catch(() => {})
+    loadDeleted()
   }, [])
+
+  async function restoreDraft(id) {
+    try { await api.post(`/authoring/drafts/${id}/restore-deleted`); navigate(`/authoring/drafts/${id}`) }
+    catch (e) { setError(e.message) }
+  }
 
   useEffect(() => {
     if (!q) { setResults([]); return }
@@ -109,6 +117,22 @@ export default function NewContract() {
           </div>
         )}
       </div>
+
+      {deleted.length > 0 && (
+        <div className="card">
+          <h3>Recently deleted drafts <span className="hint">— restore</span></h3>
+          <table className="grid">
+            <tbody>
+              {deleted.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.title || `Draft #${d.id}`} <span className="hint">{d.contract_type || ''} · deleted {d.deleted_at ? new Date(d.deleted_at).toLocaleDateString() : ''}</span></td>
+                  <td style={{ width: 90 }}><button className="secondary" onClick={() => restoreDraft(d.id)}>Restore</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
