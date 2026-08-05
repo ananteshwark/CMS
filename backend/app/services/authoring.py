@@ -274,30 +274,51 @@ def _under_thousand(n: int) -> str:
     return " ".join(parts)
 
 
-def number_to_words(value) -> str:
-    """Cardinal words for a number, e.g. 1250.5 -> 'one thousand two hundred
-    fifty and 50/100'. Returns '' for blank/invalid input."""
+def _indian_words(whole: int) -> str:
+    """Indian numbering: crore (10^7) / lakh (10^5) / thousand / hundreds."""
+    if whole == 0:
+        return "zero"
+    parts: list[str] = []
+    crore = whole // 10 ** 7
+    lakh = (whole // 10 ** 5) % 100
+    thousand = (whole // 10 ** 3) % 100
+    hundred = whole % 1000
+    if crore:
+        parts.append(_indian_words(crore) + " crore")   # crore group can exceed 99
+    if lakh:
+        parts.append(_under_thousand(lakh) + " lakh")
+    if thousand:
+        parts.append(_under_thousand(thousand) + " thousand")
+    if hundred:
+        parts.append(_under_thousand(hundred))
+    return " ".join(p for p in parts if p.strip())
+
+
+def _international_words(whole: int) -> str:
+    if whole == 0:
+        return "zero"
+    chunks: list[str] = []
+    for base, name in _SCALE:
+        if whole >= base:
+            chunk = whole // base
+            whole %= base
+            chunks.append((_under_thousand(chunk) + " " + name) if base > 1 else _under_thousand(chunk))
+    return " ".join(c for c in chunks if c.strip())
+
+
+def number_to_words(value, indian: bool = False) -> str:
+    """Cardinal words for a number. With `indian=True` uses the lakh/crore system
+    (e.g. 12,50,000 -> 'twelve lakh fifty thousand'), else thousand/million/billion.
+    Returns '' for blank/invalid input."""
     try:
         num = float(value)
     except (TypeError, ValueError):
         return ""
     if num < 0:
-        return "minus " + number_to_words(-num)
+        return "minus " + number_to_words(-num, indian)
     whole = int(num)
     cents = int(round((num - whole) * 100))
-    if whole == 0:
-        words = "zero"
-    else:
-        chunks: list[str] = []
-        for base, name in _SCALE:
-            if whole >= base:
-                chunk = whole // base
-                whole %= base
-                if base > 1:
-                    chunks.append(_under_thousand(chunk) + " " + name)
-                else:
-                    chunks.append(_under_thousand(chunk))
-        words = " ".join(c for c in chunks if c.strip())
+    words = _indian_words(whole) if indian else _international_words(whole)
     if cents:
         words += f" and {cents:02d}/100"
     return words.strip()
@@ -339,7 +360,10 @@ def recompute_fields(fields: dict) -> dict:
     if end:
         fields["end_date"] = end.isoformat()
     fields["contract_tenure"] = tenure_from_dates(start, end) or normalize_tenure(tenure)
-    fields["contract_value_in_words"] = number_to_words(fields.get("contract_value"))
+    # Indian (lakh/crore) numbering for INR/Rupee amounts, international otherwise.
+    cur = (fields.get("currency") or "INR").strip().upper()
+    indian = cur in ("INR", "RS", "RS.", "₹", "RUPEE", "RUPEES")
+    fields["contract_value_in_words"] = number_to_words(fields.get("contract_value"), indian=indian)
     fields["contract_tenure_in_words"] = _tenure_in_words(fields.get("contract_tenure"))
     return fields
 
