@@ -4,8 +4,10 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from .auth import require_admin
 
 from . import runtime
 from .config import settings
@@ -129,6 +131,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def _observability(request, call_next):
+    """Record per-route latency/counts and stamp a response-time header."""
+    import time as _time
+
+    from .services import metrics
+
+    start = _time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (_time.perf_counter() - start) * 1000
+    # Use the matched route template (not the raw path) to keep cardinality low.
+    route = request.scope.get("route")
+    label = getattr(route, "path", None) or request.url.path
+    metrics.record(f"{request.method} {label}", response.status_code, elapsed_ms)
+    response.headers["X-Response-Time-ms"] = f"{elapsed_ms:.1f}"
+    return response
+
 for router in (
     auth_api.router,
     ingestion_api.router,
@@ -166,6 +186,13 @@ def version():
     from .services.version import get_version
 
     return get_version()
+
+
+@app.get("/api/metrics")
+def metrics(_: object = Depends(require_admin)):
+    """In-process request metrics (admin) for basic observability."""
+    from .services.metrics import snapshot
+    return snapshot()
 
 
 @app.get("/api/health/ready")
