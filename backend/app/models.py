@@ -869,6 +869,22 @@ class TrackedChange(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ChangeDispositionEvent(Base):
+    """Normalized, append-only history of every disposition decision on a tracked
+    change (3.13) — so the full accept/reject/counter trail is auditable rather
+    than only the latest disposition on the change row."""
+    __tablename__ = "change_disposition_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    change_id: Mapped[int] = mapped_column(ForeignKey("tracked_changes.id"), index=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    disposition: Mapped[Disposition] = mapped_column(Enum(Disposition))
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    countered_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 # ---------------------------------------------------------------------------
 # E-Signature (Module E) + Approvals (Module F)
 # ---------------------------------------------------------------------------

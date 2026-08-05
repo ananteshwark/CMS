@@ -1031,6 +1031,24 @@ def draft_changes(draft_id: int, db: Session = Depends(get_db), _: User = Depend
     return [_change_out(c) for c in rows]
 
 
+@router.get("/drafts/{draft_id}/disposition-history")
+def disposition_history(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Append-only history of every disposition decision on the draft's changes (3.13)."""
+    from ..models import ChangeDispositionEvent
+    _get_draft(db, draft_id)
+    rows = (
+        db.query(ChangeDispositionEvent)
+        .filter(ChangeDispositionEvent.draft_id == draft_id)
+        .order_by(ChangeDispositionEvent.id)
+        .all()
+    )
+    return [{"id": e.id, "change_id": e.change_id, "disposition": e.disposition.value,
+             "reason": e.reason, "countered_text": e.countered_text,
+             "decided_by_id": e.decided_by_id,
+             "created_at": e.created_at.isoformat() if e.created_at else None}
+            for e in rows]
+
+
 @router.post("/changes/{change_id}/decide")
 def decide_change(change_id: int, payload: ChangeDecision, db: Session = Depends(get_db),
                   user: User = Depends(require_author)):

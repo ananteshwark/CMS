@@ -322,11 +322,17 @@ def add_change(db, draft, link, payload: dict) -> TrackedChange:
 
 def decide_change(db, change: TrackedChange, decision: str, reason: str | None,
                   countered_text: str | None, user_id: int) -> TrackedChange:
+    from ..models import ChangeDispositionEvent
     change.disposition = Disposition(decision)
     change.disposition_reason = reason
     change.countered_text = countered_text if decision == "COUNTERED" else None
     change.decided_by_id = user_id
     change.decided_at = _now()
+    # Append to the normalized disposition history (3.13).
+    db.add(ChangeDispositionEvent(
+        change_id=change.id, draft_id=change.draft_id, disposition=Disposition(decision),
+        reason=reason, countered_text=change.countered_text, decided_by_id=user_id,
+    ))
     return change
 
 
