@@ -241,6 +241,13 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
     from .lifecycle import sweep_expired
     sweep_expired(db, today)
 
+    # Nudge vendors whose review due date is approaching (best-effort).
+    try:
+        from .collaboration import nudge_due_links
+        nudge_due_links(db)
+    except Exception:
+        log.exception("Vendor due-date nudge failed")
+
     contracts = (
         db.query(Contract)
         .filter(Contract.status == ContractStatus.VALIDATED)

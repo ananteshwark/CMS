@@ -813,6 +813,7 @@ class VendorShareLink(Base):
     access: Mapped[ShareAccess] = mapped_column(Enum(ShareAccess), default=ShareAccess.SUGGEST)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    nudged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     otp_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
     otp_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     otp_failures: Mapped[int] = mapped_column(Integer, default=0)

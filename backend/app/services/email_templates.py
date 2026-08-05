@@ -36,6 +36,17 @@ DEFAULTS: dict[str, dict] = {
         ),
         "placeholders": ["summary_html", "url", "vendor_email"],
     },
+    "vendor_nudge": {
+        "label": "Vendor due-date nudge",
+        "description": "Reminds a vendor to respond as their review due date approaches.",
+        "subject": "[CMS] Reminder: your review is due {due_date}",
+        "body": (
+            "<p>This is a friendly reminder that your review of the shared contract draft "
+            "is due {due_date}.</p>"
+            "<p><a href='{url}'>Open the draft</a> to review and return your changes.</p>"
+        ),
+        "placeholders": ["due_date", "url", "vendor_email"],
+    },
     "vendor_otp": {
         "label": "Vendor access code (OTP)",
         "description": "Sent to a vendor with the one-time code needed to open a shared draft.",

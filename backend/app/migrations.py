@@ -42,6 +42,7 @@ _ADD_COLUMNS = [
     ("clause_versions", "curated_rank", "INTEGER"),
     ("esign_envelopes", "certificate_path", "TEXT"),
     ("esign_envelopes", "options", "JSON"),
+    ("vendor_share_links", "nudged_at", "TIMESTAMP"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

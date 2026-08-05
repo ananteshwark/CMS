@@ -125,6 +125,46 @@ def send_otp_email(link: VendorShareLink, db=None) -> bool:
         return False
 
 
+def nudge_due_links(db, now=None, window_hours: int = 48) -> int:
+    """Email a one-time nudge to vendors whose review due date is within
+    `window_hours` (or overdue) and who have an active link. Returns count sent."""
+    now = now or _now()
+    threshold = now + timedelta(hours=window_hours)
+    links = (
+        db.query(VendorShareLink)
+        .filter(VendorShareLink.revoked_at.is_(None))
+        .filter(VendorShareLink.due_at.isnot(None))
+        .filter(VendorShareLink.nudged_at.is_(None))
+        .all()
+    )
+    from ..config import settings
+    from .email_templates import render_named
+    from .notifications import get_channel
+    channel = get_channel("email")
+    sent = 0
+    for link in links:
+        due = _aware(link.due_at)
+        if due > threshold:
+            continue  # not due soon yet
+        if link.expires_at is not None and now > _aware(link.expires_at):
+            continue  # already expired
+        link.nudged_at = now
+        if channel is None or not link.recipient_email:
+            continue
+        try:
+            url = f"{settings.APP_BASE_URL}/vendor/{link.token}"
+            subject, body = render_named(db, "vendor_nudge", {
+                "due_date": due.strftime("%Y-%m-%d"), "url": url,
+                "vendor_email": link.recipient_email,
+            })
+            channel.send([link.recipient_email], subject, body)
+            sent += 1
+        except Exception:  # best-effort
+            pass
+    db.commit()
+    return sent
+
+
 def link_is_valid(link: VendorShareLink) -> tuple[bool, str | None]:
     if link is None:
         return False, "This link is invalid."
