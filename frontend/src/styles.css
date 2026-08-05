@@ -139,6 +139,12 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .authoring-split.collapse-left .doc-pane,
 .authoring-split.collapse-right .fields-pane { display: none; }
 .authoring-split .pane { min-width: 0; }
+.split-resizer { cursor: col-resize; background: transparent; position: relative; }
+.split-resizer::before { content: ''; position: absolute; inset: 0 2px; border-radius: 3px; background: #e2e8f0; }
+.split-resizer:hover::before { background: #bcd6f5; }
+.authoring-split.collapse-left .split-resizer,
+.authoring-split.collapse-right .split-resizer { display: none; }
+.authoring-fullscreen { position: fixed; inset: 0; z-index: 1000; background: var(--bg, #fff); overflow: auto; padding: 16px 20px; }
 .doc-surface { border: 1px solid #c6d0da; border-radius: 8px; background: #fff; padding: 22px 26px; max-height: 74vh; overflow: auto; }
 .doc-surface.preview { background: #fbfcfe; }
 .doc-surface .ProseMirror { outline: none; min-height: 200px; font-size: 14px; line-height: 1.7; color: #1c2733; }

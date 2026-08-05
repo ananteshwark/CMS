@@ -57,6 +57,11 @@ export default function AuthoringWorkspace() {
   const [collapse, setCollapse] = useState('')   // '' | 'left' | 'right'
   const [preview, setPreview] = useState(false)
   const [showOutline, setShowOutline] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [splitPct, setSplitPct] = useState(() => Number(localStorage.getItem('cms_authoring_split')) || 50)
+  const splitRef = useRef(null)
+  const splitPctRef = useRef(splitPct)
+  useEffect(() => { splitPctRef.current = splitPct }, [splitPct])
   const [clausePanel, setClausePanel] = useState(false)
   const [clauseType, setClauseType] = useState('')
   const [taxonomy, setTaxonomy] = useState([])
@@ -523,8 +528,26 @@ export default function AuthoringWorkspace() {
     editor.chain().focus().setTextSelection(pos).scrollIntoView().run()
   }
 
+  // Draggable divider between the document and fields panes (3.9).
+  function startResize(e) {
+    e.preventDefault()
+    const move = (ev) => {
+      const rect = splitRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const pct = Math.min(80, Math.max(20, ((ev.clientX - rect.left) / rect.width) * 100))
+      setSplitPct(pct)
+    }
+    const up = () => {
+      document.removeEventListener('mousemove', move)
+      document.removeEventListener('mouseup', up)
+      localStorage.setItem('cms_authoring_split', String(Math.round(splitPctRef.current)))
+    }
+    document.addEventListener('mousemove', move)
+    document.addEventListener('mouseup', up)
+  }
+
   return (
-    <div>
+    <div className={fullscreen ? 'authoring-fullscreen' : ''}>
       <div className="toolbar">
         <h2 style={{ margin: 0 }}>{draft.title}</h2>
         <span className={`badge ${status}`}>{status}</span>
@@ -548,6 +571,7 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={() => exportDoc('docx')} title="Download as Word (.docx)">DOCX</button>
         <button className="secondary" onClick={() => exportDoc('pdf')} title="Download as PDF">PDF</button>
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
+        <button className="secondary" onClick={() => setFullscreen((f) => !f)} title="Toggle fullscreen">{fullscreen ? '⤢ Exit' : '⤢ Fullscreen'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
         <button className="secondary" onClick={openSign} disabled={finalized}>Send for signature</button>
         <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>
@@ -556,7 +580,8 @@ export default function AuthoringWorkspace() {
       {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
       {finalized && <div className="success">Finalized into contract #{draft.contract_id} — this draft is read-only.</div>}
 
-      <div className={`authoring-split collapse-${collapse}`}>
+      <div ref={splitRef} className={`authoring-split collapse-${collapse}`}
+           style={collapse ? undefined : { gridTemplateColumns: `${splitPct}% 8px minmax(0,1fr)`, gap: 0 }}>
         <div className="pane doc-pane">
           <div className="toolbar" style={{ margin: '0 0 8px' }}>
             <strong>Document</strong>
@@ -592,6 +617,8 @@ export default function AuthoringWorkspace() {
             </div>
           </div>
         </div>
+
+        {!collapse && <div className="split-resizer" onMouseDown={startResize} title="Drag to resize" />}
 
         <div className="pane fields-pane">
           <div className="toolbar" style={{ margin: '0 0 8px' }}>
