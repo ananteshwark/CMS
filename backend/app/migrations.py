@@ -52,6 +52,38 @@ _WIDEN_COLUMNS = [
 ]
 
 
+# (index name, table, column) trigram GIN indexes created on Postgres for
+# fast substring/full-text search over large tables.
+_TRGM_INDEXES = [
+    ("ix_clause_versions_text_trgm", "clause_versions", "text"),
+    ("ix_contracts_extracted_text_trgm", "contracts", "extracted_text"),
+]
+
+
+def _create_trgm_indexes(tables: set) -> None:
+    # pg_trgm may be unavailable without superuser; every step is best-effort.
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            try:
+                c.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+            except Exception:
+                log.warning("pg_trgm extension unavailable; skipping trigram indexes")
+                return
+            for name, table, column in _TRGM_INDEXES:
+                if table not in tables:
+                    continue
+                try:
+                    c.execute(text(
+                        f"CREATE INDEX IF NOT EXISTS {name} ON {table} "
+                        f"USING gin ({column} gin_trgm_ops)"
+                    ))
+                    log.info("Migration: ensured trigram index %s", name)
+                except Exception:
+                    log.exception("Migration failed creating trigram index %s", name)
+    except Exception:
+        log.exception("Trigram index migration failed")
+
+
 def run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
@@ -78,6 +110,12 @@ def run_migrations() -> None:
                     log.info("Migration: widened %s.%s to %s", table, column, pg_type)
                 except Exception:
                     log.exception("Migration failed widening %s.%s", table, column)
+
+    # Full-text / substring search indexes for scale (Postgres only). Trigram GIN
+    # indexes make the clause-library `ILIKE '%q%'` search and the contract
+    # extracted-text search fast at 50k+ rows. SQLite needs no equivalent.
+    if is_postgres:
+        _create_trgm_indexes(tables)
 
     # New enum labels for the pre-existing userrole type (Postgres native enum).
     # ALTER TYPE ... ADD VALUE cannot run inside a transaction, so use autocommit.
