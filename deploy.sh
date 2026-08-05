@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Offline deploy for the air-gapped CMS box (tarball-only, no git remote).
+#
+# Usage:  sudo bash deploy.sh <cms-offline-*.tar.gz> [app_dir] [backend_port]
+#   app_dir      defaults to /opt/cms/app
+#   backend_port defaults to 8000
+#
+# Extracts the release, updates BOTH halves (backend + prebuilt frontend/dist),
+# backs up the current ones, restarts the service, reloads nginx, then verifies
+# the new routes and the served bundle. Fails loudly if the update didn't take,
+# so a stale deploy can never silently serve old code.
+set -euo pipefail
+
+TARBALL="${1:?usage: sudo bash deploy.sh <cms-offline-*.tar.gz> [app_dir] [backend_port]}"
+APP="${2:-/opt/cms/app}"
+PORT="${3:-8000}"
+STAMP="$(date +%Y-%m-%d-%H%M)"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+
+echo ">> extracting $TARBALL"
+tar -xzf "$TARBALL" -C "$STAGE"
+SRC="$STAGE/cms-offline"
+[ -d "$SRC/backend" ] && [ -d "$SRC/frontend/dist" ] || {
+  echo "!! tarball is missing backend/ or frontend/dist/ — wrong file?"; exit 1; }
+
+echo ">> backing up current backend + dist to $APP.bak.$STAMP"
+mkdir -p "$APP.bak.$STAMP/frontend"
+[ -d "$APP/backend" ]        && cp -a "$APP/backend"        "$APP.bak.$STAMP/"          || true
+[ -d "$APP/frontend/dist" ]  && cp -a "$APP/frontend/dist"  "$APP.bak.$STAMP/frontend/" || true
+
+echo ">> copying backend + frontend/dist into place"
+rsync -a --delete "$SRC/backend/"       "$APP/backend/"
+mkdir -p "$APP/frontend/dist"
+rsync -a --delete "$SRC/frontend/dist/" "$APP/frontend/dist/"
+# node_modules is only needed if you ever rebuild on the box; copy when shipped.
+[ -d "$SRC/frontend/node_modules" ] && \
+  rsync -a --delete "$SRC/frontend/node_modules/" "$APP/frontend/node_modules/" || true
+chown -R cms:cms "$APP" 2>/dev/null || true
+
+echo ">> restarting cms-backend (runs additive migrations on boot)"
+systemctl restart cms-backend
+sleep 2
+echo ">> reloading nginx"
+nginx -s reload 2>/dev/null || systemctl reload nginx || true
+
+echo ">> verifying new backend routes"
+fail=0
+for p in /api/clauses/curated /api/clauses/curate /api/settings/prompt-catalog /api/authoring/field-policy; do
+  if curl -fsS "http://localhost:${PORT}/openapi.json" | grep -q "$p"; then
+    echo "   OK   $p"
+  else
+    echo "   FAIL $p missing — backend did not update"; fail=1
+  fi
+done
+[ "$fail" = 0 ] || { echo "!! backend verification failed"; exit 2; }
+
+echo ">> checking the served frontend bundle"
+ASSET="$(curl -fsS http://localhost/ | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)"
+if [ -n "$ASSET" ] && curl -fsS "http://localhost/$ASSET" | grep -q "Compact to 5"; then
+  echo "   OK   served frontend is current"
+else
+  echo "   WARN served frontend looks stale or cached — hard-refresh the browser (Ctrl+Shift+R)"
+fi
+
+echo ">> done. Backup at $APP.bak.$STAMP"
