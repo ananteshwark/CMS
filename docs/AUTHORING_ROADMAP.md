@@ -12,10 +12,13 @@ _Last updated: 2026-08-01 (audit rev. 2) · branch `claude/contract-management-s
 > rev. 5: **user‑requested backlog** — nine items from the product owner, folded into
 > the tiers below and mapped in §7. (These are feature requests, not audit findings.)
 > rev. 6: **build progress** — R1 and R2 shipped in full (0.1–0.3 hardening; 1.1–1.12).
-> R3 in progress: 2.13 (clause text on list), 2.14 (curated top‑5 + AI polish + backfill),
-> 2.15 (drag‑drop clause), 2.16 (immediate lifecycle expiry) and R5 3.19 (multi‑step undo)
-> are done. All nine user‑requested items (§7) are complete. Remaining: R3 2.1–2.11,
-> R4, and the rest of R5.
+> R3 **complete**: 2.1 (embeddings clustering), 2.2 (auto‑feed on validation),
+> 2.3 (inline suggestion‑mode redline), 2.4 (cross‑refs/defined terms),
+> 2.5/2.6 (Certificate of Completion + party delivery), 2.7 (DocuSign
+> templates/reminders/expiration/correct), 2.8 (clause gutter), 2.9 (versioned
+> authoring prompts), 2.10 (line‑item authoring), 2.11 (rich‑formatting +
+> watermark exports), 2.13, 2.14, 2.15, 2.16. R5 3.19 (multi‑step undo) done.
+> All nine user‑requested items (§7) are complete. Remaining: R4, and the rest of R5.
 
 This document is the output of a deliberate "what is still missing?" pass over the
 Contract Authoring Module against its specification (Modules A–F) and the platform's
