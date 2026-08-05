@@ -146,7 +146,10 @@ export default function AuthoringWorkspace() {
     }).catch((e) => setError(e.message))
   }, [id, editor])
 
+  const [fieldPolicy, setFieldPolicy] = useState({ restricted: [], can_edit_restricted: true })
   useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
+  useEffect(() => { api.get('/authoring/field-policy').then(setFieldPolicy).catch(() => {}) }, [])
+  const locked = (key) => fieldPolicy.restricted.includes(key) && !fieldPolicy.can_edit_restricted
   useEffect(() => { if (editor) load() }, [editor, load])
 
   // Debounced autosave that merges pending field/document changes.
@@ -641,10 +644,10 @@ export default function AuthoringWorkspace() {
 
             {FIELDS.map(([label, key, kind]) => (
               <div key={key}>
-                <label>{label}{['contract_value', 'contract_tenure'].includes(key) && fields[`${key}_in_words`] ? <span className="hint"> · {fields[`${key}_in_words`]}</span> : null}</label>
+                <label>{label}{['contract_value', 'contract_tenure'].includes(key) && fields[`${key}_in_words`] ? <span className="hint"> · {fields[`${key}_in_words`]}</span> : null}{locked(key) ? <span className="hint" title="Editable only by Legal"> · 🔒 Legal</span> : null}</label>
                 {kind === 'area'
-                  ? <textarea id={`fld-${key}`} rows={2} value={fields[key] || ''} onChange={(e) => setField(key, e.target.value)} />
-                  : <input id={`fld-${key}`} type={kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text'}
+                  ? <textarea id={`fld-${key}`} rows={2} value={fields[key] || ''} disabled={locked(key)} onChange={(e) => setField(key, e.target.value)} />
+                  : <input id={`fld-${key}`} type={kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text'} disabled={locked(key)}
                       value={fields[key] ?? ''} onChange={(e) => setField(key, kind === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} />}
               </div>
             ))}

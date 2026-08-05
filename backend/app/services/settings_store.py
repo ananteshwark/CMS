@@ -131,6 +131,9 @@ DEFAULTS = {
     # Automatically feed a contract's clauses into the library when it is
     # validated, so the library grows without a manual "Learn" run.
     "clause_autolearn": "true",
+    # Authoring register fields that only Legal/Admin may edit (comma-separated
+    # field keys, e.g. "contract_value,payment_term"). Blank = no restriction.
+    "restricted_authoring_fields": "",
 }
 
 

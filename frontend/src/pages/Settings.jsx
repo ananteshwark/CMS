@@ -678,6 +678,10 @@ export default function SettingsPage() {
               </select>
             </div>
           </div>
+          <div style={{ marginTop: 10 }}>
+            <label>Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
+            <input value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />
+          </div>
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save approval settings</button></div>
         </div>
       </div>

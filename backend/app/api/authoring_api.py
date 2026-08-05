@@ -23,6 +23,7 @@ from ..models import (
     DraftVersion,
     Tag,
     User,
+    UserRole,
     Vendor,
 )
 from ..schemas import DraftCreate, DraftUpdate, PromoteToTemplate, TemplateIn
@@ -73,6 +74,21 @@ def _get_draft(db: Session, draft_id: int) -> ContractDraft:
     if d is None or d.deleted_at is not None:
         raise HTTPException(404, "Draft not found")
     return d
+
+
+def _restricted_fields(db: Session) -> set[str]:
+    from ..services.settings_store import get_setting
+    raw = get_setting(db, "restricted_authoring_fields") or ""
+    return {f.strip() for f in raw.replace("\n", ",").split(",") if f.strip()}
+
+
+@router.get("/field-policy")
+def field_policy(db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Which register fields are restricted, and whether this user may edit them."""
+    return {
+        "restricted": sorted(_restricted_fields(db)),
+        "can_edit_restricted": user.role in (UserRole.ADMIN, UserRole.LEGAL),
+    }
 
 
 def _snapshot(db: Session, draft: ContractDraft, user_id: int | None, note: str | None) -> DraftVersion:
@@ -350,6 +366,14 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
         except ValueError:
             raise HTTPException(400, f"Invalid status: {payload.status}")
     if payload.fields is not None:
+        # Field-level permissions: only Legal/Admin may change restricted fields.
+        restricted = _restricted_fields(db)
+        if restricted and user.role not in (UserRole.ADMIN, UserRole.LEGAL):
+            existing = draft.fields or {}
+            blocked = [k for k, v in payload.fields.items()
+                       if k in restricted and existing.get(k) != v]
+            if blocked:
+                raise HTTPException(403, f"Restricted field(s) editable only by Legal: {', '.join(sorted(blocked))}")
         fields = {**(draft.fields or {}), **payload.fields}
         authoring.recompute_fields(fields)
         draft.fields = fields
