@@ -518,10 +518,13 @@ def promote_to_template(draft_id: int, payload: PromoteToTemplate, db: Session =
     defaults = dict(draft.fields or {})
     for f in authoring.INSTANCE_FIELDS:
         defaults.pop(f, None)
+    # Re-tokenize concrete values typed as free text back into merge chips so the
+    # template is reusable rather than carrying one contract's specifics.
+    body = authoring.retokenize_document(draft.document, draft.fields or {})
     tpl = ContractTemplate(
         name=payload.name, contract_type=draft.contract_type,
         department_id=payload.department_id or draft.department_id, description=payload.description,
-        body=draft.document, field_defaults=defaults, version=1, is_active=True, created_by_id=user.id,
+        body=body, field_defaults=defaults, version=1, is_active=True, created_by_id=user.id,
     )
     db.add(tpl)
     db.flush()

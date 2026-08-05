@@ -33,6 +33,15 @@ INSTANCE_FIELDS = [
 # Derived (read-only) fields recomputed from others; never edited directly.
 DERIVED_FIELDS = ["contract_value_in_words", "contract_tenure_in_words"]
 
+# Fields whose concrete value, if typed as free text, is re-tokenized into a merge
+# chip when a draft is promoted to a template (3.7). Short/ambiguous values
+# (currency, numbers) are excluded to avoid false replacements.
+TOKENIZE_FIELDS = [
+    "signing_entity", "vendor", "vendor_address", "start_date", "end_date",
+    "po_number", "contract_service", "iks_signing_authority",
+    "vendor_signing_authority", "payment_term", "notice_period", "location",
+]
+
 
 # ---------------------------------------------------------------------------
 # ProseMirror document helpers
@@ -99,6 +108,60 @@ def _inline_text(block: dict, fields: dict) -> str:
         elif inline.get("type") == "mergeField":
             parts.append(_display((inline.get("attrs") or {}).get("field", ""), fields))
     return "".join(parts)
+
+
+def _retokenize_inline(inline: list[dict], replacements: list[tuple[str, str]]) -> list[dict]:
+    """Split text nodes on any concrete field value, inserting a merge chip in its
+    place. `replacements` is (value, field) sorted by value length descending."""
+    out: list[dict] = []
+    for node in inline or []:
+        if node.get("type") != "text":
+            out.append(node)
+            continue
+        remaining = [node.get("text", "")]
+        # Apply each replacement across the growing list of text fragments.
+        for value, field in replacements:
+            nxt: list = []
+            for frag in remaining:
+                if isinstance(frag, dict):   # already a merge node
+                    nxt.append(frag)
+                    continue
+                parts = frag.split(value)
+                for i, part in enumerate(parts):
+                    if part:
+                        nxt.append(part)
+                    if i < len(parts) - 1:
+                        nxt.append({"type": "mergeField", "attrs": {"field": field, "value": "", "raw": ""}})
+            remaining = nxt
+        for frag in remaining:
+            out.append({"type": "text", "text": frag} if isinstance(frag, str) else frag)
+    return out
+
+
+def retokenize_document(document: dict | None, fields: dict) -> dict:
+    """Return a copy of the document with concrete field values (typed as free
+    text) replaced by merge chips, so a promoted template is reusable (3.7)."""
+    if not document:
+        return document
+    replacements = []
+    for field in TOKENIZE_FIELDS:
+        val = fields.get(field)
+        if val is None:
+            continue
+        s = str(val).strip()
+        if len(s) >= 3:
+            replacements.append((s, field))
+    # Longer values first so a value that contains a shorter one is matched whole.
+    replacements.sort(key=lambda kv: -len(kv[0]))
+    if not replacements:
+        return document
+    content = []
+    for block in document.get("content", []) or []:
+        if block.get("type") in ("paragraph", "heading") and block.get("content"):
+            content.append({**block, "content": _retokenize_inline(block["content"], replacements)})
+        else:
+            content.append(block)
+    return {**document, "content": content}
 
 
 def render_text(document: dict | None, fields: dict) -> str:
