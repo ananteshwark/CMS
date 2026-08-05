@@ -19,6 +19,15 @@ _Last updated: 2026-08-01 (audit rev. 2) · branch `claude/contract-management-s
 > authoring prompts), 2.10 (line‑item authoring), 2.11 (rich‑formatting +
 > watermark exports), 2.13, 2.14, 2.15, 2.16. R5 3.19 (multi‑step undo) done.
 > All nine user‑requested items (§7) are complete. Remaining: R4, and the rest of R5.
+> rev. 7: **R4 + R5 complete.** R4: 3.1 (async gap analysis), 3.2/3.16 (search
+> indexes + scale test), 3.3 (code‑splitting), 3.4 (end‑to‑end workflow test +
+> Playwright scaffold), 3.5 (observability/metrics), 3.11 (ledger‑retention
+> safety), 3.12 (go‑live checklist), 3.13 (normalized change‑disposition history),
+> 3.14 (vendor nudge). R5: 3.6 (Indian numbering), 3.7 (template re‑tokenization),
+> 3.8 (field‑level permissions), 3.9 (pane resize/fullscreen), 3.10 (accessibility),
+> 3.15 (tags/attachments while drafting), 3.18 (restore drafts). Every roadmap
+> item R1–R5 is now built. (Document‑block normalization from 3.13 is intentionally
+> not pursued — the JSON ProseMirror document is the correct model.)
 
 This document is the output of a deliberate "what is still missing?" pass over the
 Contract Authoring Module against its specification (Modules A–F) and the platform's
