@@ -226,6 +226,33 @@ export default function AuthoringWorkspace() {
   function removeLineItem(i) { commitLineItems(lineItems().filter((_, j) => j !== i)) }
   const lineItemsTotal = lineItems().reduce((a, r) => a + (Number(r.amount) || 0), 0)
 
+  // --- Tags + attachments while drafting (3.15) ---
+  const [allTags, setAllTags] = useState([])
+  const [attachments, setAttachments] = useState([])
+  useEffect(() => { api.get('/tags').then(setAllTags).catch(() => {}) }, [])
+  const loadAttachments = useCallback(() => {
+    api.get(`/authoring/drafts/${id}/attachments`).then(setAttachments).catch(() => {})
+  }, [id])
+  useEffect(() => { if (loaded.current) loadAttachments() }, [loadAttachments, draft])
+  function tagIds() { return Array.isArray(fields.tag_ids) ? fields.tag_ids : [] }
+  function toggleTag(tid) {
+    const cur = tagIds()
+    const next = cur.includes(tid) ? cur.filter((x) => x !== tid) : [...cur, tid]
+    const merged = { ...fieldsRef.current, tag_ids: next }
+    fieldsRef.current = merged; setFields(merged)
+    scheduleSave({ fields: { tag_ids: next } })
+  }
+  async function uploadAttachment(file) {
+    if (!file) return
+    const fd = new FormData(); fd.append('file', file)
+    try { await api.post(`/authoring/drafts/${id}/attachments`, fd); loadAttachments(); setMessage('Attachment added.') }
+    catch (e) { setError(e.message) }
+  }
+  async function removeAttachment(aid) {
+    try { await api.del(`/authoring/drafts/${id}/attachments/${aid}`); loadAttachments() }
+    catch (e) { setError(e.message) }
+  }
+
   async function openVersions() {
     setShowVersions(true)
     setVersions(await api.get(`/authoring/drafts/${id}/versions`).catch(() => []))
@@ -621,6 +648,41 @@ export default function AuthoringWorkspace() {
                 </table>
               )}
               {lineItems().length === 0 && <p className="hint">No line items. Add priced rows to carry a schedule into the register.</p>}
+            </div>
+
+            <div style={{ marginTop: 14, borderTop: '1px solid #e6ebf0', paddingTop: 10 }}>
+              <strong>Tags</strong>
+              <span className="hint"> → register</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                {allTags.map((t) => (
+                  <button type="button" key={t.id} onClick={() => toggleTag(t.id)}
+                          className={`badge ${tagIds().includes(t.id) ? 'VALIDATED' : ''}`}
+                          style={{ cursor: 'pointer', border: tagIds().includes(t.id) ? '1px solid #1c6b31' : '1px solid #ccc', background: tagIds().includes(t.id) ? undefined : '#f3f5f8' }}>
+                    {t.name}
+                  </button>
+                ))}
+                {allTags.length === 0 && <span className="hint">No tags defined.</span>}
+              </div>
+            </div>
+
+            <div style={{ marginTop: 14, borderTop: '1px solid #e6ebf0', paddingTop: 10 }}>
+              <div className="toolbar" style={{ margin: 0 }}>
+                <strong>Attachments</strong>
+                <span className="hint">annexures, exhibits…</span>
+                <span className="spacer" />
+                <label className="btn secondary" style={{ cursor: 'pointer', margin: 0 }}>
+                  + Upload
+                  <input type="file" style={{ display: 'none' }} onChange={(e) => { uploadAttachment(e.target.files[0]); e.target.value = '' }} />
+                </label>
+              </div>
+              {attachments.map((a) => (
+                <div key={a.id} className="snippet" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <a href="#" onClick={(e) => { e.preventDefault(); api.download(`/authoring/drafts/${id}/attachments/${a.id}/file`, a.filename).catch((err) => setError(err.message)) }}>{a.filename}</a>
+                  <span><span className="hint">{a.kind} · {Math.round((a.size_bytes || 0) / 1024)} KB</span>
+                    {!finalized && <button type="button" className="danger" style={{ padding: '2px 8px', marginLeft: 8 }} onClick={() => removeAttachment(a.id)}>×</button>}</span>
+                </div>
+              ))}
+              {attachments.length === 0 && <p className="hint">No attachments yet.</p>}
             </div>
           </fieldset>
         </div>

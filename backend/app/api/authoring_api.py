@@ -5,7 +5,7 @@ Contract record / vendor history / duplicate detection / reminder engine.
 import difflib
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
@@ -13,12 +13,15 @@ from ..auth import require_author, require_validator, require_viewer
 from ..database import get_db
 from ..models import (
     Contract,
+    ContractAttachment,
     ContractDraft,
     ContractStatus,
     ContractTemplate,
     Department,
+    DraftAttachment,
     DraftStatus,
     DraftVersion,
+    Tag,
     User,
     Vendor,
 )
@@ -375,6 +378,68 @@ def delete_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depe
                  "ledger is retained and the draft cannot be deleted.")
     draft.deleted_at = datetime.now(timezone.utc)
     log_action(db, "contract_draft", draft.id, "DELETE", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Draft attachments + tags while drafting (3.15)
+# ---------------------------------------------------------------------------
+
+@router.get("/drafts/{draft_id}/attachments")
+def list_draft_attachments(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    _get_draft(db, draft_id)
+    rows = (db.query(DraftAttachment)
+            .filter(DraftAttachment.draft_id == draft_id, DraftAttachment.deleted_at.is_(None))
+            .order_by(DraftAttachment.id).all())
+    return [{"id": a.id, "filename": a.filename, "kind": a.kind, "size_bytes": a.size_bytes,
+             "uploaded_at": a.uploaded_at.isoformat() if a.uploaded_at else None} for a in rows]
+
+
+@router.post("/drafts/{draft_id}/attachments")
+def add_draft_attachment(draft_id: int, file: UploadFile = File(...), kind: str = "other",
+                         db: Session = Depends(get_db), user: User = Depends(require_author)):
+    import shutil
+    from pathlib import Path
+    from ..config import settings
+    draft = _get_draft(db, draft_id)
+    dest_dir = Path(settings.ATTACHMENTS_DIR) / "drafts" / str(draft.id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "document").name
+    dest = dest_dir / safe_name
+    with open(dest, "wb") as out:
+        shutil.copyfileobj(file.file, out)
+    att = DraftAttachment(
+        draft_id=draft.id, filename=safe_name, path=str(dest.resolve()),
+        kind=kind if kind in ("amendment", "annexure", "signed", "other") else "other",
+        size_bytes=dest.stat().st_size, uploaded_by_id=user.id,
+    )
+    db.add(att)
+    db.flush()
+    log_action(db, "contract_draft", draft.id, "ADD_ATTACHMENT", user_id=user.id, new_value=safe_name)
+    db.commit()
+    return {"id": att.id, "filename": att.filename, "kind": att.kind}
+
+
+@router.get("/drafts/{draft_id}/attachments/{attachment_id}/file")
+def download_draft_attachment(draft_id: int, attachment_id: int, db: Session = Depends(get_db),
+                              _: User = Depends(require_viewer)):
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    att = db.get(DraftAttachment, attachment_id)
+    if att is None or att.draft_id != draft_id or att.deleted_at is not None or not Path(att.path).exists():
+        raise HTTPException(404, "Attachment not found")
+    return FileResponse(att.path, filename=att.filename)
+
+
+@router.delete("/drafts/{draft_id}/attachments/{attachment_id}")
+def delete_draft_attachment(draft_id: int, attachment_id: int, db: Session = Depends(get_db),
+                            user: User = Depends(require_author)):
+    att = db.get(DraftAttachment, attachment_id)
+    if att is None or att.draft_id != draft_id or att.deleted_at is not None:
+        raise HTTPException(404, "Attachment not found")
+    att.deleted_at = datetime.now(timezone.utc)
+    log_action(db, "contract_draft", draft_id, "DELETE_ATTACHMENT", user_id=user.id)
     db.commit()
     return {"ok": True}
 
@@ -760,6 +825,7 @@ def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = De
     db.add(contract)
     db.flush()
     draft.contract_id = contract.sr_no
+    _apply_draft_tags_and_attachments(db, draft, contract, fields, user)
     log_action(db, "contract", contract.sr_no, "AUTHORED_FINALIZE", user_id=user.id,
                new_value=f"From authored draft #{draft.id}")
     log_action(db, "contract_draft", draft.id, "FINALIZE", user_id=user.id,
@@ -767,6 +833,23 @@ def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = De
     db.commit()
     return {"contract_id": contract.sr_no, "status": contract.status.value,
             "message": "Draft finalized — complete validation to publish into the register."}
+
+
+def _apply_draft_tags_and_attachments(db, draft, contract, fields, user) -> None:
+    """Carry a draft's tags and attachments onto the finalized contract (3.15)."""
+    tag_ids = fields.get("tag_ids") or []
+    if isinstance(tag_ids, list) and tag_ids:
+        tags = db.query(Tag).filter(Tag.id.in_([int(t) for t in tag_ids if str(t).isdigit()])).all()
+        for tag in tags:
+            if tag not in contract.tags:
+                contract.tags.append(tag)
+    atts = (db.query(DraftAttachment)
+            .filter(DraftAttachment.draft_id == draft.id, DraftAttachment.deleted_at.is_(None)).all())
+    for a in atts:
+        db.add(ContractAttachment(
+            contract_id=contract.sr_no, filename=a.filename, path=a.path,
+            kind=a.kind, size_bytes=a.size_bytes, uploaded_by_id=a.uploaded_by_id,
+        ))
 
 
 # ---------------------------------------------------------------------------

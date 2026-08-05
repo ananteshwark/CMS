@@ -642,6 +642,22 @@ class ContractDraft(Base):
     )
 
 
+class DraftAttachment(Base):
+    """A supporting document attached while a contract is being authored; migrated
+    to a ContractAttachment when the draft is finalized (3.15)."""
+    __tablename__ = "draft_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(512))
+    path: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(50), default="other")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class DraftVersion(Base):
     """An autosaved snapshot of a draft's document + fields, for history/diff/restore."""
     __tablename__ = "draft_versions"
