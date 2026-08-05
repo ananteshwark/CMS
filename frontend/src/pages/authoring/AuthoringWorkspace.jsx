@@ -131,6 +131,23 @@ export default function AuthoringWorkspace() {
     if (editor) editor.setEditable(!draft?.contract_id && !preview)
   }, [editor, draft, preview])
 
+  // Accessibility: Escape closes the top-most open modal / exits fullscreen.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (signOpen) setSignOpen(false)
+      else if (shareOpen) setShareOpen(false)
+      else if (commentsOpen) setCommentsOpen(false)
+      else if (refsOpen) setRefsOpen(false)
+      else if (clausePanel) setClausePanel(false)
+      else if (review) setReview(null)
+      else if (showVersions) setShowVersions(false)
+      else if (fullscreen) setFullscreen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const load = useCallback(() => {
     api.get(`/authoring/drafts/${id}`).then((d) => {
       setDraft(d)
@@ -600,7 +617,7 @@ export default function AuthoringWorkspace() {
             <span className="hint">clause-aware · bound values are chips</span>
             <span className="spacer" />
             <button className={`secondary${showOutline ? ' active' : ''}`} title="Toggle clause outline" onClick={() => setShowOutline((s) => !s)}>☰ Outline</button>
-            <button className="secondary" title="Collapse fields" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>
+            <button className="secondary" title="Collapse fields" aria-label="Collapse fields pane" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>
           </div>
           <div className="doc-with-gutter">
             {showOutline && (
@@ -627,7 +644,7 @@ export default function AuthoringWorkspace() {
           <div className="toolbar" style={{ margin: '0 0 8px' }}>
             <strong>Data fields</strong>
             <span className="spacer" />
-            <button className="secondary" title="Collapse document" onClick={() => setCollapse(collapse === 'left' ? '' : 'left')}>⇤</button>
+            <button className="secondary" title="Collapse document" aria-label="Collapse document pane" onClick={() => setCollapse(collapse === 'left' ? '' : 'left')}>⇤</button>
           </div>
           <fieldset disabled={finalized} style={{ border: 0, padding: 0, margin: 0 }}>
             <label>Signing Entity</label>
@@ -720,7 +737,7 @@ export default function AuthoringWorkspace() {
 
       {signOpen && (
         <div className="modal-backdrop" onClick={() => setSignOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
             <h3>Send for signature</h3>
             {approvals && approvals.required.length > 0 && (
               <div className="card" style={{ background: approvals.satisfied ? '#f2f8f2' : '#fff6f4' }}>
@@ -804,7 +821,7 @@ export default function AuthoringWorkspace() {
 
       {shareOpen && (
         <div className="modal-backdrop" onClick={() => setShareOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
             <h3>Share for review</h3>
             <p className="hint">Generates a single-purpose, expiring, revocable link per recipient. Vendors need no account — the link is their access. Sharing again starts a new round and invalidates prior links.</p>
             <div className="split">
@@ -861,7 +878,7 @@ export default function AuthoringWorkspace() {
 
       {commentsOpen && (
         <div className="modal-backdrop" onClick={() => setCommentsOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
             <h3>Internal comments <span className="hint">— not shared with the vendor</span></h3>
             {comments.map((c) => (
               <div key={c.id} className="snippet" style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -883,7 +900,7 @@ export default function AuthoringWorkspace() {
 
       {refsOpen && (
         <div className="modal-backdrop" onClick={() => setRefsOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
             <h3>Defined terms &amp; cross-references</h3>
             {!refs && <p className="hint">Analyzing…</p>}
             {refs && (
@@ -928,7 +945,7 @@ export default function AuthoringWorkspace() {
 
       {clausePanel && (
         <div className="modal-backdrop" onClick={() => setClausePanel(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>Insert clause from library</h3>
             <p className="hint">Tip: drag a clause row onto the document to drop it exactly where you want it.</p>
             {clauseBlocks().length > 0 && (
@@ -982,7 +999,7 @@ export default function AuthoringWorkspace() {
 
       {review && (
         <div className="modal-backdrop" onClick={() => setReview(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>AI draft review <span className="hint">completeness {review.score}%</span></h3>
             <div className="progressbar" style={{ width: '100%' }}><div style={{ width: `${review.score}%` }} /></div>
             <div className="toolbar" style={{ margin: '10px 0' }}>
@@ -1027,7 +1044,7 @@ export default function AuthoringWorkspace() {
 
       {showVersions && (
         <div className="modal-backdrop" onClick={() => setShowVersions(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
             <h3>Version history</h3>
             <table className="grid">
               <thead><tr><th>Version</th><th>Note</th><th>When</th><th /></tr></thead>

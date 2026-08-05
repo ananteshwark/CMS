@@ -9,6 +9,22 @@ body {
 a { color: #1259a7; text-decoration: none; }
 a:hover { text-decoration: underline; }
 
+/* Accessibility: a clear keyboard focus indicator for all interactive elements,
+   and respect reduced-motion preferences. */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible {
+  outline: 3px solid #1a73e8;
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
 .layout { display: flex; min-height: 100vh; }
 .sidebar {
   width: 220px; background: #14263c; color: #cfd9e4; padding: 16px 0;
