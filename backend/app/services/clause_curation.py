@@ -50,16 +50,24 @@ def _tidy(text: str) -> str:
 
 def curate_library(
     db: Session, clause_type: str | None = None, top_n: int = TOP_N,
-    use_ai: bool | None = None, refresh: bool = False,
+    use_ai: bool | None = None, refresh: bool = False, compact: bool = True,
+    polish: bool = True,
 ) -> dict:
-    """Mark the top-`top_n` most-used versions per clause type as curated and
-    (re)generate their polished text. Returns summary counts. Does not commit."""
+    """Keep only the top-`top_n` most-used versions per clause type: mark them
+    curated, (re)generate their polished text, and — when `compact` is set —
+    retire every other version so the library holds at most `top_n` per clause.
+
+    Retiring is a soft-delete (``deleted_at``): the version disappears from the
+    library and from insertion, but its row and usage history are preserved.
+    Returns summary counts. Does not commit."""
+    from datetime import datetime, timezone
     entries_q = db.query(ClauseLibraryEntry).filter(ClauseLibraryEntry.deleted_at.is_(None))
     if clause_type:
         entries_q = entries_q.filter(ClauseLibraryEntry.clause_type == clause_type)
     entries = entries_q.all()
 
-    n_entries = n_curated = n_polished = 0
+    n_entries = n_curated = n_polished = n_retired = 0
+    now = datetime.now(timezone.utc)
     for entry in entries:
         active = [v for v in entry.versions if v.deleted_at is None]
         if not active:
@@ -69,14 +77,22 @@ def curate_library(
         top = ranked[:top_n]
         top_ids = {v.id for v in top}
         for v in active:
-            if v.id not in top_ids and (v.is_curated or v.curated_rank is not None):
+            if v.id in top_ids:
+                continue
+            if compact:
+                # Retire the surplus version so only top_n remain per clause.
+                v.deleted_at = now
+                v.is_curated = False
+                v.curated_rank = None
+                n_retired += 1
+            elif v.is_curated or v.curated_rank is not None:
                 v.is_curated = False
                 v.curated_rank = None
         for rank, v in enumerate(top, 1):
             v.is_curated = True
             v.curated_rank = rank
             n_curated += 1
-            if refresh or not v.polished_text:
+            if polish and (refresh or not v.polished_text):
                 v.polished_text = polish_text(db, v.text, entry.clause_type, use_ai=use_ai)
                 n_polished += 1
-    return {"entries": n_entries, "curated": n_curated, "polished": n_polished}
+    return {"entries": n_entries, "curated": n_curated, "polished": n_polished, "retired": n_retired}

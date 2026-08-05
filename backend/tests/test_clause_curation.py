@@ -27,6 +27,11 @@ def test_curate_marks_top_and_polishes(client, admin_headers):
     res = client.post("/api/clauses/curate", headers=admin_headers,
                       json={"clause_type": "Warranty"}).json()
     assert res["curated"] == 5 and res["polished"] == 5
+    assert res["retired"] == 2   # 7 seeded, 2 beyond the top-5 retired
+
+    # only 5 versions remain visible in the library for this clause type
+    remaining = client.get("/api/clauses?clause_type=Warranty", headers=admin_headers).json()
+    assert len(remaining) == 5
 
     curated = client.get("/api/clauses/curated?clause_type=Warranty", headers=admin_headers).json()
     assert len(curated) == 5
@@ -51,3 +56,40 @@ def test_curate_all_backfills_library(client, admin_headers):
     res = client.post("/api/clauses/curate", headers=admin_headers, json={}).json()
     # whole-library curation touches every clause type seeded above
     assert res["entries"] >= 1 and res["curated"] >= 1
+
+
+def test_autolearn_keeps_clause_capped_at_five(client, admin_headers):
+    """Validating contracts that each add a distinct Indemnity variant never grows
+    the Indemnity clause beyond 5 visible versions."""
+    from datetime import date, timedelta
+    import uuid
+    from app.database import SessionLocal
+    from app.models import Contract, ContractStatus, Department
+
+    variants = [
+        "The vendor shall indemnify the company against third-party IP claims.",
+        "The supplier indemnifies the buyer for personal injury and property damage.",
+        "Each party indemnifies the other for its own negligence and wilful misconduct.",
+        "The contractor shall hold harmless the client from regulatory penalties.",
+        "The vendor indemnifies the company for data-protection breaches it causes.",
+        "The seller indemnifies the purchaser against defective-product liability.",
+        "The licensor indemnifies the licensee for infringement of the licensed marks.",
+    ]
+    db = SessionLocal()
+    dept = Department(name=f"CapDept-{uuid.uuid4().hex[:6]}"); db.add(dept); db.flush()
+    srs = []
+    for i, text in enumerate(variants):
+        c = Contract(signing_entity="Inventurus", vendor_name_raw=f"CapV{i}",
+                     start_date=date.today(), end_date=date.today() + timedelta(days=365),
+                     department_id=dept.id, contract_service="svc", po_number=f"PO-CAP-{i}",
+                     status=ContractStatus.PENDING_VALIDATION, raw_extracted={}, confidence={},
+                     extracted_text=f"1. Indemnity. {text}")
+        db.add(c); db.flush(); srs.append(c.sr_no)
+    db.commit(); db.close()
+
+    for sr in srs:
+        client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+
+    rows = client.get("/api/clauses?clause_type=Indemnity", headers=admin_headers).json()
+    indemnity = [r for r in rows if r["clause_type"] == "Indemnity"]
+    assert len(indemnity) <= 5

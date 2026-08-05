@@ -108,11 +108,18 @@ def _autolearn_clauses(db: Session, contract: Contract) -> None:
     it grows automatically (deterministic segmentation; controlled by a setting)."""
     try:
         from ..services.settings_store import get_setting
-        from ..services.clauses import learn_from_contract
+        from ..services.clauses import learn_from_contract, segment_and_classify
         if (get_setting(db, "clause_autolearn") or "true") == "false":
             return
-        if contract.extracted_text:
-            learn_from_contract(db, contract, use_ai=False)
+        if not contract.extracted_text:
+            return
+        learn_from_contract(db, contract, use_ai=False)
+        # Keep each touched clause type capped at 5 most-used versions (retire the
+        # rest). Deterministic + no AI polish so it stays fast on the request path.
+        from ..services.clause_curation import curate_library
+        types = {c["clause_type"] for c in segment_and_classify(contract.extracted_text)}
+        for ct in types:
+            curate_library(db, clause_type=ct, compact=True, polish=False)
     except Exception:  # never block validation on library upkeep
         pass
 

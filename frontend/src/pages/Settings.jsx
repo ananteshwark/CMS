@@ -1078,26 +1078,36 @@ function AuthoringPromptEditor({ onSaved, onError }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.name, catalog])
 
-  async function save() {
-    try { await api.post('/settings/prompts', { name, content, activate: true }); await reload(); onSaved() }
+  async function save(value) {
+    try { await api.post('/settings/prompts', { name, content: value, activate: true }); await reload(); setContent(''); onSaved() }
     catch (e) { onError(e.message) }
   }
 
   const placeholders = current?.placeholders || []
-  const dirty = current && content !== current.content
+  // Always show text: the edited buffer, else the active/default prompt.
+  const shown = content || current?.content || current?.default || ''
+  const dirty = current && content !== '' && content !== current.content
+  if (catalog.length === 0) {
+    return (
+      <p className="hint">
+        Couldn't load the prompt list. Reload the page; if it stays blank the backend may be an
+        older build without <code>/api/settings/prompt-catalog</code> — redeploy the backend.
+      </p>
+    )
+  }
   return (
     <div>
       <div className="toolbar" style={{ margin: '0 0 8px' }}>
         <label style={{ margin: 0 }}>Prompt</label>
-        <select value={name} onChange={(e) => setName(e.target.value)}>
+        <select value={name} onChange={(e) => { setName(e.target.value); setContent('') }}>
           {catalog.map((c) => <option key={c.name} value={c.name}>{c.label}{c.customized ? ' — customized' : ''}</option>)}
         </select>
       </div>
       {current?.description && <p className="hint">{current.description}</p>}
       {placeholders.length > 0 && <p className="hint">Placeholders: {placeholders.map((p) => `{${p}}`).join(' ')}</p>}
-      <textarea rows={8} value={content} onChange={(e) => setContent(e.target.value)} style={{ fontFamily: 'monospace' }} />
+      <textarea rows={8} value={shown} onChange={(e) => setContent(e.target.value)} style={{ fontFamily: 'monospace' }} />
       <div className="toolbar" style={{ marginTop: 10 }}>
-        <button onClick={save} disabled={!dirty}>Save as new version</button>
+        <button onClick={() => save(shown)} disabled={!dirty}>Save as new version</button>
         <button className="secondary" onClick={() => current && setContent(current.default || '')}>Load default</button>
         {current?.customized && <span className="badge">customized</span>}
       </div>

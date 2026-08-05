@@ -37,6 +37,7 @@ class CurateRequest(BaseModel):
     clause_type: str | None = None   # omit to curate/backfill the whole library
     use_ai: bool | None = None       # None -> follow the configured AI setting
     refresh: bool = False            # re-polish versions that already have polished text
+    compact: bool = True             # retire versions beyond the top 5 (keep only 5)
 
 
 class NewVersion(BaseModel):
@@ -168,9 +169,10 @@ def curate(payload: CurateRequest, db: Session = Depends(get_db), user: User = D
     With no clause_type this backfills the entire existing library."""
     from ..services.clause_curation import curate_library
     result = curate_library(db, clause_type=payload.clause_type, use_ai=payload.use_ai,
-                            refresh=payload.refresh)
+                            refresh=payload.refresh, compact=payload.compact)
     log_action(db, "clause_library", 0, "CURATE", user_id=user.id,
-               new_value=f"{result['curated']} curated, {result['polished']} polished")
+               new_value=f"{result['curated']} curated, {result['polished']} polished, "
+                         f"{result.get('retired', 0)} retired")
     db.commit()
     return result
 

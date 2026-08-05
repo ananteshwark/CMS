@@ -89,7 +89,7 @@ export default function ClauseLibrary() {
     setMessage(`Curating top 5 clause versions${type ? ` for ${type}` : ' across the library'}${ai && ai.enabled ? ` and polishing with ${ai.model}` : ' (deterministic polish)'}…`)
     try {
       const r = await api.post('/clauses/curate', { clause_type: type || null })
-      setMessage(`Curated ${r.curated} version(s), polished ${r.polished}.`)
+      setMessage(`Kept top ${5} per clause: ${r.curated} curated, ${r.polished} polished, ${r.retired || 0} retired.`)
       loadStats(); reload()
     } catch (e) { setError(e.message) }
   }
@@ -125,9 +125,9 @@ export default function ClauseLibrary() {
             {curatedMode ? 'Show all versions' : 'Curated top 5'}
           </button>
           <span className="spacer" />
-          {canAuthor && <button className="secondary" onClick={curate}
-                                title="Mark the 5 most-used versions per clause type as curated and polish their text">
-            Curate &amp; polish{type ? ` ${type}` : ' all'}
+          {canAuthor && <button className="secondary" onClick={() => { if (confirm('Keep only the 5 most-used versions per clause type and retire the rest? Retired versions are hidden but their history is preserved.')) curate() }}
+                                title="Keep the 5 most-used versions per clause type (retire the rest) and AI-polish them">
+            Compact to 5 &amp; polish{type ? ` ${type}` : ' all'}
           </button>}
           {canAuthor && <button className="secondary" onClick={findDuplicates}
                                 title="Find near-duplicate versions (embedding similarity) to merge">
