@@ -30,7 +30,15 @@ mkdir -p "$APP.bak.$STAMP/frontend"
 [ -d "$APP/frontend/dist" ]  && cp -a "$APP/frontend/dist"  "$APP.bak.$STAMP/frontend/" || true
 
 echo ">> copying backend + frontend/dist into place"
-rsync -a --delete "$SRC/backend/"       "$APP/backend/"
+# NEVER let --delete remove runtime state that isn't in the code bundle
+# (virtualenv, secrets, uploaded files, data, logs). This is what took the
+# service down once — excluding them makes the sync safe to repeat.
+rsync -a --delete \
+  --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env' \
+  --exclude '__pycache__/' --exclude '*.pyc' \
+  --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/' \
+  --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*' \
+  "$SRC/backend/" "$APP/backend/"
 mkdir -p "$APP/frontend/dist"
 rsync -a --delete "$SRC/frontend/dist/" "$APP/frontend/dist/"
 # node_modules is only needed if you ever rebuild on the box; copy when shipped.
