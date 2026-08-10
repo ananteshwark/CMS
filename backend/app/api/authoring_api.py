@@ -242,20 +242,32 @@ def create_draft(payload: DraftCreate, db: Session = Depends(get_db), user: User
         src = db.get(Contract, payload.source_contract_id)
         if src is None or src.deleted_at is not None:
             raise HTTPException(404, "Source contract not found")
-        fields = authoring.clear_instance_fields(authoring.fields_from_contract(src))
+        # Renewals roll the term forward (keep tenure); plain copies clear dates.
+        if (payload.link_as or "").lower() == "renewal":
+            fields = authoring.renewal_fields_from_contract(src)
+        else:
+            fields = authoring.clear_instance_fields(authoring.fields_from_contract(src))
         contract_type = contract_type or src.contract_type
         vendor_id = src.vendor_id
         department_id = src.department_id
         source_contract_id = src.sr_no
-        # Clone the authored document if the source was authored; else scaffold.
+        # Clone the authored document if the source was authored; otherwise rebuild
+        # an editable document from its extracted text so the content/structure
+        # matches the original instead of a blank scaffold.
         src_draft = (
             db.query(ContractDraft)
             .filter(ContractDraft.contract_id == src.sr_no, ContractDraft.document.isnot(None))
             .order_by(ContractDraft.id.desc())
             .first()
         )
-        document = src_draft.document if src_draft else authoring.scaffold_document(contract_type)
-        title = title or f"Copy of contract #{src.sr_no}"
+        if src_draft:
+            document = src_draft.document
+        elif src.extracted_text:
+            document = authoring.document_from_text(src.extracted_text)
+        else:
+            document = authoring.scaffold_document(contract_type)
+        title = title or (f"Renewal of #{src.sr_no}" if (payload.link_as or "").lower() == "renewal"
+                          else f"Copy of contract #{src.sr_no}")
 
     elif origin == "template":
         if not payload.template_id:

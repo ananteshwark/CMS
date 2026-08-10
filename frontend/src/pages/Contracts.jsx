@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 
 export default function Contracts() {
-  const { canValidate } = useAuth()
+  const { canValidate, canAuthor } = useAuth()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const init = (k) => searchParams.get(k) || ''
   const [data, setData] = useState({ total: 0, items: [] })
@@ -86,6 +87,13 @@ export default function Contracts() {
     try {
       await api.del(`/saved-filters/${id}`)
       loadSaved()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function renew(srNo) {
+    try {
+      const d = await api.post('/authoring/drafts', { origin: 'duplicate', source_contract_id: srNo, link_as: 'renewal' })
+      navigate(`/authoring/drafts/${d.id}`)
     } catch (e) { setError(e.message) }
   }
 
@@ -187,7 +195,12 @@ export default function Contracts() {
               <td>{c.contract_value != null ? c.contract_value.toLocaleString('en-IN') : '—'}</td>
               <td><span className={`badge ${c.status}`}>{c.status}</span></td>
               <td><span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span></td>
-              <td><Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link></td>
+              <td>
+                <div className="toolbar" style={{ margin: 0 }}>
+                  <Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link>
+                  {canAuthor && <button className="secondary" onClick={() => renew(c.sr_no)} title="Open a renewal copy in the editor with the term rolled forward">Renew</button>}
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>

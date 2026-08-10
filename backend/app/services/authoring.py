@@ -9,7 +9,8 @@ authoring workspace.
 """
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, timedelta
 
 from .dates import derive_dates, normalize_tenure, tenure_from_dates
 
@@ -465,3 +466,87 @@ def clear_instance_fields(fields: dict) -> dict:
     for f in INSTANCE_FIELDS:
         fields[f] = None
     return recompute_fields(fields)
+
+
+def renewal_fields_from_contract(contract) -> dict:
+    """Clone a contract's fields for a RENEWAL: keep the same tenure and roll the
+    term forward (new start = day after the old end date, new end = start +
+    tenure), clearing only one-off values (PO, value, signatures)."""
+    fields = fields_from_contract(contract)
+    old_end = _parse_date(fields.get("end_date"))
+    if old_end:
+        fields["start_date"] = (old_end + timedelta(days=1)).isoformat()
+    fields["end_date"] = None  # recompute derives it from the new start + tenure
+    for f in ("po_number", "contract_value", "iks_signing_authority", "vendor_signing_authority"):
+        fields[f] = None
+    recompute_fields(fields)
+    return fields
+
+
+# ---------------------------------------------------------------------------
+# Rebuild an editable document from a contract's extracted text
+# ---------------------------------------------------------------------------
+
+def _looks_like_heading(line: str) -> bool:
+    s = (line or "").strip()
+    if not s or len(s) > 70:
+        return False
+    if re.match(r"^\d+(\.\d+)*[.)]\s+\S", s):                       # "1. Title", "2.1 Title"
+        return True
+    if re.match(r"^(SECTION|ARTICLE|CLAUSE|SCHEDULE|EXHIBIT|ANNEXURE|APPENDIX)\b", s, re.I):
+        return True
+    letters = [c for c in s if c.isalpha()]
+    if letters and all(c.isupper() for c in letters) and len(s.split()) <= 8:  # ALL CAPS short line
+        return True
+    return False
+
+
+def _is_bullet(line: str) -> bool:
+    return bool(re.match(r"^\s*[-*•·]\s+\S", line or ""))
+
+
+def document_from_text(text: str) -> dict:
+    """Best-effort TipTap document from a contract's extracted text, preserving
+    its heading / paragraph / bullet structure (full visual fidelity — fonts,
+    bold, tables — cannot be recovered from plain text)."""
+    if not text or not text.strip():
+        return scaffold_document(None)
+    content: list[dict] = []
+
+    def _para_node(txt):
+        return {"type": "paragraph", "content": [{"type": "text", "text": txt}]}
+
+    def flush_para(buf):
+        if not buf:
+            return
+        first = buf[0].strip()
+        if _looks_like_heading(first):
+            content.append({"type": "heading", "attrs": {"level": 2},
+                            "content": [{"type": "text", "text": first}]})
+            rest = " ".join(ln.strip() for ln in buf[1:])
+            if rest.strip():
+                content.append(_para_node(rest))
+        else:
+            content.append(_para_node(" ".join(ln.strip() for ln in buf)))
+
+    def flush_bullets(buf):
+        if not buf:
+            return
+        items = [{"type": "listItem", "content": [_para_node(re.sub(r"^\s*[-*•·]\s+", "", ln).strip())]}
+                 for ln in buf]
+        content.append({"type": "bulletList", "content": items})
+
+    for raw in re.split(r"\n\s*\n", text):
+        lines = [ln for ln in raw.split("\n") if ln.strip()]
+        para_buf: list[str] = []
+        bullet_buf: list[str] = []
+        for ln in lines:
+            if _is_bullet(ln):
+                flush_para(para_buf); para_buf = []
+                bullet_buf.append(ln)
+            else:
+                flush_bullets(bullet_buf); bullet_buf = []
+                para_buf.append(ln)
+        flush_bullets(bullet_buf)
+        flush_para(para_buf)
+    return {"type": "doc", "content": content or [{"type": "paragraph"}]}

@@ -97,15 +97,14 @@ class TestAuthoringApi:
                        status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
         db.add(src); db.commit(); src_sr, vid = src.sr_no, vendor.id; db.close()
 
-        d = self._create(client, admin_headers, origin="duplicate", source_contract_id=src_sr,
-                         link_as="renewal")
+        # Plain duplicate (not a renewal) clears the instance-specific values.
+        d = self._create(client, admin_headers, origin="duplicate", source_contract_id=src_sr)
         assert d["fields"]["signing_entity"] == "TruBridge"   # kept
         assert d["fields"]["po_number"] is None               # cleared
         assert d["fields"]["contract_value"] is None          # cleared
         assert d["fields"]["start_date"] is None              # cleared
         assert d["vendor_id"] == vid
         assert d["source_contract_id"] == src_sr
-        assert d["link_as"] == "renewal"
 
     def test_template_create_instantiate_and_promote(self, client, admin_headers):
         # Create a template, author a draft from it, then promote a draft back.
