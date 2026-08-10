@@ -65,7 +65,7 @@ nginx -s reload 2>/dev/null || systemctl reload nginx || true
 
 echo ">> verifying new backend routes"
 fail=0
-for p in /api/clauses/curated /api/clauses/curate /api/settings/prompt-catalog /api/authoring/field-policy; do
+for p in /api/clauses/curated /api/clauses/curate /api/settings/prompt-catalog /api/settings/page-access /api/authoring/field-policy; do
   if curl -fsS "http://localhost:${PORT}/openapi.json" | grep -q "$p"; then
     echo "   OK   $p"
   else
