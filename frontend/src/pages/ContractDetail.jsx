@@ -24,10 +24,14 @@ function highlightSegments(text, flagged) {
   return segs
 }
 
-// Left pane: the actual contract document text, with clauses that are not in the
-// company's favour highlighted (hover for the reason).
-function ContractDocument({ srNo, contractLink, onPreview }) {
+// Left pane: the contract document with risk-flagged sections highlighted inline;
+// hovering a highlight shows the risk details. A toggle shows the original file.
+function ContractDocument({ srNo, contractLink }) {
   const [data, setData] = useState(null)
+  const [view, setView] = useState('risks')   // 'risks' | 'original'
+  const [fileUrl, setFileUrl] = useState(null)
+  const [tip, setTip] = useState(null)         // { reasons, clause_type, x, y }
+
   useEffect(() => {
     let alive = true
     api.get(`/contracts/${srNo}/clause-risk`).then((d) => { if (alive) setData(d) })
@@ -35,33 +39,63 @@ function ContractDocument({ srNo, contractLink, onPreview }) {
     return () => { alive = false }
   }, [srNo])
 
+  // Load the original file (with auth) only when the user switches to it.
+  useEffect(() => {
+    let url = null
+    if (view === 'original' && contractLink && !fileUrl) {
+      api.blobUrl(`/contracts/${srNo}/file`).then(({ url: u }) => { url = u; setFileUrl(u) }).catch(() => {})
+    }
+    return () => { if (url) URL.revokeObjectURL(url) }
+  }, [view, contractLink, srNo, fileUrl])
+
   const flagged = data?.flagged || []
   const segs = data ? highlightSegments(data.text || '', flagged) : []
+  const showTip = (e, f) => setTip({ reasons: f.reasons, clause_type: f.clause_type, x: e.clientX, y: e.clientY })
+
   return (
     <div>
       <div className="toolbar" style={{ marginTop: 0 }}>
         <h3 style={{ margin: 0 }}>Contract document</h3>
         <span className="spacer" />
-        {flagged.length > 0 && <span className="badge REJECTED" title="Clauses not in the company's favour">⚠ {flagged.length} clause(s) to review</span>}
-        {contractLink && <button className="secondary" style={{ padding: '2px 8px' }} onClick={() => onPreview(`/contracts/${srNo}/file`, contractLink.split('/').pop())}>Original file</button>}
+        {flagged.length > 0 && <span className="badge REJECTED" title="Clauses not in the company's favour">⚠ {flagged.length} risk(s)</span>}
+        <button className={`secondary${view === 'risks' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('risks')}>Risks</button>
+        {contractLink && <button className={`secondary${view === 'original' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('original')}>Original file</button>}
       </div>
-      {!data && <p className="hint">Loading document…</p>}
-      {data && !(data.text || '').trim() && <p className="hint">No extracted text for this contract{contractLink ? ' — use “Original file” to view the source document.' : '.'}</p>}
-      {data && (data.text || '').trim() && (
-        <div className="doc-render">
-          {segs.map((s, i) => s.flag
-            ? <mark key={i} className="risk-flag" title={`Not in the company's favour — ${s.flag.reasons.join('; ')}`}>{s.text}</mark>
-            : <span key={i}>{s.text}</span>)}
-        </div>
+
+      {view === 'original' && contractLink && (
+        fileUrl
+          ? <iframe src={fileUrl} title="Original document" style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
+          : <p className="hint">Loading original file…</p>
       )}
-      {flagged.length > 0 && (
-        <div className="card" style={{ background: '#fff6f4', marginTop: 10 }}>
-          <strong>Clauses not in the company's favour ({flagged.length})</strong>
-          <ul style={{ margin: '6px 0 0' }}>
-            {flagged.map((f, i) => (
-              <li key={i} className="hint"><b>{f.clause_type}</b>: {f.reasons.join('; ')}</li>
-            ))}
-          </ul>
+
+      {view === 'risks' && (
+        <>
+          {!data && <p className="hint">Loading document…</p>}
+          {data && !(data.text || '').trim() && <p className="hint">No extracted text for this contract{contractLink ? ' — use “Original file” to view the source document.' : '.'}</p>}
+          {data && (data.text || '').trim() && (
+            <div className="doc-render" onMouseLeave={() => setTip(null)}>
+              {segs.map((s, i) => s.flag
+                ? <mark key={i} className="risk-flag"
+                        onMouseEnter={(e) => showTip(e, s.flag)} onMouseMove={(e) => showTip(e, s.flag)} onMouseLeave={() => setTip(null)}>{s.text}</mark>
+                : <span key={i}>{s.text}</span>)}
+            </div>
+          )}
+          {flagged.length > 0 && (
+            <div className="card" style={{ background: '#fff6f4', marginTop: 10 }}>
+              <strong>Clauses not in the company's favour ({flagged.length})</strong>
+              <ul style={{ margin: '6px 0 0' }}>
+                {flagged.map((f, i) => (<li key={i} className="hint"><b>{f.clause_type}</b>: {f.reasons.join('; ')}</li>))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      {tip && (
+        <div className="risk-tip" style={{ left: Math.min(tip.x + 14, window.innerWidth - 320), top: tip.y + 16 }}>
+          <strong>⚠ Not in the company's favour</strong>
+          <div className="hint" style={{ color: '#ffd7cf', marginTop: 2 }}>{tip.clause_type}</div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>{tip.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
         </div>
       )}
     </div>
@@ -322,6 +356,9 @@ export default function ContractDetail() {
 
   return (
     <div>
+      <div className="toolbar" style={{ marginTop: 0 }}>
+        <button className="secondary" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/contracts'))}>← Back</button>
+      </div>
       <h2>
         Contract #{c.sr_no}{' '}
         <span className={`badge ${c.status}`}>{c.status}</span>{' '}
@@ -373,7 +410,7 @@ export default function ContractDetail() {
 
       <div className="split">
         <div className="pane card">
-          <ContractDocument srNo={srNo} contractLink={c.contract_link} onPreview={openPreview} />
+          <ContractDocument srNo={srNo} contractLink={c.contract_link} />
         </div>
         <div className="pane card">
           <h3>Register fields</h3>

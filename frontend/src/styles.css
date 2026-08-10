@@ -201,6 +201,8 @@ button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bc
 .fmt-bar button { padding: 2px 8px; min-width: 28px; }
 .doc-render { white-space: pre-wrap; max-height: 70vh; overflow: auto; font-size: 13px; line-height: 1.5; border: 1px solid #e6ebf0; border-radius: 6px; padding: 10px; background: #fff; }
 mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #e0857a; border-radius: 2px; padding: 0 1px; cursor: help; }
+.risk-tip { position: fixed; z-index: 1000; width: 300px; max-height: 260px; overflow: auto; background: #2a1512; color: #fff; padding: 8px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,.28); pointer-events: none; }
+.risk-tip strong { color: #ffb4a6; }
 .detail-below { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-top: 12px; }
 @media (max-width: 900px) { .detail-below { grid-template-columns: 1fr; } }
 .missing-banner { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: #fff6f4; border: 1px solid #f2c4bb; border-radius: 6px; padding: 6px 8px; margin: 0 0 8px; }

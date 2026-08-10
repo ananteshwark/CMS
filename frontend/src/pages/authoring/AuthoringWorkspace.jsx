@@ -723,7 +723,7 @@ export default function AuthoringWorkspace() {
           <div className="clauses-dock-list">
             {clauseRows.map((v) => (
               <div key={v.id} className="clause-dock-item" draggable onDragStart={(e) => onClauseDragStart(e, v.id)}
-                   title="Drag onto the document, or click Insert">
+                   title={v.text || 'Drag onto the document, or click Insert'}>
                 <div className="clause-dock-head">
                   <span className="grip" aria-hidden>⠿</span>
                   <strong>{v.clause_type}</strong> <span className="hint">{v.label}</span>

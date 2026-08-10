@@ -12,7 +12,8 @@ export default function Contracts() {
   const [types, setTypes] = useState([])
   const [tags, setTags] = useState([])
   const [entities, setEntities] = useState([])
-  const [status, setStatus] = useState(init('status'))
+  // Default to the validated view unless the URL explicitly sets a status.
+  const [status, setStatus] = useState(searchParams.has('status') ? init('status') : 'VALIDATED')
   const [deptId, setDeptId] = useState(init('department_id'))
   const [ctype, setCtype] = useState(init('contract_type'))
   const [tagId, setTagId] = useState(init('tag_id'))
