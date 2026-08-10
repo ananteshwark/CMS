@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_admin
+from ..auth import require_admin, require_super_admin
 from ..database import get_db
 from ..models import (
     Contract,
@@ -93,7 +93,7 @@ def restore(payload: RetentionAction, db: Session = Depends(get_db), user: User 
 
 
 @router.post("/purge")
-def purge(payload: RetentionAction, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def purge(payload: RetentionAction, db: Session = Depends(get_db), user: User = Depends(require_super_admin)):
     """Permanently delete a soft-deleted record and its dependent rows. Guarded
     so a vendor/department still referenced by a live contract cannot be purged."""
     et, eid = payload.entity_type, payload.id

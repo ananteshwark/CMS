@@ -35,6 +35,8 @@ def utcnow() -> datetime:
 # ---------------------------------------------------------------------------
 
 class UserRole(str, enum.Enum):
+    # SUPER_ADMIN supersedes every role (all access, including deleting records).
+    SUPER_ADMIN = "SUPER_ADMIN"
     ADMIN = "ADMIN"
     VALIDATOR = "VALIDATOR"
     VIEWER = "VIEWER"

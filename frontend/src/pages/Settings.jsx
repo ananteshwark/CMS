@@ -132,6 +132,7 @@ export default function SettingsPage() {
   const [driveReport, setDriveReport] = useState(null)
   const [tags, setTags] = useState([])
   const [newTag, setNewTag] = useState({ name: '', color: '' })
+  const [pageAccess, setPageAccess] = useState(null)  // { pages, roles, access }
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -147,6 +148,7 @@ export default function SettingsPage() {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
+    api.get('/settings/page-access').then(setPageAccess).catch(() => {})
   }, [])
 
   useEffect(load, [load])
@@ -175,6 +177,24 @@ export default function SettingsPage() {
       await api.post('/settings/prompts', { content: newPrompt, activate: true })
       setMessage('New prompt version created and activated')
       load()
+    } catch (e) { setError(e.message) }
+  }
+
+  function togglePageRole(key, role) {
+    setPageAccess((pa) => {
+      if (!pa) return pa
+      const current = pa.access[key] || []
+      const next = current.includes(role) ? current.filter((r) => r !== role) : [...current, role]
+      return { ...pa, access: { ...pa.access, [key]: next } }
+    })
+  }
+
+  async function savePageAccess() {
+    setError(null)
+    try {
+      const res = await api.put('/settings/page-access', { access: pageAccess.access })
+      setPageAccess((pa) => ({ ...pa, access: res.access }))
+      setMessage('Page access saved')
     } catch (e) { setError(e.message) }
   }
 
@@ -1007,7 +1027,7 @@ export default function SettingsPage() {
                   <td>{u.email}</td>
                   <td>
                     <select value={u.role} onChange={(e) => updateUser(u.id, { role: e.target.value })}>
-                      <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
+                      <option>SUPER_ADMIN</option><option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
                     </select>
                   </td>
                   <td>
@@ -1036,11 +1056,52 @@ export default function SettingsPage() {
             <div className="toolbar">
               <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
               <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                <option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
+                <option>SUPER_ADMIN</option><option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
               </select>
               <button disabled={!newUser.email || newUser.password.length < 8} onClick={createUser}>Add user</button>
             </div>
           </div>
+        </div>
+
+        <div className="pane card">
+          <h3>Page access by role</h3>
+          <p className="hint">
+            Tick which roles may see each page in the navigation. SUPER_ADMIN always has
+            full access. This controls the menu; each API still enforces its own role checks.
+          </p>
+          {pageAccess ? (
+            <>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="grid">
+                  <thead>
+                    <tr>
+                      <th>Page</th>
+                      {pageAccess.roles.map((r) => <th key={r} style={{ textAlign: 'center' }}>{r}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageAccess.pages.map((p) => (
+                      <tr key={p.key}>
+                        <td>{p.label}</td>
+                        {pageAccess.roles.map((r) => (
+                          <td key={r} style={{ textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              checked={(pageAccess.access[p.key] || []).includes(r)}
+                              onChange={() => togglePageRole(p.key, r)}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="toolbar" style={{ marginTop: 10 }}>
+                <button onClick={savePageAccess}>Save page access</button>
+              </div>
+            </>
+          ) : <p className="hint">Loading…</p>}
         </div>
       </div>
 

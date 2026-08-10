@@ -44,3 +44,20 @@ def _token(client, email, password):
 @pytest.fixture
 def admin_headers(client):
     return {"Authorization": f"Bearer {_token(client, 'admin@example.com', 'adminpass123')}"}
+
+
+@pytest.fixture
+def super_admin_headers(client):
+    from app.auth import hash_password
+    from app.database import SessionLocal
+    from app.models import User, UserRole
+
+    db = SessionLocal()
+    if not db.query(User).filter(User.email == "super@example.com").first():
+        db.add(User(
+            email="super@example.com", name="Test Super Admin",
+            hashed_password=hash_password("superpass123"), role=UserRole.SUPER_ADMIN,
+        ))
+        db.commit()
+    db.close()
+    return {"Authorization": f"Bearer {_token(client, 'super@example.com', 'superpass123')}"}

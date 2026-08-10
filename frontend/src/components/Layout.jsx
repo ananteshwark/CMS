@@ -113,29 +113,32 @@ function AppVersion() {
 }
 
 export default function Layout({ children }) {
-  const { user, logout, isAdmin, canAuthor } = useAuth()
+  const { user, logout, isAdmin, canAuthor, canSeePage } = useAuth()
   const [showPw, setShowPw] = useState(false)
+  // A link renders only when the user's role satisfies BOTH the module-level
+  // permission (unchanged security posture) and the admin-configured page access.
+  const show = (key, roleOk = true) => roleOk && canSeePage(key)
   return (
     <div className="layout">
       <aside className="sidebar">
         <h1>Contract MS</h1>
         <nav>
-          <NavLink to="/" end>Dashboard</NavLink>
-          <NavLink to="/ingestion">Ingestion Log</NavLink>
-          <NavLink to="/validation">Validation Queue</NavLink>
-          <NavLink to="/duplicates">Duplicate Review</NavLink>
-          <NavLink to="/contracts">Contracts</NavLink>
-          {canAuthor && <NavLink to="/authoring/new">✎ Author contract</NavLink>}
-          {canAuthor && <NavLink to="/authoring/templates">Templates</NavLink>}
-          {canAuthor && <NavLink to="/authoring/clauses">Clause Library</NavLink>}
-          {canAuthor && <NavLink to="/authoring/inbox">Redline Inbox</NavLink>}
-          {canAuthor && <NavLink to="/authoring/signatures">Signatures</NavLink>}
-          <NavLink to="/vendors">Vendors</NavLink>
-          <NavLink to="/rules">Reminder Rules</NavLink>
-          <NavLink to="/reports">Reports</NavLink>
-          {isAdmin && <NavLink to="/audit">Audit Log</NavLink>}
-          {isAdmin && <NavLink to="/retention">Data Retention</NavLink>}
-          {isAdmin && <NavLink to="/settings">Admin Settings</NavLink>}
+          {show('dashboard') && <NavLink to="/" end>Dashboard</NavLink>}
+          {show('ingestion') && <NavLink to="/ingestion">Ingestion Log</NavLink>}
+          {show('validation') && <NavLink to="/validation">Validation Queue</NavLink>}
+          {show('duplicates') && <NavLink to="/duplicates">Duplicate Review</NavLink>}
+          {show('contracts') && <NavLink to="/contracts">Contracts</NavLink>}
+          {show('authoring', canAuthor) && <NavLink to="/authoring/new">✎ Author contract</NavLink>}
+          {show('templates', canAuthor) && <NavLink to="/authoring/templates">Templates</NavLink>}
+          {show('clauses', canAuthor) && <NavLink to="/authoring/clauses">Clause Library</NavLink>}
+          {show('redline', canAuthor) && <NavLink to="/authoring/inbox">Redline Inbox</NavLink>}
+          {show('signatures', canAuthor) && <NavLink to="/authoring/signatures">Signatures</NavLink>}
+          {show('vendors') && <NavLink to="/vendors">Vendors</NavLink>}
+          {show('rules') && <NavLink to="/rules">Reminder Rules</NavLink>}
+          {show('reports') && <NavLink to="/reports">Reports</NavLink>}
+          {show('audit', isAdmin) && <NavLink to="/audit">Audit Log</NavLink>}
+          {show('retention', isAdmin) && <NavLink to="/retention">Data Retention</NavLink>}
+          {show('settings', isAdmin) && <NavLink to="/settings">Admin Settings</NavLink>}
         </nav>
         <div className="userbox">
           <div>{user.name}</div>

@@ -29,9 +29,9 @@ class TestRetention:
         listed = client.get("/api/retention/deleted?entity_type=vendor", headers=admin_headers).json()
         assert all(it["id"] != vid for it in listed["items"])
 
-    def test_purge_vendor_removes_it(self, client, admin_headers):
+    def test_purge_vendor_removes_it(self, client, admin_headers, super_admin_headers):
         vid = self._deleted_vendor(client, admin_headers, "GonePurgeVendor")
-        r = client.post("/api/retention/purge", headers=admin_headers,
+        r = client.post("/api/retention/purge", headers=super_admin_headers,
                         json={"entity_type": "vendor", "id": vid})
         assert r.status_code == 200
         from app.database import SessionLocal
@@ -40,7 +40,7 @@ class TestRetention:
         assert db.get(Vendor, vid) is None
         db.close()
 
-    def test_purge_blocked_when_referenced_by_live_contract(self, client, admin_headers):
+    def test_purge_blocked_when_referenced_by_live_contract(self, client, admin_headers, super_admin_headers):
         vid = self._deleted_vendor(client, admin_headers, "BusyVendor")
         from app.database import SessionLocal
         from app.models import Contract, ContractStatus
@@ -48,11 +48,11 @@ class TestRetention:
         c = Contract(vendor_id=vid, vendor_name_raw="x", contract_service="svc",
                      status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
         db.add(c); db.commit(); db.close()
-        r = client.post("/api/retention/purge", headers=admin_headers,
+        r = client.post("/api/retention/purge", headers=super_admin_headers,
                         json={"entity_type": "vendor", "id": vid})
         assert r.status_code == 409
 
-    def test_purge_contract_cascades_children(self, client, admin_headers):
+    def test_purge_contract_cascades_children(self, client, admin_headers, super_admin_headers):
         from app.database import SessionLocal
         from app.models import Contract, ContractNote, ContractStatus
         db = SessionLocal()
@@ -62,7 +62,7 @@ class TestRetention:
         db.add(c); db.commit(); sr = c.sr_no
         db.add(ContractNote(contract_id=sr, body="note")); db.commit(); db.close()
 
-        r = client.post("/api/retention/purge", headers=admin_headers,
+        r = client.post("/api/retention/purge", headers=super_admin_headers,
                         json={"entity_type": "contract", "id": sr})
         assert r.status_code == 200
         db = SessionLocal()

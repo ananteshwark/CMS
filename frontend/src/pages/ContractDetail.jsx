@@ -105,7 +105,7 @@ function ContractDocument({ srNo, contractLink }) {
 export default function ContractDetail() {
   const { srNo } = useParams()
   const navigate = useNavigate()
-  const { canValidate, user, isAdmin } = useAuth()
+  const { canValidate, user, isAdmin, isSuperAdmin } = useAuth()
   const [c, setC] = useState(null)
   const [audit, setAudit] = useState([])
   const [reminderLog, setReminderLog] = useState([])
@@ -303,6 +303,15 @@ export default function ContractDetail() {
     } catch (e) { setError(e.message) }
   }
 
+  async function deleteContract() {
+    if (!confirm(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
+    setError(null)
+    try {
+      await api.del(`/contracts/${srNo}`)
+      navigate('/contracts')
+    } catch (e) { setError(e.message) }
+  }
+
   async function linkDocument() {
     const other = parseInt(linkSr, 10)
     if (!other) return
@@ -358,6 +367,10 @@ export default function ContractDetail() {
     <div>
       <div className="toolbar" style={{ marginTop: 0 }}>
         <button className="secondary" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/contracts'))}>← Back</button>
+        <span className="spacer" />
+        {isSuperAdmin && (
+          <button className="danger" onClick={deleteContract} title="Delete this contract (super admin only)">Delete contract</button>
+        )}
       </div>
       <h2>
         Contract #{c.sr_no}{' '}

@@ -75,6 +75,27 @@ def ensure_internal_entities() -> None:
         db.close()
 
 
+# Users that should always hold the top-level SUPER_ADMIN role. Promotion is
+# idempotent and only applies to an already-provisioned account (we never create
+# a login here) — safe to run on every boot.
+SUPER_ADMIN_EMAILS = ("ananteshwar.m@ikshealth.com",)
+
+
+def ensure_super_admins() -> None:
+    """Promote the designated operator account(s) to SUPER_ADMIN if present."""
+    from .models import User, UserRole
+    db = SessionLocal()
+    try:
+        for email in SUPER_ADMIN_EMAILS:
+            user = db.query(User).filter(User.email == email).first()
+            if user is not None and user.role != UserRole.SUPER_ADMIN:
+                user.role = UserRole.SUPER_ADMIN
+                db.commit()
+                log.info("Promoted %s to SUPER_ADMIN", email)
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -82,6 +103,7 @@ async def lifespan(app: FastAPI):
     run_migrations()
     ensure_default_prompt()
     ensure_internal_entities()
+    ensure_super_admins()
 
     # Reconcile the application version / build counter with the deployed commit
     # (auto-increments the build number when a new build is deployed).

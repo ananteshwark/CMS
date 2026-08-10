@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 
 export default function Contracts() {
-  const { canValidate, canAuthor } = useAuth()
+  const { canValidate, canAuthor, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const init = (k) => searchParams.get(k) || ''
@@ -94,6 +94,17 @@ export default function Contracts() {
     try {
       const d = await api.post('/authoring/drafts', { origin: 'duplicate', source_contract_id: srNo, link_as: 'renewal' })
       navigate(`/authoring/drafts/${d.id}`)
+    } catch (e) { setError(e.message) }
+  }
+
+  async function deleteContract(srNo) {
+    if (!confirm(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
+    setError(null)
+    try {
+      await api.del(`/contracts/${srNo}`)
+      const params = buildParams()
+      params.set('limit', PAGE); params.set('offset', page * PAGE)
+      setData(await api.get(`/contracts?${params}`))
     } catch (e) { setError(e.message) }
   }
 
@@ -199,6 +210,7 @@ export default function Contracts() {
                 <div className="toolbar" style={{ margin: 0 }}>
                   <Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link>
                   {canAuthor && <button className="secondary" onClick={() => renew(c.sr_no)} title="Open a renewal copy in the editor with the term rolled forward">Renew</button>}
+                  {isSuperAdmin && <button className="danger" onClick={() => deleteContract(c.sr_no)} title="Delete this contract (super admin only)">Delete</button>}
                 </div>
               </td>
             </tr>

@@ -279,3 +279,25 @@ def reset_email_template(name: str, db: Session = Depends(get_db), user: User = 
         log_action(db, "email_template", template.id, "RESET", user_id=user.id, field=name)
         db.commit()
     return {"name": name, "reset": True}
+
+
+# ---------------------------------------------------------------------------
+# Role-based page access ("role admin")
+# ---------------------------------------------------------------------------
+
+@router.get("/page-access")
+def get_page_access(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Page catalogue + effective role access. Readable by any signed-in user so
+    the navigation can filter itself to what the user's role may see."""
+    from ..services.page_access import PAGES, ROLES, get_config
+    return {"pages": PAGES, "roles": ROLES, "access": get_config(db)}
+
+
+@router.put("/page-access")
+def set_page_access(payload: dict, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Save the page→roles map. Admin (or super admin) only."""
+    from ..services.page_access import set_config
+    access = set_config(db, payload.get("access") or {})
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="page_access")
+    db.commit()
+    return {"access": access}

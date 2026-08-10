@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from ..audit import log_action, log_field_changes
-from ..auth import require_validator, require_viewer
+from ..auth import require_super_admin, require_validator, require_viewer
 from ..config import settings
 from ..database import get_db
 from ..models import (
@@ -703,6 +703,18 @@ def contract_clause_risk(sr_no: int, db: Session = Depends(get_db), _: User = De
     text = contract.extracted_text or ""
     flagged = analyze_contract_risk(text, db=db)
     return {"text": text, "flagged": flagged, "count": len(flagged)}
+
+
+@router.delete("/{sr_no}")
+def delete_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_super_admin)):
+    """Soft-delete a contract record (super admin only). Recoverable from Data
+    Retention until purged."""
+    contract = _get_contract(db, sr_no)
+    contract.deleted_at = datetime.now(timezone.utc)
+    log_action(db, "contract", sr_no, "DELETE", user_id=user.id,
+               old_value=contract.vendor_name_raw or (contract.vendor.name if contract.vendor else ""))
+    db.commit()
+    return {"ok": True, "sr_no": sr_no}
 
 
 @router.get("/{sr_no}/file")

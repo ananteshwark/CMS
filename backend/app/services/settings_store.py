@@ -26,6 +26,8 @@ INTERNAL_KEYS = {
     # Clause intelligence: managed via dedicated /clauses endpoints, not the
     # general settings form.
     "clause_taxonomy", "clause_learned_ids",
+    # Role-based page access: managed via /settings/page-access, not the form.
+    "page_access",
 }
 
 DEFAULTS = {

@@ -120,7 +120,7 @@ def run_migrations() -> None:
     # New enum labels for the pre-existing userrole type (Postgres native enum).
     # ALTER TYPE ... ADD VALUE cannot run inside a transaction, so use autocommit.
     if is_postgres:
-        for label in ("AUTHOR", "LEGAL", "APPROVER"):
+        for label in ("AUTHOR", "LEGAL", "APPROVER", "SUPER_ADMIN"):
             try:
                 with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
                     c.execute(text(f"ALTER TYPE userrole ADD VALUE IF NOT EXISTS '{label}'"))

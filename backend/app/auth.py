@@ -64,6 +64,9 @@ def get_current_user(
 
 def require_roles(*roles: UserRole):
     def checker(user: User = Depends(get_current_user)) -> User:
+        # SUPER_ADMIN supersedes every role gate.
+        if user.role == UserRole.SUPER_ADMIN:
+            return user
         if user.role not in roles:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
         return user
@@ -71,6 +74,8 @@ def require_roles(*roles: UserRole):
     return checker
 
 
+# Only the super admin (delete records, top-level administration).
+require_super_admin = require_roles(UserRole.SUPER_ADMIN)
 require_admin = require_roles(UserRole.ADMIN)
 require_validator = require_roles(UserRole.ADMIN, UserRole.VALIDATOR)
 # Everyone signed in (including the authoring roles) can read.
