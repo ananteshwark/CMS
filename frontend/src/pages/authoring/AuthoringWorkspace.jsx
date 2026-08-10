@@ -335,10 +335,15 @@ export default function AuthoringWorkspace() {
     } catch (e) { setError(e.message) }
   }
 
-  async function openClauses() {
-    setClausePanel(true)
-    if (taxonomy.length === 0) api.get('/clauses/taxonomy').then((r) => setTaxonomy(r.types)).catch(() => {})
-    loadClauses('')
+  function openClauses() {
+    setClausePanel((open) => {
+      const next = !open
+      if (next) {
+        if (taxonomy.length === 0) api.get('/clauses/taxonomy').then((r) => setTaxonomy(r.types)).catch(() => {})
+        loadClauses('')
+      }
+      return next
+    })
   }
   function loadClauses(t) {
     setClauseType(t)
@@ -377,10 +382,8 @@ export default function AuthoringWorkspace() {
   function onClauseDragStart(e, versionId) {
     e.dataTransfer.setData(CLAUSE_DND, JSON.stringify({ version_id: versionId }))
     e.dataTransfer.effectAllowed = 'copy'
-    // Close the picker AFTER dragstart finishes — removing the dragged row during
-    // the event would cancel the drag in some browsers. The timeout lets the
-    // browser capture the drag image first, then exposes the editor to drop onto.
-    setTimeout(() => setClausePanel(false), 0)
+    // The clauses panel is a persistent side panel, so it stays open during the
+    // drag — no need to close/expose anything.
   }
   // Keep the ProseMirror drop handler pointed at the current insert closure.
   dndInsertRef.current = async (versionId, index) => {
@@ -611,7 +614,7 @@ export default function AuthoringWorkspace() {
                 disabled={finalized || !editor || !editor.can().undo()} title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
         <button className="secondary" onClick={() => editor && editor.chain().focus().redo().run()}
                 disabled={finalized || !editor || !editor.can().redo()} title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>
-        <button className="secondary" onClick={openClauses} disabled={finalized}>Clauses</button>
+        <button className={`secondary${clausePanel ? ' active' : ''}`} onClick={openClauses} disabled={finalized}>Clauses</button>
         <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={openReferences}>References</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
@@ -629,6 +632,64 @@ export default function AuthoringWorkspace() {
       {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
       {finalized && <div className="success">Finalized into contract #{draft.contract_id} — this draft is read-only.</div>}
 
+      <div className="authoring-layout">
+      {clausePanel && (
+        <aside className="clauses-dock card">
+          <div className="toolbar" style={{ margin: '0 0 6px' }}>
+            <strong>Clauses</strong>
+            <span className="spacer" />
+            <button className="secondary" aria-label="Hide clauses panel" title="Hide" onClick={() => setClausePanel(false)}>×</button>
+          </div>
+          <p className="hint" style={{ marginTop: 0 }}>Drag a clause onto the document, or click Insert.</p>
+          {clauseBlocks().length > 0 && (
+            <div className="card" style={{ background: '#f7fafc', padding: 8 }}>
+              <strong>Swap an existing clause</strong>
+              <table className="grid" style={{ marginTop: 6 }}>
+                <tbody>
+                  {clauseBlocks().map((b) => (
+                    <tr key={b.index}>
+                      <td>{b.clauseType || 'Clause'} <span className="hint">(block {b.index})</span></td>
+                      <td>
+                        <select defaultValue="" onChange={(e) => { if (e.target.value && confirm('Swap this clause to the selected version?')) doSwap(b.index, e.target.value) }}>
+                          <option value="">swap to…</option>
+                          {clauseRows.filter((v) => v.clause_type === b.clauseType).map((v) => (
+                            <option key={v.id} value={v.id}>{v.label} · used {v.usage_count}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="toolbar" style={{ margin: '8px 0' }}>
+            <select value={clauseType} onChange={(e) => loadClauses(e.target.value)} style={{ width: '100%' }}>
+              <option value="">All types (most used)</option>
+              {taxonomy.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          <div className="clauses-dock-list">
+            {clauseRows.map((v) => (
+              <div key={v.id} className="clause-dock-item" draggable onDragStart={(e) => onClauseDragStart(e, v.id)}
+                   title="Drag onto the document, or click Insert">
+                <div className="clause-dock-head">
+                  <span className="grip" aria-hidden>⠿</span>
+                  <strong>{v.clause_type}</strong> <span className="hint">{v.label}</span>
+                  <span className="spacer" />
+                  <button className="secondary" style={{ padding: '1px 8px' }} onClick={() => insertClause({ version_id: v.id })}>Insert</button>
+                </div>
+                <div className="clause-dock-meta">
+                  <span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span>
+                  <span className="hint">{v.status} · used {v.usage_count}</span>
+                </div>
+              </div>
+            ))}
+            {clauseRows.length === 0 && <p className="hint">No clauses yet — build the library from the Clause Library page.</p>}
+          </div>
+        </aside>
+      )}
+      <div className="authoring-main">
       <div ref={splitRef} className={`authoring-split collapse-${collapse}`}
            style={collapse ? undefined : { gridTemplateColumns: `${splitPct}% 8px minmax(0,1fr)`, gap: 0 }}>
         <div className="pane doc-pane">
@@ -762,6 +823,8 @@ export default function AuthoringWorkspace() {
             </div>
           </fieldset>
         </div>
+      </div>
+      </div>
       </div>
 
       {signOpen && (
@@ -968,60 +1031,6 @@ export default function AuthoringWorkspace() {
               <button className="secondary" onClick={openReferences}>Re-scan</button>
               <button className="secondary" onClick={() => setRefsOpen(false)}>Close</button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {clausePanel && (
-        <div className="modal-backdrop" onClick={() => setClausePanel(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Insert clause from library</h3>
-            <p className="hint">Tip: drag a clause row onto the document to drop it exactly where you want it.</p>
-            {clauseBlocks().length > 0 && (
-              <div className="card" style={{ background: '#f7fafc' }}>
-                <strong>Swap an existing clause</strong>
-                <table className="grid" style={{ marginTop: 6 }}>
-                  <thead><tr><th>Clause in document</th><th>Swap to version</th></tr></thead>
-                  <tbody>
-                    {clauseBlocks().map((b) => (
-                      <tr key={b.index}>
-                        <td>{b.clauseType || 'Clause'} <span className="hint">(block {b.index})</span></td>
-                        <td>
-                          <select defaultValue="" onChange={(e) => { if (e.target.value && confirm('Swap this clause to the selected version?')) { doSwap(b.index, e.target.value); setClausePanel(false) } }}>
-                            <option value="">choose version…</option>
-                            {clauseRows.filter((v) => v.clause_type === b.clauseType).map((v) => (
-                              <option key={v.id} value={v.id}>{v.label} · {v.risk_posture.replace('_', ' ').toLowerCase()} · used {v.usage_count}</option>
-                            ))}
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="hint">Load a clause type below to populate its versions for swapping.</p>
-              </div>
-            )}
-            <div className="toolbar" style={{ margin: '0 0 8px' }}>
-              <select value={clauseType} onChange={(e) => loadClauses(e.target.value)}>
-                <option value="">All types (most used)</option>
-                {taxonomy.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
-            <table className="grid">
-              <thead><tr><th>Type</th><th>Ver</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
-              <tbody>
-                {clauseRows.map((v) => (
-                  <tr key={v.id} draggable onDragStart={(e) => onClauseDragStart(e, v.id)} title="Drag onto the document, or click Insert" style={{ cursor: 'grab' }}>
-                    <td>⠿ {v.clause_type}</td><td>{v.label}</td>
-                    <td><span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span></td>
-                    <td>{v.status}</td><td>{v.usage_count}</td>
-                    <td><button className="secondary" onClick={() => { insertClause({ version_id: v.id }); setClausePanel(false) }}>Insert</button></td>
-                  </tr>
-                ))}
-                {clauseRows.length === 0 && <tr><td colSpan="6" className="hint">No clauses yet — build the library from the Clause Library page.</td></tr>}
-              </tbody>
-            </table>
-            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setClausePanel(false)}>Close</button></div>
           </div>
         </div>
       )}

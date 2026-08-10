@@ -199,6 +199,15 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bcd6f5; }
 .fmt-bar { display: inline-flex; gap: 4px; margin-left: 8px; }
 .fmt-bar button { padding: 2px 8px; min-width: 28px; }
+.authoring-layout { display: flex; gap: 12px; align-items: flex-start; }
+.authoring-main { flex: 1; min-width: 0; }
+.clauses-dock { flex: 0 0 300px; max-height: 82vh; overflow: auto; position: sticky; top: 8px; padding: 10px; }
+.clauses-dock-list { display: flex; flex-direction: column; gap: 6px; }
+.clause-dock-item { border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; cursor: grab; background: #fff; }
+.clause-dock-item:hover { border-color: #bcd6f5; background: #f7fafc; }
+.clause-dock-head { display: flex; align-items: center; gap: 6px; }
+.clause-dock-head .grip { color: #9aa5b1; }
+.clause-dock-meta { margin-top: 3px; display: flex; gap: 8px; align-items: center; }
 .doc-with-gutter { display: flex; gap: 10px; align-items: flex-start; }
 .clause-gutter { flex: 0 0 190px; max-height: 70vh; overflow: auto; border-right: 1px solid #e6ebf0; padding-right: 6px; font-size: 12px; }
 .gutter-item { padding: 3px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
