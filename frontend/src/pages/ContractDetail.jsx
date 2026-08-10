@@ -3,6 +3,71 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 
+// Split the document text into plain + highlighted segments for each flagged
+// (not-in-the-company's-favour) clause. Overlapping ranges are skipped.
+function highlightSegments(text, flagged) {
+  const ranges = []
+  for (const f of flagged || []) {
+    const idx = (text || '').indexOf(f.text)
+    if (idx >= 0) ranges.push({ start: idx, end: idx + f.text.length, reasons: f.reasons, clause_type: f.clause_type })
+  }
+  ranges.sort((a, b) => a.start - b.start)
+  const segs = []
+  let pos = 0
+  for (const r of ranges) {
+    if (r.start < pos) continue
+    if (r.start > pos) segs.push({ text: text.slice(pos, r.start) })
+    segs.push({ text: text.slice(r.start, r.end), flag: r })
+    pos = r.end
+  }
+  if (pos < (text || '').length) segs.push({ text: text.slice(pos) })
+  return segs
+}
+
+// Left pane: the actual contract document text, with clauses that are not in the
+// company's favour highlighted (hover for the reason).
+function ContractDocument({ srNo, contractLink, onPreview }) {
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    let alive = true
+    api.get(`/contracts/${srNo}/clause-risk`).then((d) => { if (alive) setData(d) })
+      .catch(() => { if (alive) setData({ text: '', flagged: [] }) })
+    return () => { alive = false }
+  }, [srNo])
+
+  const flagged = data?.flagged || []
+  const segs = data ? highlightSegments(data.text || '', flagged) : []
+  return (
+    <div>
+      <div className="toolbar" style={{ marginTop: 0 }}>
+        <h3 style={{ margin: 0 }}>Contract document</h3>
+        <span className="spacer" />
+        {flagged.length > 0 && <span className="badge REJECTED" title="Clauses not in the company's favour">⚠ {flagged.length} clause(s) to review</span>}
+        {contractLink && <button className="secondary" style={{ padding: '2px 8px' }} onClick={() => onPreview(`/contracts/${srNo}/file`, contractLink.split('/').pop())}>Original file</button>}
+      </div>
+      {!data && <p className="hint">Loading document…</p>}
+      {data && !(data.text || '').trim() && <p className="hint">No extracted text for this contract{contractLink ? ' — use “Original file” to view the source document.' : '.'}</p>}
+      {data && (data.text || '').trim() && (
+        <div className="doc-render">
+          {segs.map((s, i) => s.flag
+            ? <mark key={i} className="risk-flag" title={`Not in the company's favour — ${s.flag.reasons.join('; ')}`}>{s.text}</mark>
+            : <span key={i}>{s.text}</span>)}
+        </div>
+      )}
+      {flagged.length > 0 && (
+        <div className="card" style={{ background: '#fff6f4', marginTop: 10 }}>
+          <strong>Clauses not in the company's favour ({flagged.length})</strong>
+          <ul style={{ margin: '6px 0 0' }}>
+            {flagged.map((f, i) => (
+              <li key={i} className="hint"><b>{f.clause_type}</b>: {f.reasons.join('; ')}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function ContractDetail() {
   const { srNo } = useParams()
   const navigate = useNavigate()
@@ -308,6 +373,9 @@ export default function ContractDetail() {
 
       <div className="split">
         <div className="pane card">
+          <ContractDocument srNo={srNo} contractLink={c.contract_link} onPreview={openPreview} />
+        </div>
+        <div className="pane card">
           <h3>Register fields</h3>
           <table className="grid">
             <tbody>
@@ -359,8 +427,9 @@ export default function ContractDetail() {
             </div>
           )}
         </div>
+      </div>
 
-        <div className="pane">
+      <div className="detail-below">
           <div className="card">
             <h3>Documents &amp; attachments</h3>
             <p className="hint">Primary document: {c.contract_link ? c.contract_link.split('/').pop() : '— none —'}</p>
@@ -617,7 +686,6 @@ export default function ContractDetail() {
             </table>
           </div>
         </div>
-      </div>
 
       <div className="card">
         <h3>Documents in this contract</h3>

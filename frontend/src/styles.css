@@ -199,6 +199,10 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bcd6f5; }
 .fmt-bar { display: inline-flex; gap: 4px; margin-left: 8px; }
 .fmt-bar button { padding: 2px 8px; min-width: 28px; }
+.doc-render { white-space: pre-wrap; max-height: 70vh; overflow: auto; font-size: 13px; line-height: 1.5; border: 1px solid #e6ebf0; border-radius: 6px; padding: 10px; background: #fff; }
+mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #e0857a; border-radius: 2px; padding: 0 1px; cursor: help; }
+.detail-below { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-top: 12px; }
+@media (max-width: 900px) { .detail-below { grid-template-columns: 1fr; } }
 .missing-banner { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: #fff6f4; border: 1px solid #f2c4bb; border-radius: 6px; padding: 6px 8px; margin: 0 0 8px; }
 .missing-title { font-weight: 600; color: #b5361f; font-size: 12px; }
 .missing-chip { border: 1px solid #e8b93b; background: #fff4e0; color: #8a5a00; border-radius: 12px; padding: 1px 9px; font-size: 12px; cursor: pointer; }

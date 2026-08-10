@@ -694,6 +694,17 @@ def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(re
     return out
 
 
+@router.get("/{sr_no}/clause-risk")
+def contract_clause_risk(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Clauses in the contract that are not in the company's favour, with reasons,
+    plus the document text so the page can highlight them inline."""
+    from ..services.contract_risk import analyze_contract_risk
+    contract = _get_contract(db, sr_no)
+    text = contract.extracted_text or ""
+    flagged = analyze_contract_risk(text, db=db)
+    return {"text": text, "flagged": flagged, "count": len(flagged)}
+
+
 @router.get("/{sr_no}/file")
 def get_contract_file(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     contract = _get_contract(db, sr_no)
