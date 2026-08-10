@@ -6,6 +6,9 @@ import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
 
+// Custom drag payload type for dragging a clause version onto the editor.
+const CLAUSE_DND = 'application/x-cms-clause'
+
 // Kind per register field, used to interpret an inline chip edit written back to
 // the form. Fields needing a structured picker (vendor/department) aren't here.
 const FIELD_KIND = {
@@ -83,10 +86,40 @@ export default function AuthoringWorkspace() {
   const loaded = useRef(false)
   const revRef = useRef(0)
 
+  // Holds the current "insert clause at index" fn; called from the ProseMirror
+  // drop handler below (which is created once and can't see later closures).
+  const dndInsertRef = useRef(null)
+
   const editor = useEditor({
     extensions: [StarterKit, MergeField],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editable: true,
+    editorProps: {
+      // Handle the clause drop inside ProseMirror so TipTap doesn't swallow it.
+      handleDOMEvents: {
+        dragover: (view, event) => {
+          if (Array.from(event.dataTransfer?.types || []).includes(CLAUSE_DND)) {
+            event.preventDefault()   // mark the editor as a valid drop target
+            return true
+          }
+          return false
+        },
+        drop: (view, event) => {
+          const raw = event.dataTransfer?.getData(CLAUSE_DND)
+          if (!raw) return false     // not our drag — let ProseMirror handle it
+          event.preventDefault()
+          let data
+          try { data = JSON.parse(raw) } catch { return true }
+          let index
+          try {
+            const info = view.posAtCoords({ left: event.clientX, top: event.clientY })
+            if (info) index = view.state.doc.resolve(info.pos).index(0) + 1  // after the block dropped on
+          } catch { /* fall back to append */ }
+          if (dndInsertRef.current) dndInsertRef.current(data.version_id, index)
+          return true
+        },
+      },
+    },
     onUpdate: ({ editor, transaction }) => {
       if (transaction.getMeta('mergeSync')) return   // our own value sync, not a user edit
       scheduleSave({ document: editor.getJSON() })
@@ -341,29 +374,17 @@ export default function AuthoringWorkspace() {
   }
 
   // --- Drag-and-drop clause insertion (2.15) ---
-  const CLAUSE_DND = 'application/x-cms-clause'
   function onClauseDragStart(e, versionId) {
     e.dataTransfer.setData(CLAUSE_DND, JSON.stringify({ version_id: versionId }))
     e.dataTransfer.effectAllowed = 'copy'
-    setClausePanel(false)   // expose the editor so it can receive the drop
+    // Close the picker AFTER dragstart finishes — removing the dragged row during
+    // the event would cancel the drag in some browsers. The timeout lets the
+    // browser capture the drag image first, then exposes the editor to drop onto.
+    setTimeout(() => setClausePanel(false), 0)
   }
-  function onEditorDragOver(e) {
-    if (Array.from(e.dataTransfer.types).includes(CLAUSE_DND)) {
-      e.preventDefault(); e.dataTransfer.dropEffect = 'copy'
-    }
-  }
-  async function onEditorDrop(e) {
-    const raw = e.dataTransfer.getData(CLAUSE_DND)
-    if (!raw || !editor) return
-    e.preventDefault()
-    let data
-    try { data = JSON.parse(raw) } catch { return }
-    let index
-    try {
-      const info = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })
-      if (info) index = editor.state.doc.resolve(info.pos).index(0) + 1  // after the block dropped on
-    } catch { /* fall back to append */ }
-    await insertClause({ version_id: data.version_id, index })
+  // Keep the ProseMirror drop handler pointed at the current insert closure.
+  dndInsertRef.current = async (versionId, index) => {
+    await insertClause({ version_id: versionId, index })
     setMessage('Clause inserted.')
   }
 
@@ -640,7 +661,7 @@ export default function AuthoringWorkspace() {
                 {buildOutline().length === 0 && <div className="hint" style={{ padding: 6 }}>No sections yet.</div>}
               </div>
             )}
-            <div className={`doc-surface${preview ? ' preview' : ''}`} onDragOver={onEditorDragOver} onDrop={onEditorDrop} style={{ flex: 1 }}>
+            <div className={`doc-surface${preview ? ' preview' : ''}`} style={{ flex: 1 }}>
               <EditorContent editor={editor} />
             </div>
           </div>
