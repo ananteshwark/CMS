@@ -48,7 +48,18 @@ chown -R cms:cms "$APP" 2>/dev/null || true
 
 echo ">> restarting cms-backend (runs additive migrations on boot)"
 systemctl restart cms-backend
-sleep 2
+
+echo ">> waiting for the backend to become healthy (migrations run on boot)…"
+up=0
+for i in $(seq 1 40); do            # up to ~40s
+  if curl -fsS "http://localhost:${PORT}/api/health" >/dev/null 2>&1; then up=1; break; fi
+  sleep 1
+done
+if [ "$up" != 1 ]; then
+  echo "!! backend did not become healthy in time — check: journalctl -u cms-backend -n 40"
+  exit 2
+fi
+
 echo ">> reloading nginx"
 nginx -s reload 2>/dev/null || systemctl reload nginx || true
 
