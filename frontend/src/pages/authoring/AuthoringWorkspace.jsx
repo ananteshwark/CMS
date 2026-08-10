@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
+import { renumberSections } from '../../authoring/renumber'
 
 // Custom drag payload type for dragging a clause version onto the editor.
 const CLAUSE_DND = 'application/x-cms-clause'
@@ -65,12 +66,17 @@ export default function AuthoringWorkspace() {
   const splitRef = useRef(null)
   const splitPctRef = useRef(splitPct)
   useEffect(() => { splitPctRef.current = splitPct }, [splitPct])
+  const [dockWidth, setDockWidth] = useState(() => Number(localStorage.getItem('cms_clauses_dock_w')) || 300)
+  const dockWidthRef = useRef(dockWidth)
+  useEffect(() => { dockWidthRef.current = dockWidth }, [dockWidth])
   const [clausePanel, setClausePanel] = useState(false)
   const [clauseType, setClauseType] = useState('')
   const [taxonomy, setTaxonomy] = useState([])
   const [clauseRows, setClauseRows] = useState([])
   const [review, setReview] = useState(null)
   const [reviewing, setReviewing] = useState(false)
+  const [missing, setMissing] = useState([])   // AI-detected missing clauses (banner)
+  const didAutoReview = useRef(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [share, setShare] = useState({ email: '', name: '', access: 'SUGGEST', expires_days: 14, due_days: '', cover_message: '', require_otp: false })
   const [shareLinks, setShareLinks] = useState([])
@@ -89,6 +95,7 @@ export default function AuthoringWorkspace() {
   // Holds the current "insert clause at index" fn; called from the ProseMirror
   // drop handler below (which is created once and can't see later closures).
   const dndInsertRef = useRef(null)
+  const renumberTimer = useRef(null)
 
   const editor = useEditor({
     extensions: [StarterKit, MergeField],
@@ -122,7 +129,12 @@ export default function AuthoringWorkspace() {
     },
     onUpdate: ({ editor, transaction }) => {
       if (transaction.getMeta('mergeSync')) return   // our own value sync, not a user edit
-      scheduleSave({ document: editor.getJSON() })
+      scheduleSave({ document: editor.getJSON() })   // saves renumbered docs too
+      // Re-number sections shortly after an edit (added/removed/reordered clauses).
+      if (!transaction.getMeta('renumber')) {
+        clearTimeout(renumberTimer.current)
+        renumberTimer.current = setTimeout(() => renumberSections(editor), 400)
+      }
     },
   })
 
@@ -163,6 +175,15 @@ export default function AuthoringWorkspace() {
   useEffect(() => {
     if (editor) editor.setEditable(!draft?.contract_id && !preview)
   }, [editor, draft, preview])
+
+  // Highlight missing clauses (AI gap analysis) once the draft is loaded (4).
+  useEffect(() => {
+    if (draft && editor && !didAutoReview.current) {
+      didAutoReview.current = true
+      autoReview()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, editor])
 
   // Accessibility: Escape closes the top-most open modal / exits fullscreen.
   useEffect(() => {
@@ -390,24 +411,39 @@ export default function AuthoringWorkspace() {
     await insertClause({ version_id: versionId, index })
     setMessage('Clause inserted.')
   }
+  // Block index just after the caret's top-level block, so "Insert" drops the
+  // clause at the cursor position rather than appending at the end.
+  function cursorInsertIndex() {
+    if (!editor) return undefined
+    try { return editor.state.selection.$from.index(0) + 1 } catch { return undefined }
+  }
 
+  // Run the AI gap analysis and return its result (or null); poll the async job.
+  async function fetchReview() {
+    await api.post(`/authoring/drafts/${id}/review-async`)
+    for (let i = 0; i < 120; i++) {
+      const s = await api.get(`/authoring/drafts/${id}/review-status`)
+      if (s.status === 'done') return s.result
+      if (s.status === 'error') throw new Error(s.error || 'Review failed')
+      await new Promise((r) => setTimeout(r, 500))
+    }
+    return null
+  }
   async function runReview() {
     setReviewing(true); setError(null)
     try {
-      await api.post(`/authoring/drafts/${id}/review-async`)
-      // Poll for completion so large / AI-backed analyses don't block the request.
-      for (let i = 0; i < 120; i++) {
-        const s = await api.get(`/authoring/drafts/${id}/review-status`)
-        if (s.status === 'done') { setReview(s.result); break }
-        if (s.status === 'error') { setError(s.error || 'Review failed'); break }
-        await new Promise((r) => setTimeout(r, 500))
-      }
+      const r = await fetchReview()
+      if (r) { setReview(r); setMissing(r.missing || []) }
     } catch (e) { setError(e.message) }
     finally { setReviewing(false) }
   }
+  // Silent refresh of the missing-clauses banner (4) — no modal.
+  async function autoReview() {
+    try { const r = await fetchReview(); if (r) setMissing(r.missing || []) } catch { /* banner only */ }
+  }
   async function insertMissing(m) {
     await insertClause(m.suggested_version_id ? { version_id: m.suggested_version_id } : { clause_type: m.clause_type, text: `${m.clause_type}: [drafting required].` })
-    runReview()
+    autoReview()
   }
   async function insertAllCritical() {
     if (!review) return
@@ -580,6 +616,21 @@ export default function AuthoringWorkspace() {
     editor.chain().focus().setTextSelection(pos).scrollIntoView().run()
   }
 
+  // Draggable divider for the clauses side panel width (1).
+  function startDockResize(e) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = dockWidthRef.current
+    const move = (ev) => setDockWidth(Math.min(560, Math.max(220, startW + (ev.clientX - startX))))
+    const up = () => {
+      document.removeEventListener('mousemove', move)
+      document.removeEventListener('mouseup', up)
+      localStorage.setItem('cms_clauses_dock_w', String(Math.round(dockWidthRef.current)))
+    }
+    document.addEventListener('mousemove', move)
+    document.addEventListener('mouseup', up)
+  }
+
   // Draggable divider between the document and fields panes (3.9).
   function startResize(e) {
     e.preventDefault()
@@ -634,7 +685,7 @@ export default function AuthoringWorkspace() {
 
       <div className="authoring-layout">
       {clausePanel && (
-        <aside className="clauses-dock card">
+        <aside className="clauses-dock card" style={{ flex: `0 0 ${dockWidth}px` }}>
           <div className="toolbar" style={{ margin: '0 0 6px' }}>
             <strong>Clauses</strong>
             <span className="spacer" />
@@ -677,7 +728,7 @@ export default function AuthoringWorkspace() {
                   <span className="grip" aria-hidden>⠿</span>
                   <strong>{v.clause_type}</strong> <span className="hint">{v.label}</span>
                   <span className="spacer" />
-                  <button className="secondary" style={{ padding: '1px 8px' }} onClick={() => insertClause({ version_id: v.id })}>Insert</button>
+                  <button className="secondary" style={{ padding: '1px 8px' }} onClick={() => insertClause({ version_id: v.id, index: cursorInsertIndex() })}>Insert at cursor</button>
                 </div>
                 <div className="clause-dock-meta">
                   <span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span>
@@ -689,6 +740,7 @@ export default function AuthoringWorkspace() {
           </div>
         </aside>
       )}
+      {clausePanel && <div className="split-resizer" onMouseDown={startDockResize} title="Drag to resize the clauses panel" />}
       <div className="authoring-main">
       <div ref={splitRef} className={`authoring-split collapse-${collapse}`}
            style={collapse ? undefined : { gridTemplateColumns: `${splitPct}% 8px minmax(0,1fr)`, gap: 0 }}>
@@ -709,6 +761,19 @@ export default function AuthoringWorkspace() {
             <button className={`secondary${showOutline ? ' active' : ''}`} title="Toggle clause outline" onClick={() => setShowOutline((s) => !s)}>☰ Outline</button>
             <button className="secondary" title="Collapse fields" aria-label="Collapse fields pane" onClick={() => setCollapse(collapse === 'right' ? '' : 'right')}>⇥</button>
           </div>
+          {missing.length > 0 && !finalized && (
+            <div className="missing-banner">
+              <span className="missing-title">⚠ Missing clauses ({missing.length}) — AI review:</span>
+              {missing.map((m) => (
+                <button key={m.clause_type} className={`missing-chip sev-${(m.severity || '').toLowerCase()}`}
+                        title={m.rationale || 'Click to insert'} onClick={() => insertMissing(m)}>
+                  + {m.clause_type}
+                </button>
+              ))}
+              <span className="spacer" />
+              <button className="secondary" style={{ padding: '1px 8px' }} onClick={autoReview} title="Re-scan">↻</button>
+            </div>
+          )}
           <div className="doc-with-gutter">
             {showOutline && (
               <div className="clause-gutter">
