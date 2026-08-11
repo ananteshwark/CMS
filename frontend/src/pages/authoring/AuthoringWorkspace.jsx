@@ -696,6 +696,7 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
         <button className="secondary" onClick={() => setFullscreen((f) => !f)} title="Toggle fullscreen">{fullscreen ? '⤢ Exit' : '⤢ Fullscreen'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
+        {draft.vendor_accepted_at && <span className="badge VALIDATED" title="The vendor accepted this version">✔ Vendor accepted</span>}
         <button className="secondary" onClick={openSign} disabled={finalized}>Send for signature</button>
         <button className="danger" onClick={cancelDraft} disabled={finalized} title="Discard this draft">Cancel</button>
         <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>

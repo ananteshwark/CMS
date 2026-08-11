@@ -630,6 +630,9 @@ class ContractDraft(Base):
     # Set once finalized into a register contract
     contract_id: Mapped[int | None] = mapped_column(ForeignKey("contracts.sr_no"), nullable=True)
 
+    # Set when the vendor accepts the current version (gates send-for-signature)
+    vendor_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

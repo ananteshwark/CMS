@@ -50,6 +50,9 @@ def test_full_authoring_lifecycle(client, admin_headers):
     hist = client.get(f"/api/authoring/drafts/{d['id']}/disposition-history", headers=h).json()
     assert any(e["disposition"] == "ACCEPTED" for e in hist)
 
+    # 5b. The vendor accepts the current version — required before it can be sent.
+    assert client.post(f"/api/vendor/{link['token']}/accept").status_code == 200
+
     # 6. Send for signature (mock provider) and complete via webhook.
     env = client.post(f"/api/esign/drafts/{d['id']}/send", headers=h, json={
         "signers": [{"name": "Co Rep", "email": "co@x.com", "role": "Signer", "order": 1},

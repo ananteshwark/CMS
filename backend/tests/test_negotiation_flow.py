@@ -1,0 +1,128 @@
+"""Negotiation → acceptance → signature → renewal flow, and document import."""
+
+
+def _signers():
+    return {"signers": [
+        {"name": "Company Rep", "email": "rep@ikshealth.com", "role": "Signer", "order": 1},
+        {"name": "Vendor Rep", "email": "rep@vendor.com", "role": "Signer", "order": 2},
+    ]}
+
+
+def _share(client, headers, access="SUGGEST"):
+    d = client.post("/api/authoring/drafts", headers=headers,
+                    json={"origin": "scratch", "contract_type": "MSA"}).json()
+    client.post(f"/api/authoring/drafts/{d['id']}/insert-clause", headers=headers,
+                json={"clause_type": "Indemnity", "text": "The vendor shall indemnify the company fully."})
+    link = client.post(f"/api/authoring/drafts/{d['id']}/share", headers=headers,
+                       json={"recipients": [{"email": "v@x.com"}], "access": access}).json()["links"][0]
+    return d, link
+
+
+class TestAcceptedChangeReflects:
+    def test_accepted_change_updates_document_and_vendor_view(self, client, admin_headers):
+        d, link = _share(client, admin_headers)
+        detail = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
+        doc = detail["document"]
+        # Vendor edits the indemnity clause inline.
+        for b in doc["content"]:
+            for t in (b.get("content") or []):
+                if t.get("type") == "text" and "indemnify" in t.get("text", ""):
+                    t["text"] = "The vendor shall indemnify the company only up to fees paid."
+        r = client.post(f"/api/vendor/{link['token']}/suggest-inline", json={"document": doc})
+        assert r.status_code == 200 and r.json()["created"] >= 1
+
+        # Author accepts the change.
+        changes = client.get(f"/api/authoring/drafts/{d['id']}/changes", headers=admin_headers).json()
+        cid = changes[0]["id"]
+        dec = client.post(f"/api/authoring/changes/{cid}/decide", headers=admin_headers,
+                          json={"decision": "ACCEPTED"})
+        assert dec.status_code == 200, dec.text
+
+        # The accepted text is now in the draft document …
+        after = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
+        blob = str(after["document"])
+        assert "up to fees paid" in blob
+        # … and the vendor sees the updated version too.
+        vview = client.get(f"/api/vendor/{link['token']}").json()
+        assert "up to fees paid" in str(vview["document"])
+
+
+class TestVendorAcceptGate:
+    def test_send_blocked_until_vendor_accepts(self, client, admin_headers):
+        d, link = _share(client, admin_headers)
+        # Shared but not accepted → send is blocked.
+        blocked = client.post(f"/api/esign/drafts/{d['id']}/send", headers=admin_headers, json=_signers())
+        assert blocked.status_code == 403
+        assert "accept" in blocked.json()["detail"].lower()
+
+        # Vendor accepts the version.
+        acc = client.post(f"/api/vendor/{link['token']}/accept")
+        assert acc.status_code == 200 and acc.json()["vendor_accepted"] is True
+        assert client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()["vendor_accepted_at"]
+
+        # Now sending succeeds.
+        ok = client.post(f"/api/esign/drafts/{d['id']}/send", headers=admin_headers, json=_signers())
+        assert ok.status_code == 200, ok.text
+
+    def test_resharing_clears_prior_acceptance(self, client, admin_headers):
+        d, link = _share(client, admin_headers)
+        client.post(f"/api/vendor/{link['token']}/accept")
+        # Re-share a new round → acceptance is cleared.
+        client.post(f"/api/authoring/drafts/{d['id']}/share", headers=admin_headers,
+                    json={"recipients": [{"email": "v2@x.com"}], "access": "SUGGEST"})
+        assert client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()["vendor_accepted_at"] is None
+
+
+class TestRenewalExecution:
+    def test_signed_renewal_marks_source_renewed(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, LifecycleStatus
+        db = SessionLocal()
+        src = Contract(vendor_name_raw="RenewCo", contract_service="svc",
+                       status=ContractStatus.VALIDATED, lifecycle_status=LifecycleStatus.ACTIVE,
+                       start_date=None, raw_extracted={}, confidence={})
+        db.add(src); db.commit(); sr = src.sr_no; db.close()
+
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "duplicate", "source_contract_id": sr, "link_as": "renewal"}).json()
+        # Not shared with a vendor → send is allowed straight away.
+        env = client.post(f"/api/esign/drafts/{d['id']}/send", headers=admin_headers, json=_signers()).json()
+        done = client.post("/api/esign/webhook",
+                           json={"envelope_id": env["external_id"], "status": "completed"})
+        assert done.status_code == 200
+
+        db = SessionLocal()
+        src2 = db.get(Contract, sr)
+        lc = src2.lifecycle_status.value
+        db.close()
+        assert lc == "RENEWED"
+
+        # The new signed contract is validated.
+        detail = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
+        contract = client.get(f"/api/contracts/{detail['contract_id']}", headers=admin_headers).json()
+        assert contract["status"] == "VALIDATED"
+        assert contract["renews_contract_id"] == sr
+
+
+class TestImportDraft:
+    def test_import_docx_creates_draft(self, client, admin_headers):
+        from app.services.docx import document_to_docx
+        doc = {"type": "doc", "content": [
+            {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "AGREEMENT"}]},
+            {"type": "paragraph", "content": [{"type": "text", "text": "This is the imported body clause text."}]},
+        ]}
+        data = document_to_docx("Imported", doc, {})
+        files = {"file": ("contract.docx", data,
+                          "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
+        r = client.post("/api/authoring/drafts/import", headers=admin_headers, files=files,
+                        params={"contract_type": "MSA"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["origin"] == "import"
+        assert body["contract_type"] == "MSA"
+        assert "imported body clause text" in str(body["document"])
+
+    def test_import_rejects_unsupported(self, client, admin_headers):
+        files = {"file": ("notes.txt", b"hello", "text/plain")}
+        r = client.post("/api/authoring/drafts/import", headers=admin_headers, files=files)
+        assert r.status_code == 400

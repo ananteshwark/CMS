@@ -170,6 +170,28 @@ def download_document(token: str, request: Request, db: Session = Depends(get_db
                     headers={"Content-Disposition": 'attachment; filename="contract-draft.pdf"'})
 
 
+@router.post("/{token}/accept")
+def accept_version(token: str, request: Request, db: Session = Depends(get_db)):
+    """Vendor accepts the current version of the contract. Records acceptance on
+    the draft (which unlocks send-for-signature for the author) and closes the
+    round. View-only links may not accept."""
+    _throttle(request, token)
+    link = _link(db, token)
+    _require_verified(link)
+    if link.access == ShareAccess.VIEW:
+        raise HTTPException(403, "This link is view-only.")
+    from ..models import utcnow
+    draft = db.get(ContractDraft, link.draft_id)
+    draft.vendor_accepted_at = utcnow()
+    rnd = db.get(NegotiationRound, link.round_id) if link.round_id else None
+    if rnd and rnd.status == RoundStatus.SHARED:
+        rnd.status = RoundStatus.RETURNED
+        rnd.returned_at = utcnow()
+    db.commit()
+    return {"ok": True, "vendor_accepted": True,
+            "message": "Thank you — you've accepted this version. It will be sent for signature."}
+
+
 @router.post("/{token}/submit")
 def submit_round(token: str, request: Request, db: Session = Depends(get_db)):
     """Vendor returns the draft — marks the round RETURNED for internal review."""

@@ -70,6 +70,14 @@ export default function VendorPortal() {
   async function submitAll() {
     try { const r = await vpost(token, '/submit'); setMessage(r.message) } catch (e) { setError(e.message) }
   }
+  async function acceptVersion() {
+    if (!confirm('Accept this version of the contract? It will be sent for signature as-is.')) return
+    try {
+      const r = await vpost(token, '/accept')
+      setMessage(r.message)
+      setDraft((d) => ({ ...d, vendor_accepted: true }))
+    } catch (e) { setError(e.message) }
+  }
   function startInline() {
     setMode('inline')
     if (inlineEditor && draft) inlineEditor.commands.setContent(flattenDoc(draft.document), false)
@@ -109,6 +117,11 @@ export default function VendorPortal() {
         <span className="spacer" />
         {draft.allow_download && (
           <a className="btn secondary" href={`/api/vendor/${token}/document.pdf`} target="_blank" rel="noreferrer">Download PDF</a>
+        )}
+        {draft.access !== 'VIEW' && (
+          draft.vendor_accepted
+            ? <span className="badge VALIDATED">✔ You accepted this version</span>
+            : <button onClick={acceptVersion} title="Accept the contract as shown and send it for signature">Accept this version</button>
         )}
       </div>
       {message && <div className="success">{message}</div>}

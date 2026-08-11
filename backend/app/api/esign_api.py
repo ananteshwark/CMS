@@ -27,6 +27,7 @@ from ..models import (
     EnvelopeEvent,
     EnvelopeStatus,
     ESignEnvelope,
+    LifecycleStatus,
     User,
     utcnow,
 )
@@ -264,6 +265,14 @@ def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depend
     if not state["satisfied"]:
         missing = [x["gate"] for x in state["required"] if x["status"] != "APPROVED"]
         raise HTTPException(403, f"Required approval(s) not granted: {', '.join(missing)}")
+
+    # If the draft was shared with a vendor for review, they must have accepted
+    # the current version before it can go out for signature.
+    from ..models import VendorShareLink
+    was_shared = db.query(VendorShareLink).filter(VendorShareLink.draft_id == draft_id).first() is not None
+    if was_shared and draft.vendor_accepted_at is None:
+        raise HTTPException(403, "The vendor has not yet accepted this version. Ask them to accept it "
+                                 "on their review link (or re-share the latest version) before sending.")
 
     # Freeze the draft
     draft.status = DraftStatus.OUT_FOR_SIGNATURE
@@ -521,6 +530,9 @@ def _on_completed(db, env: ESignEnvelope, provider) -> None:
         if src is not None:
             contract.renews_contract_id = src.sr_no
             contract.thread_id = src.thread_id or src.sr_no
+            # The signed renewal supersedes the previous contract — mark it renewed.
+            if draft.link_as == "renewal":
+                src.lifecycle_status = LifecycleStatus.RENEWED
     db.add(contract)
     db.flush()
     if contract.thread_id is None:

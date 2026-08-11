@@ -57,6 +57,7 @@ def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
         "source_contract_id": d.source_contract_id, "template_id": d.template_id,
         "renews_contract_id": d.renews_contract_id, "link_as": d.link_as,
         "contract_id": d.contract_id,
+        "vendor_accepted_at": d.vendor_accepted_at.isoformat() if d.vendor_accepted_at else None,
         "rev": d.rev or 0,
         "created_by_id": d.created_by_id,
         "created_at": d.created_at.isoformat() if d.created_at else None,
@@ -222,6 +223,55 @@ def list_drafts(
         q = q.filter(ContractDraft.contract_id.is_(None))
     rows = q.order_by(ContractDraft.updated_at.desc()).all()
     return [_draft_out(d) for d in rows]
+
+
+@router.post("/drafts/import")
+def import_draft(file: UploadFile = File(...), title: str | None = None,
+                 contract_type: str | None = None,
+                 db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Start a draft from an uploaded Word/PDF: extract its text and rebuild an
+    editable document so the author can continue in the workspace (#5)."""
+    import tempfile
+    from pathlib import Path
+
+    from ..services.text_extraction import extract_text
+
+    name = file.filename or "import"
+    ext = Path(name).suffix.lower()
+    if ext not in (".pdf", ".docx"):
+        raise HTTPException(400, "Upload a Word (.docx) or PDF (.pdf) document.")
+    data = file.file.read()
+    if not data:
+        raise HTTPException(400, "The uploaded file is empty.")
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+        tmp.write(data)
+        tmp_path = tmp.name
+    try:
+        text = extract_text(tmp_path)
+    except Exception as exc:
+        raise HTTPException(422, f"Could not read the document: {exc}")
+    finally:
+        try:
+            Path(tmp_path).unlink(missing_ok=True)
+        except Exception:
+            pass
+    if not (text or "").strip():
+        raise HTTPException(422, "No readable text was found in the document.")
+
+    document = authoring.document_from_text(text)
+    fields = {"currency": "INR", "contract_type": contract_type}
+    authoring.recompute_fields(fields)
+    draft = ContractDraft(
+        title=title or Path(name).stem or "Imported contract",
+        contract_type=contract_type, status=DraftStatus.DRAFT,
+        fields=fields, document=document, origin="import", created_by_id=user.id,
+    )
+    db.add(draft)
+    db.flush()
+    _snapshot(db, draft, user.id, note="imported from document")
+    log_action(db, "contract_draft", draft.id, "CREATE", user_id=user.id, new_value=f"import: {name}")
+    db.commit()
+    return _draft_out(draft, detail=True)
 
 
 @router.post("/drafts")
@@ -989,6 +1039,9 @@ def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_d
         if not state["satisfied"]:
             missing = [x["gate"] for x in state["required"] if x["status"] != "APPROVED"]
             raise HTTPException(403, f"Internal approval required before sharing: {', '.join(missing)}")
+    # Sharing a new version supersedes any prior acceptance — the vendor must
+    # accept the version they're now seeing before it can go for signature.
+    draft.vendor_accepted_at = None
     rnd = CO.create_share(
         db, draft, [r.model_dump() for r in payload.recipients], access=payload.access,
         expires_days=payload.expires_days, due_days=payload.due_days,

@@ -16,6 +16,9 @@ export default function NewContract() {
   const [picked, setPicked] = useState(null)
   const [linkAs, setLinkAs] = useState('')
   const [deleted, setDeleted] = useState([])
+  // Import
+  const [importType, setImportType] = useState('')
+  const [importing, setImporting] = useState(false)
 
   const loadDeleted = () => api.get('/authoring/drafts/deleted').then(setDeleted).catch(() => {})
   useEffect(() => {
@@ -43,6 +46,21 @@ export default function NewContract() {
       const d = await api.post('/authoring/drafts', body)
       navigate(`/authoring/drafts/${d.id}`)
     } catch (e) { setError(e.message) }
+  }
+
+  async function importDoc(fileInput) {
+    const file = fileInput.files[0]
+    if (!file) return
+    setError(null)
+    setImporting(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const qs = importType ? `?contract_type=${encodeURIComponent(importType)}` : ''
+      const d = await api.post(`/authoring/drafts/import${qs}`, fd)
+      navigate(`/authoring/drafts/${d.id}`)
+    } catch (e) { setError(e.message); setImporting(false) }
+    finally { fileInput.value = '' }
   }
 
   return (
@@ -116,6 +134,21 @@ export default function NewContract() {
             </div>
           </div>
         )}
+      </div>
+
+      <div className="card">
+        <h3>④ Import a Word or PDF document</h3>
+        <p className="hint">Upload an existing contract (.docx or .pdf). We extract its text into an editable draft so you can continue authoring in the workspace.</p>
+        <div className="toolbar" style={{ margin: 0 }}>
+          <label style={{ margin: 0 }}>Contract type (optional):</label>
+          <input list="new-types" value={importType} onChange={(e) => setImportType(e.target.value)}
+            placeholder="MSA, SOW, NDA…" style={{ maxWidth: 200 }} />
+          <label className="btn" style={{ cursor: importing ? 'wait' : 'pointer', margin: 0 }}>
+            {importing ? 'Importing…' : '⬆ Choose Word/PDF…'}
+            <input type="file" accept=".pdf,.docx" style={{ display: 'none' }} disabled={importing}
+              onChange={(e) => importDoc(e.target)} />
+          </label>
+        </div>
       </div>
 
       {deleted.length > 0 && (

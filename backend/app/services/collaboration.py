@@ -196,6 +196,8 @@ def sanitized_draft(draft: ContractDraft, link: VendorShareLink, cover_message: 
         "allow_download": link.allow_download,
         "due_at": link.due_at.isoformat() if link.due_at else None,
         "cover_message": cover_message,
+        "vendor_accepted": draft.vendor_accepted_at is not None,
+        "vendor_accepted_at": draft.vendor_accepted_at.isoformat() if draft.vendor_accepted_at else None,
     }
 
 
@@ -320,9 +322,56 @@ def add_change(db, draft, link, payload: dict) -> TrackedChange:
     return change
 
 
+def _make_paras(text: str) -> list[dict]:
+    """Plain-text lines → paragraph blocks (a negotiated edit becomes final text)."""
+    paras = [{"type": "paragraph", "content": [{"type": "text", "text": line}]}
+             for line in (text or "").split("\n") if line.strip()]
+    return paras or [{"type": "paragraph"}]
+
+
+def apply_change_to_document(draft: ContractDraft, change: TrackedChange) -> bool:
+    """Fold an accepted/countered tracked change into the draft's document so it
+    is reflected everywhere the document is read (vendor portal, exports, and the
+    final signed contract). Matches the block(s) by their flattened text — the
+    same representation the diff produced — and returns True if it changed the doc.
+    """
+    from ..models import ChangeType, Disposition
+
+    if change.change_type == ChangeType.COMMENT:
+        return False
+    doc = dict(draft.document or {"type": "doc", "content": []})
+    content = list(doc.get("content") or [])
+    new_text = (change.countered_text
+                if (change.disposition == Disposition.COUNTERED and change.countered_text)
+                else change.proposed_text) or ""
+
+    if change.change_type == ChangeType.INSERT:
+        content.extend(_make_paras(new_text))
+        draft.document = {**doc, "content": content}
+        return True
+
+    orig_lines = [ln.strip() for ln in (change.original_text or "").split("\n") if ln.strip()]
+    if not orig_lines:
+        return False
+    # Index of each non-empty paragraph/heading block (the diff's block sequence).
+    para_idx = [(i, _inline_plain(b)) for i, b in enumerate(content)
+                if b.get("type") in ("paragraph", "heading") and _inline_plain(b)]
+    texts = [t.strip() for _, t in para_idx]
+    n = len(orig_lines)
+    for start in range(0, len(texts) - n + 1):
+        if texts[start:start + n] == orig_lines:
+            first_ci = para_idx[start][0]
+            last_ci = para_idx[start + n - 1][0]
+            repl = [] if change.change_type == ChangeType.DELETE else _make_paras(new_text)
+            content[first_ci:last_ci + 1] = repl
+            draft.document = {**doc, "content": content}
+            return True
+    return False
+
+
 def decide_change(db, change: TrackedChange, decision: str, reason: str | None,
                   countered_text: str | None, user_id: int) -> TrackedChange:
-    from ..models import ChangeDispositionEvent
+    from ..models import ChangeDispositionEvent, ContractDraft
     change.disposition = Disposition(decision)
     change.disposition_reason = reason
     change.countered_text = countered_text if decision == "COUNTERED" else None
@@ -333,6 +382,12 @@ def decide_change(db, change: TrackedChange, decision: str, reason: str | None,
         change_id=change.id, draft_id=change.draft_id, disposition=Disposition(decision),
         reason=reason, countered_text=change.countered_text, decided_by_id=user_id,
     ))
+    # Fold an accepted (or countered) edit into the live document so it reflects
+    # on the vendor portal and the eventual signed contract.
+    if decision in ("ACCEPTED", "COUNTERED"):
+        draft = db.get(ContractDraft, change.draft_id)
+        if draft is not None:
+            apply_change_to_document(draft, change)
     return change
 
 
