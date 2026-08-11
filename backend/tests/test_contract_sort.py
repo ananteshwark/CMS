@@ -73,3 +73,36 @@ class TestLifecycleFilter:
     def test_invalid_lifecycle_status_rejected(self, client, admin_headers):
         r = client.get("/api/contracts?lifecycle_status=BOGUS", headers=admin_headers)
         assert r.status_code == 400
+
+
+class TestMultiFilter:
+    def test_multiple_lifecycles_match_any(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, LifecycleStatus
+        db = SessionLocal()
+        for name, lc in [("MF Active", LifecycleStatus.ACTIVE),
+                         ("MF Expired", LifecycleStatus.EXPIRED),
+                         ("MF Terminated", LifecycleStatus.TERMINATED)]:
+            db.add(Contract(vendor_name_raw=name, contract_service="svc",
+                            status=ContractStatus.VALIDATED, lifecycle_status=lc,
+                            raw_extracted={}, confidence={}))
+        db.commit(); db.close()
+        r = client.get("/api/contracts?lifecycle_status=ACTIVE&lifecycle_status=EXPIRED&limit=500",
+                       headers=admin_headers)
+        assert r.status_code == 200
+        lcs = {i["lifecycle_status"] for i in r.json()["items"]}
+        assert "TERMINATED" not in lcs
+        assert {"ACTIVE", "EXPIRED"} & lcs
+
+    def test_multiple_statuses_match_any(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract
+        db = SessionLocal()
+        for name, st in [("MS Val", ContractStatus.VALIDATED), ("MS Rej", ContractStatus.REJECTED)]:
+            db.add(Contract(vendor_name_raw=name, contract_service="svc",
+                            status=st, raw_extracted={}, confidence={}))
+        db.commit(); db.close()
+        r = client.get("/api/contracts?status=VALIDATED&status=REJECTED&limit=500", headers=admin_headers)
+        assert r.status_code == 200
+        sts = {i["status"] for i in r.json()["items"]}
+        assert sts <= {"VALIDATED", "REJECTED"} and "VALIDATED" in sts

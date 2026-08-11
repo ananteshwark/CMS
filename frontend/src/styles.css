@@ -82,6 +82,21 @@ table.grid tr:hover td { background: #f7fafc; }
 .bell-item.unread { background: #eef4ff; }
 .bell-item.unread:hover { background: #e2edff; }
 
+/* ---- Multi-select filter dropdown ---- */
+.multiselect { position: relative; display: inline-block; }
+.multiselect-btn { display: inline-flex; align-items: center; justify-content: space-between; min-width: 150px; max-width: 240px; }
+.multiselect-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multiselect-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 220px;
+  background: #fff; color: #1a2733; border: 1px solid #cdd6df; border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.18); padding: 6px;
+}
+.multiselect-actions { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px; border-bottom: 1px solid #eef2f6; margin-bottom: 4px; }
+.multiselect-list { max-height: 260px; overflow-y: auto; }
+.multiselect-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-weight: 400; margin: 0; }
+.multiselect-item:hover { background: #f4f6f8; }
+.multiselect-item input { width: auto; margin: 0; }
+
 button, .btn {
   display: inline-block; box-sizing: border-box;
   background: #1259a7; color: #fff; border: none; border-radius: 6px;

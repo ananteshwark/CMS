@@ -2,24 +2,29 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import MultiSelect from '../components/MultiSelect'
 
 export default function Contracts() {
   const { canValidate, canAuthor, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const init = (k) => searchParams.get(k) || ''
+  const initArr = (k) => searchParams.getAll(k)
   const [data, setData] = useState({ total: 0, items: [] })
   const [departments, setDepartments] = useState([])
   const [types, setTypes] = useState([])
   const [tags, setTags] = useState([])
   const [entities, setEntities] = useState([])
-  // Default to the validated view unless the URL explicitly sets a status.
-  const [status, setStatus] = useState(searchParams.has('status') ? init('status') : 'VALIDATED')
-  const [deptId, setDeptId] = useState(init('department_id'))
-  const [ctype, setCtype] = useState(init('contract_type'))
-  const [tagId, setTagId] = useState(init('tag_id'))
-  const [entity, setEntity] = useState(init('signing_entity'))
-  const [lifecycle, setLifecycle] = useState(init('lifecycle_status'))
+  // Filters are multi-select (arrays). Status defaults to the validated view
+  // unless the URL sets it, or explicitly marks "all" (status_all=1).
+  const [status, setStatus] = useState(
+    searchParams.get('status_all') === '1' ? []
+      : (initArr('status').length ? initArr('status') : ['VALIDATED']))
+  const [deptId, setDeptId] = useState(initArr('department_id'))
+  const [ctype, setCtype] = useState(initArr('contract_type'))
+  const [tagId, setTagId] = useState(initArr('tag_id'))
+  const [entity, setEntity] = useState(initArr('signing_entity'))
+  const [lifecycle, setLifecycle] = useState(initArr('lifecycle_status'))
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
@@ -60,39 +65,37 @@ export default function Contracts() {
     else { setSort(key); setOrder('asc') }
   }
 
+  // Coerce a saved value (may be a legacy scalar or an array) to a string array.
+  const toArr = (v) => (Array.isArray(v) ? v.map(String) : (v == null || v === '' ? [] : [String(v)]))
+
   // The filter state as a plain object — the shape persisted in saved views.
   function currentParams() {
     return {
-      status: status || '',
-      department_id: deptId || '',
-      contract_type: ctype || '',
-      tag_id: tagId || '',
-      signing_entity: entity || '',
-      lifecycle_status: lifecycle || '',
-      q: q || '',
-      in_text: inText || false,
+      status, department_id: deptId, contract_type: ctype, tag_id: tagId,
+      signing_entity: entity, lifecycle_status: lifecycle,
+      q: q || '', in_text: inText || false,
     }
   }
 
   function applyParams(p) {
-    setStatus(p.status || '')
-    setDeptId(p.department_id != null ? String(p.department_id) : '')
-    setCtype(p.contract_type || '')
-    setTagId(p.tag_id != null ? String(p.tag_id) : '')
-    setEntity(p.signing_entity || '')
-    setLifecycle(p.lifecycle_status || '')
+    setStatus(toArr(p.status))
+    setDeptId(toArr(p.department_id))
+    setCtype(toArr(p.contract_type))
+    setTagId(toArr(p.tag_id))
+    setEntity(toArr(p.signing_entity))
+    setLifecycle(toArr(p.lifecycle_status))
     setQ(p.q || '')
     setInText(!!p.in_text)
   }
 
   function buildParams() {
     const p = new URLSearchParams()
-    if (status) p.set('status', status)
-    if (deptId) p.set('department_id', deptId)
-    if (ctype) p.set('contract_type', ctype)
-    if (tagId) p.set('tag_id', tagId)
-    if (entity) p.set('signing_entity', entity)
-    if (lifecycle) p.set('lifecycle_status', lifecycle)
+    status.forEach((v) => p.append('status', v))
+    deptId.forEach((v) => p.append('department_id', v))
+    ctype.forEach((v) => p.append('contract_type', v))
+    tagId.forEach((v) => p.append('tag_id', v))
+    entity.forEach((v) => p.append('signing_entity', v))
+    lifecycle.forEach((v) => p.append('lifecycle_status', v))
     if (q) p.set('q', q)
     if (inText) p.set('in_text', 'true')
     if (expiringDays) p.set('expiring_days', expiringDays)
@@ -134,7 +137,8 @@ export default function Contracts() {
     } catch (e) { setError(e.message) }
   }
 
-  const hasActiveFilter = !!(status || deptId || ctype || tagId || entity || lifecycle || q || inText || expiringDays)
+  const hasActiveFilter = !!(status.length || deptId.length || ctype.length || tagId.length
+    || entity.length || lifecycle.length || q || inText || expiringDays)
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -150,7 +154,7 @@ export default function Contracts() {
   // stacking entries) so leaving the page and returning via Back restores them.
   useEffect(() => {
     const p = buildParams()
-    p.set('status', status)   // keep even when '' (All) so Back doesn't re-default to VALIDATED
+    if (status.length === 0) p.set('status_all', '1')  // mark explicit "All statuses" so Back doesn't re-default
     if (sort !== 'sr_no') p.set('sort', sort)
     if (order !== 'desc') p.set('order', order)
     if (page) p.set('page', String(page))
@@ -176,30 +180,16 @@ export default function Contracts() {
         <button className="secondary" disabled={!hasActiveFilter} onClick={saveCurrentView}>Save current view</button>
       </div>
       <div className="toolbar">
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All statuses</option>
-          {['PENDING_VALIDATION', 'VALIDATED', 'REJECTED', 'ARCHIVED'].map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <select value={lifecycle} onChange={(e) => setLifecycle(e.target.value)}>
-          <option value="">All lifecycles</option>
-          {['ACTIVE', 'EXPIRED', 'RENEWED', 'TERMINATED'].map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <select value={deptId} onChange={(e) => setDeptId(e.target.value)}>
-          <option value="">All departments</option>
-          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <select value={ctype} onChange={(e) => setCtype(e.target.value)}>
-          <option value="">All types</option>
-          {types.map((t) => <option key={t}>{t}</option>)}
-        </select>
-        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
-          <option value="">All signing entities</option>
-          {entities.map((en) => <option key={en}>{en}</option>)}
-        </select>
-        <select value={tagId} onChange={(e) => setTagId(e.target.value)}>
-          <option value="">All tags</option>
-          {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
+        <MultiSelect allLabel="All statuses" value={status} onChange={setStatus}
+          options={['PENDING_VALIDATION', 'VALIDATED', 'REJECTED', 'ARCHIVED']} />
+        <MultiSelect allLabel="All lifecycles" value={lifecycle} onChange={setLifecycle}
+          options={['ACTIVE', 'EXPIRED', 'RENEWED', 'TERMINATED']} />
+        <MultiSelect allLabel="All departments" value={deptId} onChange={setDeptId}
+          options={departments.map((d) => ({ value: String(d.id), label: d.name }))} />
+        <MultiSelect allLabel="All types" value={ctype} onChange={setCtype} options={types} />
+        <MultiSelect allLabel="All signing entities" value={entity} onChange={setEntity} options={entities} />
+        <MultiSelect allLabel="All tags" value={tagId} onChange={setTagId}
+          options={tags.map((t) => ({ value: String(t.id), label: t.name }))} />
         <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> in document text

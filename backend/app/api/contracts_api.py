@@ -2,7 +2,7 @@ import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -221,10 +221,21 @@ def _filtered_contract_query(
     expiry_month=None, contract_type=None, tag_id=None, expiring_days=None,
     signing_entity=None, lifecycle_status=None
 ):
+    # Categorical filters accept a single value or a list; a list matches ANY of
+    # its values (OR within a filter, AND across filters). Scalars are wrapped so
+    # existing single-value callers/links keep working unchanged.
+    def _as_list(v):
+        if v is None:
+            return []
+        if isinstance(v, (list, tuple, set)):
+            return [x for x in v if x not in (None, "")]
+        return [v] if v != "" else []
+
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
-    if lifecycle_status:
+    lifecycles = _as_list(lifecycle_status)
+    if lifecycles:
         try:
-            query = query.filter(Contract.lifecycle_status == LifecycleStatus(lifecycle_status))
+            query = query.filter(Contract.lifecycle_status.in_([LifecycleStatus(x) for x in lifecycles]))
         except ValueError:
             raise HTTPException(400, f"Invalid lifecycle_status: {lifecycle_status}")
     if expiring_days is not None:
@@ -234,21 +245,26 @@ def _filtered_contract_query(
             Contract.end_date >= today,
             Contract.end_date <= today + timedelta(days=int(expiring_days)),
         )
-    if status:
+    statuses = _as_list(status)
+    if statuses:
         try:
-            query = query.filter(Contract.status == ContractStatus(status))
+            query = query.filter(Contract.status.in_([ContractStatus(s) for s in statuses]))
         except ValueError:
             raise HTTPException(400, f"Invalid status: {status}")
-    if department_id:
-        query = query.filter(Contract.department_id == department_id)
-    if signing_entity:
-        query = query.filter(Contract.signing_entity == signing_entity)
+    dept_ids = _as_list(department_id)
+    if dept_ids:
+        query = query.filter(Contract.department_id.in_([int(x) for x in dept_ids]))
+    entities = _as_list(signing_entity)
+    if entities:
+        query = query.filter(Contract.signing_entity.in_(entities))
     if vendor_id:
         query = query.filter(Contract.vendor_id == vendor_id)
-    if contract_type:
-        query = query.filter(Contract.contract_type == contract_type)
-    if tag_id:
-        query = query.filter(Contract.tags.any(Tag.id == tag_id))
+    types = _as_list(contract_type)
+    if types:
+        query = query.filter(Contract.contract_type.in_(types))
+    tag_ids = _as_list(tag_id)
+    if tag_ids:
+        query = query.filter(Contract.tags.any(Tag.id.in_([int(x) for x in tag_ids])))
     if q:
         like = f"%{q}%"
         clauses = (
@@ -315,17 +331,17 @@ def _apply_contract_sort(query, sort: str | None, order: str | None):
 
 @router.get("")
 def list_contracts(
-    status: str | None = None,
-    department_id: int | None = None,
+    status: list[str] | None = Query(None),           # repeatable: matches any
+    department_id: list[int] | None = Query(None),    # repeatable: matches any
     vendor_id: int | None = None,
     q: str | None = None,
     in_text: bool = False,  # also match the full extracted document text
     expiry_month: str | None = None,  # YYYY-MM: contracts whose end_date falls in that month
-    contract_type: str | None = None,
-    tag_id: int | None = None,
+    contract_type: list[str] | None = Query(None),    # repeatable: matches any
+    tag_id: list[int] | None = Query(None),           # repeatable: matches any
     expiring_days: int | None = None,  # end_date within the next N days (from today)
-    signing_entity: str | None = None,
-    lifecycle_status: str | None = None,
+    signing_entity: list[str] | None = Query(None),   # repeatable: matches any
+    lifecycle_status: list[str] | None = Query(None), # repeatable: matches any
     sort: str = "sr_no",     # any column key in _SORT_COLUMNS (or vendor/department)
     order: str = "desc",     # "asc" | "desc"
     limit: int = 200,
@@ -347,16 +363,16 @@ def list_contracts(
 
 @router.get("/export")
 def export_contracts(
-    status: str | None = None,
-    department_id: int | None = None,
+    status: list[str] | None = Query(None),
+    department_id: list[int] | None = Query(None),
     vendor_id: int | None = None,
     q: str | None = None,
     in_text: bool = False,
     expiry_month: str | None = None,
-    contract_type: str | None = None,
-    tag_id: int | None = None,
-    signing_entity: str | None = None,
-    lifecycle_status: str | None = None,
+    contract_type: list[str] | None = Query(None),
+    tag_id: list[int] | None = Query(None),
+    signing_entity: list[str] | None = Query(None),
+    lifecycle_status: list[str] | None = Query(None),
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
@@ -380,15 +396,16 @@ def export_contracts(
 
 @router.get("/calendar.ics")
 def contracts_calendar(
-    status: str | None = None,
-    department_id: int | None = None,
+    status: list[str] | None = Query(None),
+    department_id: list[int] | None = Query(None),
     vendor_id: int | None = None,
     q: str | None = None,
     in_text: bool = False,
     expiry_month: str | None = None,
-    contract_type: str | None = None,
-    tag_id: int | None = None,
-    signing_entity: str | None = None,
+    contract_type: list[str] | None = Query(None),
+    tag_id: list[int] | None = Query(None),
+    signing_entity: list[str] | None = Query(None),
+    lifecycle_status: list[str] | None = Query(None),
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
@@ -400,7 +417,7 @@ def contracts_calendar(
 
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
-        signing_entity=signing_entity,
+        signing_entity=signing_entity, lifecycle_status=lifecycle_status,
     )
     rows = query.filter(Contract.end_date.isnot(None)).order_by(Contract.end_date).all()
     events = []
