@@ -219,9 +219,14 @@ def validation_queue(
 def _filtered_contract_query(
     db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
     expiry_month=None, contract_type=None, tag_id=None, expiring_days=None,
-    signing_entity=None
+    signing_entity=None, lifecycle_status=None
 ):
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    if lifecycle_status:
+        try:
+            query = query.filter(Contract.lifecycle_status == LifecycleStatus(lifecycle_status))
+        except ValueError:
+            raise HTTPException(400, f"Invalid lifecycle_status: {lifecycle_status}")
     if expiring_days is not None:
         from datetime import timedelta
         today = date.today()
@@ -320,6 +325,7 @@ def list_contracts(
     tag_id: int | None = None,
     expiring_days: int | None = None,  # end_date within the next N days (from today)
     signing_entity: str | None = None,
+    lifecycle_status: str | None = None,
     sort: str = "sr_no",     # any column key in _SORT_COLUMNS (or vendor/department)
     order: str = "desc",     # "asc" | "desc"
     limit: int = 200,
@@ -331,7 +337,7 @@ def list_contracts(
         db.commit()
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
-        expiring_days, signing_entity,
+        expiring_days, signing_entity, lifecycle_status,
     )
     total = query.count()
     query = _apply_contract_sort(query, sort, order)
@@ -350,6 +356,7 @@ def export_contracts(
     contract_type: str | None = None,
     tag_id: int | None = None,
     signing_entity: str | None = None,
+    lifecycle_status: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
@@ -360,7 +367,7 @@ def export_contracts(
 
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
-        signing_entity=signing_entity,
+        signing_entity=signing_entity, lifecycle_status=lifecycle_status,
     )
     rows = query.order_by(Contract.sr_no).all()
     data = contracts_to_register_xlsx(rows, title="Filtered contracts")

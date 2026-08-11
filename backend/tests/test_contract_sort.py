@@ -47,3 +47,29 @@ class TestContractSort:
         _seed(client, admin_headers)
         r = client.get("/api/contracts?sort=bogus&order=asc&limit=500", headers=admin_headers)
         assert r.status_code == 200  # falls back to sr_no rather than erroring
+
+
+class TestLifecycleFilter:
+    def _seed_lifecycles(self, client, admin_headers):
+        from app.database import SessionLocal
+        from app.models import Contract, LifecycleStatus
+        db = SessionLocal()
+        for name, lc in [("LC Active", LifecycleStatus.ACTIVE),
+                         ("LC Expired", LifecycleStatus.EXPIRED),
+                         ("LC Terminated", LifecycleStatus.TERMINATED)]:
+            c = Contract(vendor_name_raw=name, contract_service="svc",
+                         status=ContractStatus.VALIDATED, lifecycle_status=lc,
+                         raw_extracted={}, confidence={})
+            db.add(c)
+        db.commit(); db.close()
+
+    def test_filter_by_lifecycle_status(self, client, admin_headers):
+        self._seed_lifecycles(client, admin_headers)
+        r = client.get("/api/contracts?lifecycle_status=EXPIRED&limit=500", headers=admin_headers)
+        assert r.status_code == 200
+        items = r.json()["items"]
+        assert items and all(i["lifecycle_status"] == "EXPIRED" for i in items)
+
+    def test_invalid_lifecycle_status_rejected(self, client, admin_headers):
+        r = client.get("/api/contracts?lifecycle_status=BOGUS", headers=admin_headers)
+        assert r.status_code == 400
