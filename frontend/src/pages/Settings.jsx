@@ -9,6 +9,17 @@ const MODEL_OPTIONS = {
   gemini: ['gemini-1.5-pro', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-flash'],
 }
 
+// Admin Settings is split into tabs so each configuration area is uncluttered.
+const SETTINGS_TABS = [
+  ['general', 'General'],
+  ['google', 'Google & AI'],
+  ['signatures', 'Signatures'],
+  ['notifications', 'Notifications'],
+  ['workflow', 'Workflow'],
+  ['prompts', 'Prompts & Templates'],
+  ['accounts', 'Users & Access'],
+]
+
 // Default signer roster is edited as one "Name | email | Role" per line.
 function formatSigners(list) {
   return (list || []).map((s) => [s.name || '', s.email || '', s.role || 'Signer'].join(' | ')).join('\n')
@@ -135,6 +146,7 @@ export default function SettingsPage() {
   const [pageAccess, setPageAccess] = useState(null)  // { pages, roles, access }
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
+  const [tab, setTab] = useState('general')
 
   const load = useCallback(() => {
     api.get('/settings').then(setValues).catch((e) => setError(e.message))
@@ -334,6 +346,15 @@ export default function SettingsPage() {
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
+      <div className="settings-tabs">
+        {SETTINGS_TABS.map(([key, label]) => (
+          <button key={key} className={`tab${tab === key ? ' active' : ''}`} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'general' && (<>
       {systemStatus && (
         <div className="card">
           <h3>System status</h3>
@@ -391,6 +412,9 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      </>)}
+
+      {tab === 'google' && (<>
       <div className="card">
         <h3>Google Sign-In (SSO)</h3>
         <p className="hint">
@@ -643,6 +667,9 @@ export default function SettingsPage() {
         <InternalEntitiesCard />
       </div>
 
+      </>)}
+
+      {tab === 'signatures' && (<>
       <div className="card">
         <h3>E-signature (DocuSign)</h3>
         <p className="hint">Credentials are stored server-side only (the private key and webhook secret are write-only).</p>
@@ -706,6 +733,9 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      </>)}
+
+      {tab === 'notifications' && (<>
       <div className="card">
         <h3>Email (SMTP)</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
@@ -866,6 +896,9 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      </>)}
+
+      {tab === 'workflow' && (<>
       <div className="card">
         <h3>Validation &amp; reminders</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
@@ -918,6 +951,9 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      </>)}
+
+      {tab === 'prompts' && (<>
       <div className="card">
         <h3>Claude extraction prompt (versioned)</h3>
         <p className="hint">
@@ -940,7 +976,9 @@ export default function SettingsPage() {
         <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage('Template saved'); load() }} onError={setError} />
       </div>
 
-      <div className="split">
+      </>)}
+
+      {tab === 'accounts' && (<>
         <div className="pane card">
           <h3>Departments (master list)</h3>
           <table className="grid">
@@ -1103,7 +1141,7 @@ export default function SettingsPage() {
             </>
           ) : <p className="hint">Loading…</p>}
         </div>
-      </div>
+      </>)}
 
       {resetFor && (
         <div className="modal-backdrop">
