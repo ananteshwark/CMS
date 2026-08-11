@@ -28,6 +28,8 @@ INTERNAL_KEYS = {
     "clause_taxonomy", "clause_learned_ids",
     # Role-based page access: managed via /settings/page-access, not the form.
     "page_access",
+    # Admin pick lists: managed via /settings/master-lists, not the form.
+    "master_currencies", "master_business_units",
 }
 
 DEFAULTS = {

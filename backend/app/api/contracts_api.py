@@ -1145,6 +1145,23 @@ def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depen
     }
 
 
+@router.get("/{sr_no}/suggest-department")
+def suggest_department_endpoint(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """AI department suggestion from validated history (this vendor first, then
+    the most similar validated contracts). Returns the department + rationale."""
+    from ..services.field_learning import suggest_department
+
+    contract = _get_contract(db, sr_no)
+    result = suggest_department(db, contract)
+    if not result or not result.get("department_id"):
+        return {"department_id": None}
+    dept = db.get(Department, result["department_id"])
+    if dept is None or dept.deleted_at is not None:
+        return {"department_id": None}
+    result["department_name"] = dept.name
+    return result
+
+
 def _run_duplicate_detection(db: Session, contract: Contract) -> list[dict]:
     existing = (
         db.query(Contract)

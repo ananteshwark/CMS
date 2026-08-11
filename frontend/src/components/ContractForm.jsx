@@ -113,8 +113,33 @@ export function VendorPicker({ value, rawName, onPick, onCreate }) {
   )
 }
 
-export default function ContractForm({ contract, form, setForm, departments, types = [], threshold = 0.8 }) {
+export default function ContractForm({
+  contract, form, setForm, departments, types = [], threshold = 0.8,
+  signingEntities = [], currencies = [], businessUnits = [], onSuggestDepartment,
+}) {
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value === '' ? null : e.target.value })
+  const [deptSuggesting, setDeptSuggesting] = useState(false)
+  const [deptSuggestion, setDeptSuggestion] = useState(null)  // { department_name, confidence, basis } | 'none'
+
+  async function suggestDepartment() {
+    if (!onSuggestDepartment) return
+    setDeptSuggesting(true)
+    setDeptSuggestion(null)
+    try {
+      const r = await onSuggestDepartment()
+      if (r && r.department_id) {
+        setForm((f) => ({ ...f, department_id: Number(r.department_id) }))
+        setDeptSuggestion(r)
+      } else {
+        setDeptSuggestion('none')
+      }
+    } catch { setDeptSuggestion('none') }
+    finally { setDeptSuggesting(false) }
+  }
+
+  // Ensure the current currency/BU value is always selectable even if it isn't
+  // in the admin-managed list (e.g. an older extracted value).
+  const currencyOptions = [...new Set([...(currencies || []), form.currency].filter(Boolean))]
 
   const lineItems = form.line_items || []
   const setLineItem = (idx, field, numeric) => (e) => {
@@ -138,7 +163,11 @@ export default function ContractForm({ contract, form, setForm, departments, typ
   return (
     <div>
       <Field contract={contract} field="signing_entity" label="Signing Entity *" threshold={threshold}>
-        <input value={form.signing_entity || ''} onChange={set('signing_entity')} />
+        <input list="signing-entity-options" value={form.signing_entity || ''} onChange={set('signing_entity')}
+          placeholder="Type to search entities…" autoComplete="off" />
+        <datalist id="signing-entity-options">
+          {signingEntities.map((en) => <option key={en} value={en} />)}
+        </datalist>
       </Field>
 
       <Field contract={contract} field="vendor_name_raw" label="Vendor *" threshold={threshold}>
@@ -181,10 +210,24 @@ export default function ContractForm({ contract, form, setForm, departments, typ
               <span className="hint derived"> · filled from vendor history — please review</span>
             )}
           </label>
-          <select value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
-            <option value="">— select —</option>
-            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
+          <div className="toolbar" style={{ margin: 0 }}>
+            <select style={{ flex: 1 }} value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">— select —</option>
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+            {onSuggestDepartment && (
+              <button type="button" className="secondary" disabled={deptSuggesting}
+                title="Suggest a department from validated contracts" onClick={suggestDepartment}>
+                {deptSuggesting ? '…' : '✨ Suggest'}
+              </button>
+            )}
+          </div>
+          {deptSuggestion === 'none' && <span className="hint">No confident suggestion yet — not enough similar validated contracts.</span>}
+          {deptSuggestion && deptSuggestion !== 'none' && (
+            <span className="hint derived">
+              AI suggested <strong>{deptSuggestion.department_name}</strong> ({Math.round((deptSuggestion.confidence || 0) * 100)}% · {deptSuggestion.basis}) — review
+            </span>
+          )}
         </div>
         <Field contract={contract} field="po_number" label="PO Number *" threshold={threshold}>
           <input value={form.po_number || ''} onChange={set('po_number')} />
@@ -209,7 +252,10 @@ export default function ContractForm({ contract, form, setForm, departments, typ
           <input type="number" step="0.01" value={form.contract_value ?? ''} onChange={set('contract_value')} />
         </Field>
         <Field contract={contract} field="currency" label="Currency" threshold={threshold}>
-          <input value={form.currency || 'INR'} onChange={set('currency')} />
+          <select value={form.currency || 'INR'} onChange={set('currency')}>
+            {!currencyOptions.includes('INR') && <option value="INR">INR</option>}
+            {currencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
         </Field>
       </div>
 
@@ -226,8 +272,12 @@ export default function ContractForm({ contract, form, setForm, departments, typ
         <Field contract={contract} field="contract_service" label="Contract Service *" threshold={threshold}>
           <input value={form.contract_service || ''} onChange={set('contract_service')} />
         </Field>
-        <Field contract={contract} field="location" label="Location" threshold={threshold}>
-          <input value={form.location || ''} onChange={set('location')} placeholder="site / city / jurisdiction" />
+        <Field contract={contract} field="location" label="Business Unit (BU)" threshold={threshold}>
+          <input list="business-unit-options" value={form.location || ''} onChange={set('location')}
+            placeholder="Select or type a business unit…" autoComplete="off" />
+          <datalist id="business-unit-options">
+            {businessUnits.map((b) => <option key={b} value={b} />)}
+          </datalist>
         </Field>
       </div>
 

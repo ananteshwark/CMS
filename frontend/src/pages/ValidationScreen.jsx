@@ -22,6 +22,9 @@ export default function ValidationScreen() {
   const [form, setForm] = useState({})
   const [departments, setDepartments] = useState([])
   const [types, setTypes] = useState([])
+  const [signingEntities, setSigningEntities] = useState([])
+  const [currencies, setCurrencies] = useState([])
+  const [businessUnits, setBusinessUnits] = useState([])
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [duplicates, setDuplicates] = useState(null)
@@ -45,6 +48,11 @@ export default function ValidationScreen() {
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
+    api.get('/contracts/signing-entities').then((r) => setSigningEntities(r.entities || [])).catch(() => {})
+    api.get('/settings/master-lists').then((r) => {
+      setCurrencies(r.currencies || [])
+      setBusinessUnits(r.business_units || [])
+    }).catch(() => {})
     api.get(`/contracts/${srNo}`).then((c) => {
       setContract(c)
       const f = {}
@@ -168,7 +176,9 @@ export default function ValidationScreen() {
                 </p>
               </div>
             )}
-            <ContractForm contract={contract} form={form} setForm={setForm} departments={departments} types={types} />
+            <ContractForm contract={contract} form={form} setForm={setForm} departments={departments} types={types}
+              signingEntities={signingEntities} currencies={currencies} businessUnits={businessUnits}
+              onSuggestDepartment={() => api.get(`/contracts/${srNo}/suggest-department`)} />
             <div className="toolbar" style={{ marginTop: 16 }}>
               <button disabled={busy} onClick={() => save(true)}>Save &amp; Validate</button>
               <button disabled={busy} className="secondary" onClick={() => save(false)}>Save draft</button>

@@ -43,7 +43,7 @@ const FIELDS = [
   ['Service Summary', 'service_summary', 'area'],
   ['Payment Term', 'payment_term', 'text'],
   ['Notice Period', 'notice_period', 'text'],
-  ['Location', 'location', 'text'],
+  ['Business Unit (BU)', 'location', 'text'],
 ]
 
 export default function AuthoringWorkspace() {

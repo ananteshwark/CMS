@@ -301,3 +301,25 @@ def set_page_access(payload: dict, db: Session = Depends(get_db), user: User = D
     log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="page_access")
     db.commit()
     return {"access": access}
+
+
+# ---------------------------------------------------------------------------
+# Admin-managed pick lists (currencies, business units) for the contract forms
+# ---------------------------------------------------------------------------
+
+@router.get("/master-lists")
+def get_master_lists(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Currencies + business units for the validation/authoring form dropdowns.
+    Readable by any signed-in user so the forms can populate their pickers."""
+    from ..services.master_lists import get_lists
+    return get_lists(db)
+
+
+@router.put("/master-lists")
+def set_master_lists(payload: dict, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Save the currencies / business-units pick lists. Admin (or super admin) only."""
+    from ..services.master_lists import set_lists
+    lists = set_lists(db, payload or {})
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="master_lists")
+    db.commit()
+    return lists

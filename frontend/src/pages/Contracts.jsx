@@ -55,7 +55,7 @@ export default function Contracts() {
   // Columns: [label, sortKey]. A null sortKey means the column isn't sortable.
   const COLUMNS = [
     ['#', 'sr_no'], ['Vendor', 'vendor'], ['Service', 'service'], ['Type', 'type'],
-    ['Location', 'location'], ['Tags', null], ['Department', 'department'], ['PO', 'po'],
+    ['Business Unit', 'location'], ['Tags', null], ['Department', 'department'], ['PO', 'po'],
     ['Start', 'start'], ['End', 'end'], ['Value', 'value'], ['Status', 'status'],
     ['Lifecycle', 'lifecycle'], ['', null],
   ]

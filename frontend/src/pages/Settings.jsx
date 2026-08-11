@@ -144,6 +144,9 @@ export default function SettingsPage() {
   const [tags, setTags] = useState([])
   const [newTag, setNewTag] = useState({ name: '', color: '' })
   const [pageAccess, setPageAccess] = useState(null)  // { pages, roles, access }
+  const [masterLists, setMasterLists] = useState({ currencies: [], business_units: [] })
+  const [newCurrency, setNewCurrency] = useState('')
+  const [newBU, setNewBU] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [tab, setTab] = useState('general')
@@ -161,6 +164,7 @@ export default function SettingsPage() {
     api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
     api.get('/settings/page-access').then(setPageAccess).catch(() => {})
+    api.get('/settings/master-lists').then(setMasterLists).catch(() => {})
   }, [])
 
   useEffect(load, [load])
@@ -208,6 +212,27 @@ export default function SettingsPage() {
       setPageAccess((pa) => ({ ...pa, access: res.access }))
       setMessage('Page access saved')
     } catch (e) { setError(e.message) }
+  }
+
+  async function saveMasterLists(next) {
+    setError(null)
+    try {
+      const res = await api.put('/settings/master-lists', next)
+      setMasterLists(res)
+      setMessage('Master lists saved')
+    } catch (e) { setError(e.message) }
+  }
+  function addCurrency() {
+    const v = newCurrency.trim().toUpperCase()
+    if (!v || masterLists.currencies.includes(v)) { setNewCurrency(''); return }
+    saveMasterLists({ ...masterLists, currencies: [...masterLists.currencies, v] })
+    setNewCurrency('')
+  }
+  function addBU() {
+    const v = newBU.trim()
+    if (!v || masterLists.business_units.includes(v)) { setNewBU(''); return }
+    saveMasterLists({ ...masterLists, business_units: [...masterLists.business_units, v] })
+    setNewBU('')
   }
 
   async function createUser() {
@@ -948,6 +973,49 @@ export default function SettingsPage() {
           <input placeholder="New tag name" value={newTag.name} onChange={(e) => setNewTag({ ...newTag, name: e.target.value })} />
           <input placeholder="Color (optional, e.g. #c0392b)" value={newTag.color} onChange={(e) => setNewTag({ ...newTag, color: e.target.value })} />
           <button disabled={!newTag.name.trim()} onClick={createTag}>Add tag</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Master data — currencies &amp; business units</h3>
+        <p className="hint">These populate the Currency and Business Unit (BU) pickers on the validation and authoring forms.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div>
+            <label>Currencies</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
+              {masterLists.currencies.map((c) => (
+                <span key={c} className="tag-chip">
+                  {c}
+                  <button className="secondary" title="Remove" style={{ padding: '0 6px', marginLeft: 6 }}
+                    onClick={() => saveMasterLists({ ...masterLists, currencies: masterLists.currencies.filter((x) => x !== c) })}>×</button>
+                </span>
+              ))}
+              {masterLists.currencies.length === 0 && <span className="hint">None yet.</span>}
+            </div>
+            <div className="toolbar" style={{ margin: 0 }}>
+              <input placeholder="e.g. JPY" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') addCurrency() }} style={{ maxWidth: 120 }} />
+              <button className="secondary" onClick={addCurrency}>Add currency</button>
+            </div>
+          </div>
+          <div>
+            <label>Business units (BU)</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
+              {masterLists.business_units.map((b) => (
+                <span key={b} className="tag-chip">
+                  {b}
+                  <button className="secondary" title="Remove" style={{ padding: '0 6px', marginLeft: 6 }}
+                    onClick={() => saveMasterLists({ ...masterLists, business_units: masterLists.business_units.filter((x) => x !== b) })}>×</button>
+                </span>
+              ))}
+              {masterLists.business_units.length === 0 && <span className="hint">None yet.</span>}
+            </div>
+            <div className="toolbar" style={{ margin: 0 }}>
+              <input placeholder="e.g. North America" value={newBU} onChange={(e) => setNewBU(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') addBU() }} />
+              <button className="secondary" onClick={addBU}>Add business unit</button>
+            </div>
+          </div>
         </div>
       </div>
 

@@ -159,3 +159,88 @@ def autofill_from_history(
         setattr(contract, field, s["suggested"])
         filled.append(field)
     return filled
+
+
+# ---------------------------------------------------------------------------
+# Cross-contract department suggestion (AI, from all validated contracts)
+# ---------------------------------------------------------------------------
+
+_STOPWORDS = {
+    "the", "and", "for", "of", "to", "a", "an", "in", "on", "with", "services",
+    "service", "agreement", "contract", "pvt", "ltd", "limited", "inc", "llp",
+}
+
+
+def _tokens(text: str | None) -> set[str]:
+    import re
+    return {
+        w for w in re.findall(r"[a-z0-9]+", (text or "").lower())
+        if len(w) > 2 and w not in _STOPWORDS
+    }
+
+
+def suggest_department(db, contract: Contract) -> dict | None:
+    """Suggest a department for a contract, learned from validated history.
+
+    First preference is this vendor's own validated history (strongest signal).
+    Failing that, it scores every validated contract by similarity — same
+    signing entity / contract type, and overlap in the service description —
+    and returns the department most associated with the closest matches. Every
+    suggestion is explainable (basis + how many contracts backed it).
+    """
+    # 1) The vendor's own validated history, if it agrees on a department.
+    history = vendor_history(db, contract.vendor_id, exclude_sr=contract.sr_no)
+    stats = field_stats(history, "department_id")
+    if stats and stats["value"] and stats["support"] >= 2 and stats["confidence"] >= 0.6:
+        return {
+            "department_id": stats["value"],
+            "confidence": stats["confidence"],
+            "support": stats["support"],
+            "total": stats["total"],
+            "basis": "this vendor's validated history",
+        }
+
+    # 2) Broaden to all validated contracts, scored by similarity.
+    from ..models import Department  # local import to avoid cycles at module load
+
+    validated = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.VALIDATED)
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.department_id.isnot(None))
+        .filter(Contract.sr_no != contract.sr_no)
+        .all()
+    )
+    if not validated:
+        return None
+
+    my_entity = _norm(contract.signing_entity)
+    my_type = _norm(contract.contract_type)
+    my_tokens = _tokens(contract.contract_service) | _tokens(getattr(contract, "service_summary", None))
+
+    scores: Counter = Counter()
+    weight: Counter = Counter()  # accumulated similarity weight per department
+    for c in validated:
+        w = 0.0
+        if my_entity and _norm(c.signing_entity) == my_entity:
+            w += 3
+        if my_type and _norm(c.contract_type) == my_type:
+            w += 2
+        if my_tokens:
+            overlap = len(my_tokens & _tokens(c.contract_service))
+            w += min(overlap, 3)
+        if w > 0:
+            scores[c.department_id] += 1
+            weight[c.department_id] += w
+
+    if not weight:
+        return None
+    dept_id, top_w = weight.most_common(1)[0]
+    total_w = sum(weight.values())
+    return {
+        "department_id": dept_id,
+        "confidence": round(top_w / total_w, 3) if total_w else 0.0,
+        "support": scores[dept_id],
+        "total": sum(scores.values()),
+        "basis": "similar validated contracts",
+    }
