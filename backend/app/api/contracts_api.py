@@ -267,6 +267,47 @@ def _filtered_contract_query(
     return query
 
 
+# Columns the contracts list can be sorted by (key -> Contract column). "vendor"
+# and "department" resolve through joins and are handled specially below.
+_SORT_COLUMNS = {
+    "sr_no": Contract.sr_no,
+    "service": Contract.contract_service,
+    "type": Contract.contract_type,
+    "location": Contract.location,
+    "po": Contract.po_number,
+    "start": Contract.start_date,
+    "end": Contract.end_date,
+    "value": Contract.contract_value,
+    "status": Contract.status,
+    "lifecycle": Contract.lifecycle_status,
+}
+
+
+def _apply_contract_sort(query, sort: str | None, order: str | None):
+    """Order the contracts query by any user-facing column, asc or desc, with a
+    stable sr_no tiebreaker. Joined name columns (vendor/department) use aliases
+    so they never collide with a filter join."""
+    from sqlalchemy import func
+    from sqlalchemy.orm import aliased
+
+    descending = (order or "desc").lower() != "asc"
+    if sort == "vendor":
+        V = aliased(Vendor)
+        query = query.outerjoin(V, Contract.vendor_id == V.id)
+        col = func.coalesce(V.name, Contract.vendor_name_raw)
+    elif sort == "department":
+        D = aliased(Department)
+        query = query.outerjoin(D, Contract.department_id == D.id)
+        col = D.name
+    else:
+        col = _SORT_COLUMNS.get(sort or "sr_no")
+        if col is None:
+            col = Contract.sr_no
+    primary = col.desc() if descending else col.asc()
+    # Blanks sink regardless of direction; sr_no breaks ties deterministically.
+    return query.order_by(primary.nulls_last(), Contract.sr_no.desc())
+
+
 @router.get("")
 def list_contracts(
     status: str | None = None,
@@ -279,6 +320,8 @@ def list_contracts(
     tag_id: int | None = None,
     expiring_days: int | None = None,  # end_date within the next N days (from today)
     signing_entity: str | None = None,
+    sort: str = "sr_no",     # any column key in _SORT_COLUMNS (or vendor/department)
+    order: str = "desc",     # "asc" | "desc"
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -291,7 +334,8 @@ def list_contracts(
         expiring_days, signing_entity,
     )
     total = query.count()
-    rows = query.order_by(Contract.sr_no.desc()).limit(min(limit, 500)).offset(offset).all()
+    query = _apply_contract_sort(query, sort, order)
+    rows = query.limit(min(limit, 500)).offset(offset).all()
     return {"total": total, "items": [contract_out(c) for c in rows]}
 
 

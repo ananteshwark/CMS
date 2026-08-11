@@ -22,6 +22,8 @@ export default function Contracts() {
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
+  const [sort, setSort] = useState('sr_no')
+  const [order, setOrder] = useState('desc')
   const [page, setPage] = useState(0)
   const [savedFilters, setSavedFilters] = useState([])
   const [error, setError] = useState(null)
@@ -36,7 +38,20 @@ export default function Contracts() {
     api.get('/contracts/signing-entities').then((r) => setEntities(r.entities)).catch(() => {})
     loadSaved()
   }, [])
-  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, entity, q, inText, expiringDays])
+  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, entity, q, inText, expiringDays, sort, order])
+
+  // Columns: [label, sortKey]. A null sortKey means the column isn't sortable.
+  const COLUMNS = [
+    ['#', 'sr_no'], ['Vendor', 'vendor'], ['Service', 'service'], ['Type', 'type'],
+    ['Location', 'location'], ['Tags', null], ['Department', 'department'], ['PO', 'po'],
+    ['Start', 'start'], ['End', 'end'], ['Value', 'value'], ['Status', 'status'],
+    ['Lifecycle', 'lifecycle'], ['', null],
+  ]
+  function toggleSort(key) {
+    if (!key) return
+    if (sort === key) setOrder((o) => (o === 'asc' ? 'desc' : 'asc'))
+    else { setSort(key); setOrder('asc') }
+  }
 
   // The filter state as a plain object — the shape persisted in saved views.
   function currentParams() {
@@ -103,6 +118,7 @@ export default function Contracts() {
     try {
       await api.del(`/contracts/${srNo}`)
       const params = buildParams()
+      params.set('sort', sort); params.set('order', order)
       params.set('limit', PAGE); params.set('offset', page * PAGE)
       setData(await api.get(`/contracts?${params}`))
     } catch (e) { setError(e.message) }
@@ -113,11 +129,12 @@ export default function Contracts() {
   useEffect(() => {
     const t = setTimeout(() => {
       const params = buildParams()
+      params.set('sort', sort); params.set('order', order)
       params.set('limit', PAGE); params.set('offset', page * PAGE)
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, ctype, tagId, entity, q, inText, expiringDays, page])
+  }, [status, deptId, ctype, tagId, entity, q, inText, expiringDays, page, sort, order])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
@@ -181,8 +198,17 @@ export default function Contracts() {
       {error && <div className="error">{error}</div>}
       <table className="grid">
         <thead>
-          <tr><th>#</th><th>Vendor</th><th>Service</th><th>Type</th><th>Location</th><th>Tags</th><th>Department</th><th>PO</th>
-            <th>Start</th><th>End</th><th>Value</th><th>Status</th><th>Lifecycle</th><th></th></tr>
+          <tr>
+            {COLUMNS.map(([label, key], i) => (
+              <th key={i}
+                  onClick={() => toggleSort(key)}
+                  className={key ? 'sortable' : undefined}
+                  title={key ? 'Click to sort' : undefined}
+                  style={key ? { cursor: 'pointer', whiteSpace: 'nowrap' } : undefined}>
+                {label}{key && sort === key ? (order === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
+            ))}
+          </tr>
         </thead>
         <tbody>
           {data.items.map((c) => (

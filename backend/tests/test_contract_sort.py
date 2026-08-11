@@ -1,0 +1,49 @@
+"""Tests for sortable columns on the contracts list endpoint."""
+from app.models import ContractStatus
+
+
+def _seed(client, admin_headers):
+    from app.database import SessionLocal
+    from app.models import Contract
+    db = SessionLocal()
+    made = []
+    for name, value in [("Zeta Corp", 300), ("Alpha Ltd", 100), ("Mango Inc", 200)]:
+        c = Contract(vendor_name_raw=name, contract_service="svc", contract_value=value,
+                     status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
+        db.add(c); db.flush(); made.append(c.sr_no)
+    db.commit(); db.close()
+    return made
+
+
+class TestContractSort:
+    def test_sort_by_vendor_ascending(self, client, admin_headers):
+        _seed(client, admin_headers)
+        r = client.get("/api/contracts?sort=vendor&order=asc&limit=500", headers=admin_headers)
+        assert r.status_code == 200
+        names = [i["vendor_name"] for i in r.json()["items"]]
+        seeded = [n for n in names if n in ("Alpha Ltd", "Mango Inc", "Zeta Corp")]
+        assert seeded == sorted(seeded)
+
+    def test_sort_by_vendor_descending(self, client, admin_headers):
+        _seed(client, admin_headers)
+        r = client.get("/api/contracts?sort=vendor&order=desc&limit=500", headers=admin_headers)
+        names = [i["vendor_name"] for i in r.json()["items"]]
+        seeded = [n for n in names if n in ("Alpha Ltd", "Mango Inc", "Zeta Corp")]
+        assert seeded == sorted(seeded, reverse=True)
+
+    def test_sort_by_value_ascending(self, client, admin_headers):
+        _seed(client, admin_headers)
+        r = client.get("/api/contracts?sort=value&order=asc&limit=500", headers=admin_headers)
+        vals = [i["contract_value"] for i in r.json()["items"] if i["contract_value"] is not None]
+        assert vals == sorted(vals)
+
+    def test_default_sort_is_sr_no_desc(self, client, admin_headers):
+        _seed(client, admin_headers)
+        r = client.get("/api/contracts?limit=500", headers=admin_headers)
+        srs = [i["sr_no"] for i in r.json()["items"]]
+        assert srs == sorted(srs, reverse=True)
+
+    def test_unknown_sort_key_falls_back(self, client, admin_headers):
+        _seed(client, admin_headers)
+        r = client.get("/api/contracts?sort=bogus&order=asc&limit=500", headers=admin_headers)
+        assert r.status_code == 200  # falls back to sr_no rather than erroring

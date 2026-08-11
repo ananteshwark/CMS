@@ -48,6 +48,8 @@ textarea:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible 
 table.grid { width: 100%; border-collapse: collapse; background: #fff; }
 table.grid th, table.grid td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #e6ebf0; vertical-align: top; }
 table.grid th { background: #eef2f6; font-weight: 600; position: sticky; top: 0; }
+table.grid th.sortable { user-select: none; }
+table.grid th.sortable:hover { background: #e2e9f1; color: #1259a7; }
 table.grid tr:hover td { background: #f7fafc; }
 
 .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
