@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 export default function Contracts() {
   const { canValidate, canAuthor, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const init = (k) => searchParams.get(k) || ''
   const [data, setData] = useState({ total: 0, items: [] })
   const [departments, setDepartments] = useState([])
@@ -23,9 +23,9 @@ export default function Contracts() {
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
-  const [sort, setSort] = useState('sr_no')
-  const [order, setOrder] = useState('desc')
-  const [page, setPage] = useState(0)
+  const [sort, setSort] = useState(init('sort') || 'sr_no')
+  const [order, setOrder] = useState(init('order') || 'desc')
+  const [page, setPage] = useState(Number(init('page')) || 0)
   const [savedFilters, setSavedFilters] = useState([])
   const [error, setError] = useState(null)
   const PAGE = 50
@@ -39,7 +39,13 @@ export default function Contracts() {
     api.get('/contracts/signing-entities').then((r) => setEntities(r.entities)).catch(() => {})
     loadSaved()
   }, [])
-  useEffect(() => { setPage(0) }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, sort, order])
+  // Reset to page 1 when a filter/sort changes — but not on the initial mount,
+  // so a page restored from the URL (e.g. via the browser Back button) survives.
+  const firstRender = useRef(true)
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return }
+    setPage(0)
+  }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, sort, order])
 
   // Columns: [label, sortKey]. A null sortKey means the column isn't sortable.
   const COLUMNS = [
@@ -139,6 +145,18 @@ export default function Contracts() {
     }, 250)
     return () => clearTimeout(t)
   }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, page, sort, order])
+
+  // Mirror the active filters/sort/page into the URL (replacing history, not
+  // stacking entries) so leaving the page and returning via Back restores them.
+  useEffect(() => {
+    const p = buildParams()
+    p.set('status', status)   // keep even when '' (All) so Back doesn't re-default to VALIDATED
+    if (sort !== 'sr_no') p.set('sort', sort)
+    if (order !== 'desc') p.set('order', order)
+    if (page) p.set('page', String(page))
+    setSearchParams(p, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, sort, order, page])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
