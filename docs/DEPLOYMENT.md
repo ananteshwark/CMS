@@ -224,7 +224,105 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ---
 
-## 8. TLS with Let's Encrypt
+## 8. TLS
+
+### 8a. Offline / air-gapped: a purchased wildcard certificate
+
+The production box (`iksdc-078`, `vendorcontracts.ikshealth.com`) has no
+internet access, so Let's Encrypt/certbot is not an option. It uses a purchased
+RapidSSL/DigiCert `*.ikshealth.com` wildcard certificate. The
+[`setup-https.sh`](../setup-https.sh) helper at the repo root does the whole
+install; copy it plus the three cert files to the box and run:
+
+```bash
+# leaf cert, private key, and the intermediate CA (RapidSSL TLS RSA CA G1)
+sudo bash setup-https.sh star_ikshealth_com.crt ikspk.txt RapidSSLTLSRSACAG1.crt
+```
+
+It decrypts the key (prompting for the passphrase — which never leaves the box),
+builds the full chain, verifies the key matches the certificate, writes the
+nginx server block (HTTP→HTTPS redirect + `listen 443 ssl`), and reloads.
+
+Things that bit us and are worth knowing:
+
+- **Ship the intermediate.** The purchased `.crt` is only the *leaf*. nginx must
+  serve `leaf + intermediate` (`ssl_certificate` must point at a **fullchain**),
+  or non-browser clients (Java, curl, some mobiles) fail chain validation. The
+  intermediate ships with the cert as a `*.ca-bundle`/second `.crt`.
+- **The key is passphrase-encrypted** (`BEGIN ENCRYPTED PRIVATE KEY`). Decrypt it
+  once with the passphrase — nginx cannot load an encrypted key without a
+  password file:
+  ```bash
+  openssl pkey -in ikspk.txt -out /etc/nginx/ssl/vendorcontracts.key   # prompts for passphrase
+  chmod 600 /etc/nginx/ssl/vendorcontracts.key
+  ```
+- **Verify the key matches the cert** with `openssl rsa` for the key (NOT
+  `openssl pkey`, which has no `-modulus` option and silently returns empty):
+  ```bash
+  openssl x509 -in /etc/nginx/ssl/vendorcontracts.fullchain.crt -noout -modulus | openssl md5
+  openssl rsa  -in /etc/nginx/ssl/vendorcontracts.key           -noout -modulus | openssl md5
+  # the two MD5s must be identical
+  ```
+- **`http2 on;` needs nginx ≥ 1.25.** On the older nginx here use the portable
+  form `listen 443 ssl http2;` (the helper already does this).
+
+The resulting server block:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name vendorcontracts.ikshealth.com;
+    return 301 https://$host$request_uri;   # drop this block if an upstream LB terminates TLS
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name vendorcontracts.ikshealth.com;
+
+    ssl_certificate     /etc/nginx/ssl/vendorcontracts.fullchain.crt;   # leaf + intermediate
+    ssl_certificate_key /etc/nginx/ssl/vendorcontracts.key;             # decrypted, mode 600
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    root /opt/cms/app/frontend/dist;
+    index index.html;
+    client_max_body_size 64m;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Confirm from a **client** machine (`Verify return code: 0 (ok)` = complete chain):
+
+```bash
+echo | openssl s_client -connect vendorcontracts.ikshealth.com:443 \
+       -servername vendorcontracts.ikshealth.com 2>/dev/null | grep 'Verify return code'
+```
+
+**Renewal:** the current cert expires **17 Dec 2026**. To renew, replace
+`/etc/nginx/ssl/vendorcontracts.fullchain.crt` (rebuild `leaf + intermediate`)
+and the key if it changed, then `sudo nginx -t && sudo systemctl reload nginx`.
+
+### 8b. Internet-connected installs: Let's Encrypt
+
+For a box that *can* reach the internet, certbot is simpler:
 
 ```bash
 sudo snap install --classic certbot
@@ -233,8 +331,7 @@ sudo certbot --nginx -d cms.example.com --redirect --agree-tos -m you@example.co
 ```
 
 Certbot rewrites the nginx server block to listen on 443, redirects 80→443, and
-installs a renewal timer. Open the browser to `https://cms.example.com` and log
-in.
+installs a renewal timer.
 
 ---
 
