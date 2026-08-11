@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 
+// Sortable columns: label + a value accessor + whether it sorts numerically.
+const VENDOR_COLUMNS = [
+  { key: 'name', label: 'Vendor', get: (v) => (v.name || '').toLowerCase() },
+  { key: 'aliases', label: 'Aliases', get: (v) => (v.aliases || []).join(', ').toLowerCase() },
+  { key: 'addresses', label: 'Addresses', get: (v) => (v.addresses || []).join('; ').toLowerCase() },
+  { key: 'contracts', label: 'Contracts', get: (v) => v.contract_count ?? 0, num: true },
+]
+
 export default function Vendors() {
   const { canValidate } = useAuth()
   const [rows, setRows] = useState([])
+  const [sort, setSort] = useState('name')
+  const [order, setOrder] = useState('asc')
   const [q, setQ] = useState('')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
@@ -76,6 +86,22 @@ export default function Vendors() {
     } catch (e) { setError(e.message) }
   }
 
+  function toggleSort(key) {
+    if (sort === key) setOrder((o) => (o === 'asc' ? 'desc' : 'asc'))
+    else { setSort(key); setOrder('asc') }
+  }
+
+  const sortedRows = useMemo(() => {
+    const col = VENDOR_COLUMNS.find((c) => c.key === sort) || VENDOR_COLUMNS[0]
+    const dir = order === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+      const av = col.get(a); const bv = col.get(b)
+      if (av < bv) return -dir
+      if (av > bv) return dir
+      return (a.name || '').localeCompare(b.name || '')  // stable tiebreak by name
+    })
+  }, [rows, sort, order])
+
   const selectedVendors = rows.filter((v) => selected.includes(v.id))
 
   return (
@@ -96,11 +122,17 @@ export default function Vendors() {
         <thead>
           <tr>
             {canValidate && <th></th>}
-            <th>Vendor</th><th>Aliases</th><th>Addresses</th><th>Contracts</th><th></th>
+            {VENDOR_COLUMNS.map((c) => (
+              <th key={c.key} className="sortable" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  title="Click to sort" onClick={() => toggleSort(c.key)}>
+                {c.label}{sort === c.key ? (order === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
+            ))}
+            <th></th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((v) => (
+          {sortedRows.map((v) => (
             <tr key={v.id}>
               {canValidate && (
                 <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(v.id)} onChange={() => toggle(v.id)} /></td>
