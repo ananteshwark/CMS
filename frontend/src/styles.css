@@ -173,10 +173,19 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .authoring-fullscreen { position: fixed; inset: 0; z-index: 1000; background: var(--bg, #fff); overflow: auto; padding: 16px 20px; }
 .doc-surface { border: 1px solid #c6d0da; border-radius: 8px; background: #fff; padding: 22px 26px; max-height: 74vh; overflow: auto; }
 .doc-surface.preview { background: #fbfcfe; }
-.doc-surface .ProseMirror { outline: none; min-height: 200px; font-size: 14px; line-height: 1.7; color: #1c2733; }
-.doc-surface .ProseMirror h1 { font-size: 18px; text-align: center; margin: 0 0 14px; }
-.doc-surface .ProseMirror h2 { font-size: 15px; margin: 16px 0 6px; }
-.doc-surface .ProseMirror p { margin: 0 0 10px; }
+/* Render the document surface like the source contract: a serif document font
+   and justified body text, rather than the app's sans-serif UI font (4, 5). */
+.doc-surface .ProseMirror {
+  outline: none; min-height: 200px; font-size: 15px; line-height: 1.7; color: #1c2733;
+  font-family: "Times New Roman", "Liberation Serif", Georgia, serif;
+}
+.doc-surface .ProseMirror h1 { font-size: 19px; text-align: center; margin: 0 0 14px; font-weight: 700; }
+.doc-surface .ProseMirror h2 { font-size: 16px; margin: 16px 0 6px; font-weight: 700; }
+.doc-surface .ProseMirror h3 { font-size: 15px; margin: 12px 0 5px; font-weight: 700; }
+/* Body text and list items justify; headings keep their own alignment. */
+.doc-surface .ProseMirror p { margin: 0 0 10px; text-align: justify; }
+.doc-surface .ProseMirror li { text-align: justify; }
+.doc-surface .ProseMirror li > p { text-align: justify; }
 .doc-surface.preview .merge-chip { background: transparent; border-color: transparent; padding: 0; color: inherit; font-weight: 600; }
 .merge-chip {
   display: inline; background: #eaf2fe; border: 1px solid #bcd6f5; border-radius: 4px;

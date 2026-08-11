@@ -18,6 +18,8 @@ CONTENT_TYPES = (
     '<Default Extension="xml" ContentType="application/xml"/>'
     '<Override PartName="/word/document.xml" '
     'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    '<Override PartName="/word/styles.xml" '
+    'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
     '</Types>'
 )
 RELS = (
@@ -28,6 +30,24 @@ RELS = (
     'Target="word/document.xml"/></Relationships>'
 )
 _W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+# Document defaults: a serif contract font (Times New Roman, 12pt) so exported
+# files retain the look of a typical source contract rather than the Office
+# default sans-serif. Referenced from document.xml via DOC_RELS below.
+STYLES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    f'<w:styles {_W}><w:docDefaults><w:rPrDefault><w:rPr>'
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>'
+    '<w:sz w:val="24"/><w:szCs w:val="24"/>'
+    '</w:rPr></w:rPrDefault></w:docDefaults></w:styles>'
+)
+DOC_RELS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" '
+    'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
+    'Target="styles.xml"/></Relationships>'
+)
 
 
 def _run(text: str, *, bold=False, italic=False, size=None, underline=False, strike=False, color=None) -> str:
@@ -51,7 +71,9 @@ def _run(text: str, *, bold=False, italic=False, size=None, underline=False, str
 def _para(runs: str, *, heading=False, indent=0) -> str:
     spacing = '<w:spacing w:before="160" w:after="80"/>' if heading else '<w:spacing w:after="120"/>'
     ind = f'<w:ind w:left="{indent * 360}"/>' if indent else ""
-    return f"<w:p><w:pPr>{spacing}{ind}</w:pPr>{runs}</w:p>"
+    # Body text is justified to match the on-screen editor; headings stay left.
+    jc = "" if heading else '<w:jc w:val="both"/>'
+    return f"<w:p><w:pPr>{spacing}{ind}{jc}</w:pPr>{runs}</w:p>"
 
 
 def _resolve(field: str, fields: dict) -> str:
@@ -120,6 +142,8 @@ def _package(body_xml: str) -> bytes:
         z.writestr("[Content_Types].xml", CONTENT_TYPES)
         z.writestr("_rels/.rels", RELS)
         z.writestr("word/document.xml", document)
+        z.writestr("word/_rels/document.xml.rels", DOC_RELS)
+        z.writestr("word/styles.xml", STYLES)
     return buf.getvalue()
 
 

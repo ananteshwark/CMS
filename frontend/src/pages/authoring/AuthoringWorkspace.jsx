@@ -356,6 +356,25 @@ export default function AuthoringWorkspace() {
     } catch (e) { setError(e.message) }
   }
 
+  // Explicit save — flush any pending autosave immediately (3).
+  async function saveNow() {
+    clearTimeout(saveTimer.current)
+    try { await flush(); setMessage('Draft saved.') }
+    catch (e) { setError(e.message) }
+  }
+
+  // Cancel the draft — discard it (soft delete, recoverable from Data Retention)
+  // and leave the editor (2).
+  async function cancelDraft() {
+    if (!confirm('Cancel this draft? It will be discarded and removed from the drafts list (recoverable from Data Retention).')) return
+    clearTimeout(saveTimer.current)
+    pending.current = {}
+    try {
+      await api.del(`/authoring/drafts/${id}`)
+      navigate(window.history.length > 1 ? -1 : '/authoring/new')
+    } catch (e) { setError(e.message) }
+  }
+
   function openClauses() {
     setClausePanel((open) => {
       const next = !open
@@ -665,6 +684,7 @@ export default function AuthoringWorkspace() {
                 disabled={finalized || !editor || !editor.can().undo()} title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>
         <button className="secondary" onClick={() => editor && editor.chain().focus().redo().run()}
                 disabled={finalized || !editor || !editor.can().redo()} title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>
+        <button className="secondary" onClick={saveNow} disabled={finalized} title="Save the draft now">💾 Save</button>
         <button className={`secondary${clausePanel ? ' active' : ''}`} onClick={openClauses} disabled={finalized}>Clauses</button>
         <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={openReferences}>References</button>
@@ -677,6 +697,7 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={() => setFullscreen((f) => !f)} title="Toggle fullscreen">{fullscreen ? '⤢ Exit' : '⤢ Fullscreen'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>
         <button className="secondary" onClick={openSign} disabled={finalized}>Send for signature</button>
+        <button className="danger" onClick={cancelDraft} disabled={finalized} title="Discard this draft">Cancel</button>
         <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>
       </div>
       {error && <div className="error">{error}</div>}
