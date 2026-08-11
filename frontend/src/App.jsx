@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import { useAuth } from './auth'
 import Login from './pages/Login'
@@ -35,12 +35,27 @@ const Loading = () => <div style={{ padding: 24 }} className="hint">Loading…</
 
 export default function App() {
   const { user } = useAuth()
+  const { pathname } = useLocation()
+
+  // A tokenized vendor link is a sealed, standalone view — NEVER wrapped in the
+  // app Layout (no sidebar/navigation), and no other route is reachable from it.
+  // This holds whether or not someone is signed in, so the vendor can only ever
+  // see the single document they were sent.
+  if (pathname.startsWith('/vendor/')) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route path="/vendor/:token" element={<VendorPortal />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    )
+  }
+
   if (!user) {
     return (
       <Suspense fallback={<Loading />}>
         <Routes>
-          {/* Public, token-scoped vendor collaboration — no login */}
-          <Route path="/vendor/:token" element={<VendorPortal />} />
           <Route path="*" element={<Login />} />
         </Routes>
       </Suspense>
@@ -66,7 +81,6 @@ export default function App() {
           <Route path="/authoring/inbox" element={<RedlineInbox />} />
           <Route path="/authoring/signatures" element={<SignatureTracking />} />
           <Route path="/authoring/drafts/:id/redline" element={<RedlineReview />} />
-          <Route path="/vendor/:token" element={<VendorPortal />} />
           <Route path="/authoring/drafts/:id" element={<AuthoringWorkspace />} />
           <Route path="/contracts/:srNo" element={<ContractDetail />} />
           <Route path="/rules" element={<Rules />} />

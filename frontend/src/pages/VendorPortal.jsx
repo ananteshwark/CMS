@@ -50,9 +50,8 @@ export default function VendorPortal() {
   const [error, setError] = useState(null)
   const [otp, setOtp] = useState('')
   const [changes, setChanges] = useState([])
-  const [form, setForm] = useState({ change_type: 'REPLACE', original_text: '', proposed_text: '', rationale: '' })
   const [message, setMessage] = useState(null)
-  const [mode, setMode] = useState('form')   // 'form' | 'inline'
+  const [mode, setMode] = useState('view')   // 'view' | 'inline'
 
   const inlineEditor = useEditor({ extensions: [StarterKit], content: { type: 'doc', content: [{ type: 'paragraph' }] } })
 
@@ -68,14 +67,6 @@ export default function VendorPortal() {
   async function verify() {
     try { await vpost(token, '/verify-otp', { code: otp }); load() } catch (e) { setError(e.message) }
   }
-  async function submitChange() {
-    try {
-      await vpost(token, '/changes', form)
-      setForm({ change_type: 'REPLACE', original_text: '', proposed_text: '', rationale: '' })
-      setMessage('Change submitted.')
-      vget(token, '/changes').then(setChanges).catch(() => {})
-    } catch (e) { setError(e.message) }
-  }
   async function submitAll() {
     try { const r = await vpost(token, '/submit'); setMessage(r.message) } catch (e) { setError(e.message) }
   }
@@ -87,7 +78,7 @@ export default function VendorPortal() {
     try {
       const r = await vpost(token, '/suggest-inline', { document: inlineEditor.getJSON() })
       setMessage(r.created > 0 ? `${r.created} change(s) captured from your edits.` : 'No changes detected.')
-      setMode('form')
+      setMode('view')
       vget(token, '/changes').then(setChanges).catch(() => {})
     } catch (e) { setError(e.message) }
   }
@@ -104,7 +95,6 @@ export default function VendorPortal() {
     </div></div>
   )
 
-  const canEdit = draft.access !== 'VIEW'
   const canReplace = draft.access === 'SUGGEST'
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto', padding: '24px 20px' }}>
@@ -127,47 +117,33 @@ export default function VendorPortal() {
       <div className="split">
         <div className="pane card" style={{ position: 'relative' }}>
           {draft.watermark && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.06, fontSize: 48, display: 'grid', placeItems: 'center', transform: 'rotate(-20deg)' }}>CONFIDENTIAL DRAFT</div>}
-          {canReplace && (
+          {canReplace ? (
             <div className="toolbar" style={{ margin: '0 0 8px' }}>
-              <span className="hint">{mode === 'inline' ? 'Edit the text directly — your changes are captured as tracked edits.' : 'Read-only view.'}</span>
+              <span className="hint">{mode === 'inline'
+                ? 'Edit the text directly — your changes are captured as tracked edits.'
+                : 'Click “Edit inline” to make changes directly in the document.'}</span>
               <span className="spacer" />
-              {mode === 'form'
+              {mode === 'view'
                 ? <button className="secondary" onClick={startInline}>Edit inline</button>
                 : <>
                     <button onClick={submitInline}>Submit inline edits</button>
-                    <button className="secondary" onClick={() => setMode('form')}>Cancel</button>
+                    <button className="secondary" onClick={() => setMode('view')}>Cancel</button>
                   </>}
+            </div>
+          ) : (
+            <div className="toolbar" style={{ margin: '0 0 8px' }}>
+              <span className="hint">Read-only view.</span>
             </div>
           )}
           {mode === 'inline' && canReplace
             ? <div className="doc-surface"><EditorContent editor={inlineEditor} /></div>
             : renderDoc(draft.document)}
         </div>
-        {canEdit && (
-          <div className="pane" style={{ flex: '0 0 380px' }}>
+        {canReplace && (
+          <div className="pane" style={{ flex: '0 0 340px' }}>
             <div className="card">
-              <h3>Propose a change</h3>
-              <label>Type</label>
-              <select value={form.change_type} onChange={(e) => setForm({ ...form, change_type: e.target.value })}>
-                <option value="COMMENT">Comment</option>
-                {canReplace && <option value="REPLACE">Replace text</option>}
-                {canReplace && <option value="DELETE">Delete text</option>}
-                {canReplace && <option value="INSERT">Insert text</option>}
-              </select>
-              {form.change_type !== 'INSERT' && form.change_type !== 'COMMENT' && (
-                <><label>Original text (paste the clause you want changed)</label>
-                  <textarea rows={3} value={form.original_text} onChange={(e) => setForm({ ...form, original_text: e.target.value })} /></>
-              )}
-              {(form.change_type === 'REPLACE' || form.change_type === 'INSERT') && (
-                <><label>Proposed text</label>
-                  <textarea rows={3} value={form.proposed_text} onChange={(e) => setForm({ ...form, proposed_text: e.target.value })} /></>
-              )}
-              <label>{form.change_type === 'COMMENT' ? 'Comment' : 'Rationale (optional)'}</label>
-              <textarea rows={2} value={form.rationale} onChange={(e) => setForm({ ...form, rationale: e.target.value })} />
-              <div style={{ marginTop: 10 }}><button onClick={submitChange}>Submit change</button></div>
-            </div>
-            <div className="card">
-              <h3>Your changes ({changes.length})</h3>
+              <h3>Your edits ({changes.length})</h3>
+              <p className="hint" style={{ marginTop: 0 }}>Make changes with “Edit inline”, then return the draft.</p>
               {changes.map((c) => (
                 <div key={c.id} className="snippet">
                   <strong>{c.change_type}</strong> {c.clause_type ? `· ${c.clause_type}` : ''}
@@ -175,6 +151,7 @@ export default function VendorPortal() {
                   {c.disposition_reason && <div className="hint">Response: {c.disposition_reason}</div>}
                 </div>
               ))}
+              {changes.length === 0 && <p className="hint">No edits captured yet.</p>}
               {changes.length > 0 && <div style={{ marginTop: 10 }}><button onClick={submitAll}>Return draft with my changes</button></div>}
             </div>
           </div>
