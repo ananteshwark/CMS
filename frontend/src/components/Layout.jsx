@@ -16,6 +16,79 @@ function ThemeToggle() {
   )
 }
 
+function GlobalSearch() {
+  const navigate = useNavigate()
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const [results, setResults] = useState({ contracts: [], vendors: [] })
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    const term = q.trim()
+    if (term.length < 2) { setResults({ contracts: [], vendors: [] }); setOpen(false); return }
+    setLoading(true); setOpen(true)
+    const t = setTimeout(() => {
+      Promise.all([
+        api.get(`/contracts?q=${encodeURIComponent(term)}&limit=6`).then((r) => r.items || []).catch(() => []),
+        api.get(`/vendors?q=${encodeURIComponent(term)}`).then((r) => (Array.isArray(r) ? r : r.items || [])).catch(() => []),
+      ]).then(([contracts, vendors]) => {
+        setResults({ contracts, vendors: vendors.slice(0, 6) })
+        setLoading(false)
+      })
+    }, 250)
+    return () => clearTimeout(t)
+  }, [q])
+
+  function go(path) { setOpen(false); setQ(''); navigate(path) }
+
+  function onKeyDown(e) {
+    if (e.key === 'Enter' && q.trim().length >= 2) go(`/contracts?q=${encodeURIComponent(q.trim())}`)
+    if (e.key === 'Escape') setOpen(false)
+  }
+
+  const empty = !loading && results.contracts.length === 0 && results.vendors.length === 0
+  return (
+    <div className="global-search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
+      <input type="search" placeholder="Search contracts & vendors…" value={q}
+        onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown}
+        onFocus={() => { if (q.trim().length >= 2) setOpen(true) }}
+        aria-label="Global search" />
+      {open && (
+        <div className="search-menu" role="listbox">
+          {loading && <p className="hint" style={{ margin: 6 }}>Searching…</p>}
+          {empty && <p className="hint" style={{ margin: 6 }}>No matches.</p>}
+          {results.contracts.length > 0 && (
+            <>
+              <div className="search-group">Contracts</div>
+              {results.contracts.map((c) => (
+                <button key={`c${c.sr_no}`} className="search-item" onClick={() => go(`/contracts/${c.sr_no}`)}>
+                  <strong>#{c.sr_no}</strong> {c.vendor_name || '—'}
+                  <span className="hint"> · {c.contract_service || ''}</span>
+                </button>
+              ))}
+            </>
+          )}
+          {results.vendors.length > 0 && (
+            <>
+              <div className="search-group">Vendors</div>
+              {results.vendors.map((v) => (
+                <button key={`v${v.id}`} className="search-item" onClick={() => go(`/vendors/${v.id}`)}>
+                  {v.name} <span className="hint"> · {v.contract_count ?? 0} contracts</span>
+                </button>
+              ))}
+            </>
+          )}
+          {(results.contracts.length > 0 || results.vendors.length > 0) && (
+            <button className="search-item all" onClick={() => go(`/contracts?q=${encodeURIComponent(q.trim())}`)}>
+              See all contract results for “{q.trim()}” →
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function NotificationBell() {
   const navigate = useNavigate()
   const [unread, setUnread] = useState(0)
@@ -142,6 +215,7 @@ export default function Layout({ children }) {
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside className="sidebar">
         <h1>Contract MS</h1>
+        <GlobalSearch />
         <nav onClick={() => setNavOpen(false)}>
           {show('dashboard') && <NavLink to="/" end>Dashboard</NavLink>}
           {show('ingestion') && <NavLink to="/ingestion">Ingestion Log</NavLink>}

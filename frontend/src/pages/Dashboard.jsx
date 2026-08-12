@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import BarChart from '../components/BarChart'
+import { Skeleton, TextSkeleton } from '../components/Skeleton'
 
 const inr = (v) => v.toLocaleString('en-IN')
 
@@ -166,7 +167,25 @@ export default function Dashboard() {
   }, [])
 
   if (error) return <div className="error">{error}</div>
-  if (!data) return <p>Loading…</p>
+  if (!data) {
+    return (
+      <div>
+        <h2>Dashboard</h2>
+        <div className="statgrid">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div className="stat" key={i}>
+              <Skeleton width="48px" height={28} style={{ marginBottom: 8 }} />
+              <Skeleton width="80%" height={12} />
+            </div>
+          ))}
+        </div>
+        <div className="split">
+          <div className="pane card"><Skeleton width="60%" height={16} style={{ marginBottom: 14 }} /><TextSkeleton lines={5} /></div>
+          <div className="pane card"><Skeleton width="60%" height={16} style={{ marginBottom: 14 }} /><TextSkeleton lines={5} /></div>
+        </div>
+      </div>
+    )
+  }
 
   const expiring = data.expiring[window]
   return (

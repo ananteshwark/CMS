@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import MultiSelect from '../components/MultiSelect'
+import { TableSkeleton } from '../components/Skeleton'
 import { confirmDialog } from '../confirm'
 
 export default function Contracts() {
@@ -35,6 +36,7 @@ export default function Contracts() {
   const [page, setPage] = useState(Number(init('page')) || 0)
   const [savedFilters, setSavedFilters] = useState([])
   const [error, setError] = useState(null)
+  const [loading, setLoading] = useState(true)
   const PAGE = 50
 
   const loadSaved = () => api.get('/saved-filters').then(setSavedFilters).catch(() => {})
@@ -150,7 +152,8 @@ export default function Contracts() {
       const params = buildParams()
       params.set('sort', sort); params.set('order', order)
       params.set('limit', PAGE); params.set('offset', page * PAGE)
-      api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
+      setLoading(true)
+      api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message)).finally(() => setLoading(false))
     }, 250)
     return () => clearTimeout(t)
   }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, page, sort, order])
@@ -242,6 +245,7 @@ export default function Contracts() {
             ))}
           </tr>
         </thead>
+        {loading && data.items.length === 0 && <TableSkeleton rows={10} cols={14} />}
         <tbody>
           {data.items.map((c) => (
             <tr key={c.sr_no}>
