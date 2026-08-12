@@ -1,4 +1,3 @@
-import shutil
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -515,13 +514,13 @@ def upload_document(
     user: User = Depends(require_validator),
 ):
     """Attach a scanned/soft-copy document to a manually-created contract."""
+    from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
     contract = _get_contract(db, sr_no)
     dest_dir = Path(settings.MANUAL_UPLOAD_DIR)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
     dest = dest_dir / f"{sr_no}__{safe_name}"
-    with open(dest, "wb") as out:
-        shutil.copyfileobj(file.file, out)
+    save_upload(file, dest, allowed_exts=ATTACHMENT_EXTS)
     old_link = contract.contract_link
     contract.contract_link = str(dest.resolve())
     log_action(db, "contract", contract.sr_no, "UPLOAD_DOCUMENT", user_id=user.id,
@@ -686,9 +685,10 @@ def import_contracts(
     persisting anything.
     """
     from ..services.contract_import import map_row, parse_rows
+    from ..services.upload_guard import IMPORT_EXTS, read_upload
     from ..services.vendor_matching import normalize_vendor_name
 
-    content = file.file.read()
+    content = read_upload(file, allowed_exts=IMPORT_EXTS)
     try:
         rows = parse_rows(content, file.filename or "")
     except ValueError as exc:
@@ -865,17 +865,17 @@ def add_attachment(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
+    from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
     contract = _get_contract(db, sr_no)
     dest_dir = Path(settings.ATTACHMENTS_DIR) / str(sr_no)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
     dest = dest_dir / safe_name
-    with open(dest, "wb") as out:
-        shutil.copyfileobj(file.file, out)
+    written = save_upload(file, dest, allowed_exts=ATTACHMENT_EXTS)
     attachment = ContractAttachment(
         contract_id=contract.sr_no, filename=safe_name, path=str(dest.resolve()),
         kind=kind if kind in ("amendment", "annexure", "signed", "other") else "other",
-        size_bytes=dest.stat().st_size, uploaded_by_id=user.id,
+        size_bytes=written, uploaded_by_id=user.id,
     )
     db.add(attachment)
     db.flush()

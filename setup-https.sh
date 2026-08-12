@@ -130,6 +130,14 @@ server {
     ssl_session_timeout 1d;
     add_header Strict-Transport-Security "max-age=31536000" always;
 
+    # Security headers. The SPA is fully self-contained (offline), so a strict
+    # same-origin policy holds. 'unsafe-inline' for styles is required by the
+    # rich-text editor, which injects a <style> element at runtime.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+
     root ${APP_ROOT};
     index index.html;
 

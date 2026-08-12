@@ -266,14 +266,11 @@ def import_draft(file: UploadFile = File(...), title: str | None = None,
     from pathlib import Path
 
     from ..services.text_extraction import extract_text
+    from ..services.upload_guard import DOC_EXTS, read_upload
 
     name = file.filename or "import"
     ext = Path(name).suffix.lower()
-    if ext not in (".pdf", ".docx"):
-        raise HTTPException(400, "Upload a Word (.docx) or PDF (.pdf) document.")
-    data = file.file.read()
-    if not data:
-        raise HTTPException(400, "The uploaded file is empty.")
+    data = read_upload(file, allowed_exts=DOC_EXTS)
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
         tmp.write(data)
         tmp_path = tmp.name
@@ -525,20 +522,19 @@ def list_draft_attachments(draft_id: int, db: Session = Depends(get_db), _: User
 @router.post("/drafts/{draft_id}/attachments")
 def add_draft_attachment(draft_id: int, file: UploadFile = File(...), kind: str = "other",
                          db: Session = Depends(get_db), user: User = Depends(require_author)):
-    import shutil
     from pathlib import Path
     from ..config import settings
+    from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
     draft = _get_draft(db, draft_id)
     dest_dir = Path(settings.ATTACHMENTS_DIR) / "drafts" / str(draft.id)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
     dest = dest_dir / safe_name
-    with open(dest, "wb") as out:
-        shutil.copyfileobj(file.file, out)
+    written = save_upload(file, dest, allowed_exts=ATTACHMENT_EXTS)
     att = DraftAttachment(
         draft_id=draft.id, filename=safe_name, path=str(dest.resolve()),
         kind=kind if kind in ("amendment", "annexure", "signed", "other") else "other",
-        size_bytes=dest.stat().st_size, uploaded_by_id=user.id,
+        size_bytes=written, uploaded_by_id=user.id,
     )
     db.add(att)
     db.flush()

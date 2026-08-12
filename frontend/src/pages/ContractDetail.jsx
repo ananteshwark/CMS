@@ -513,7 +513,7 @@ export default function ContractDetail() {
                   <option value="signed">Signed copy</option>
                   <option value="other">Other</option>
                 </select>
-                <input type="file" onChange={(e) => setAttachFile(e.target.files[0] || null)} />
+                <input type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => setAttachFile(e.target.files[0] || null)} />
                 <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
               </div>
             )}

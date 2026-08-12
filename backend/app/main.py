@@ -170,6 +170,11 @@ async def _observability(request, call_next):
     label = getattr(route, "path", None) or request.url.path
     metrics.record(f"{request.method} {label}", response.status_code, elapsed_ms)
     response.headers["X-Response-Time-ms"] = f"{elapsed_ms:.1f}"
+    # Defense-in-depth security headers. nginx sets these for the served SPA;
+    # setting them here too covers direct-to-backend access and dev.
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
     return response
 
 for router in (

@@ -961,7 +961,7 @@ export default function AuthoringWorkspace() {
                 <span className="spacer" />
                 <label className="btn secondary" style={{ cursor: 'pointer', margin: 0 }}>
                   + Upload
-                  <input type="file" style={{ display: 'none' }} onChange={(e) => { uploadAttachment(e.target.files[0]); e.target.value = '' }} />
+                  <input type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tif,.tiff" style={{ display: 'none' }} onChange={(e) => { uploadAttachment(e.target.files[0]); e.target.value = '' }} />
                 </label>
               </div>
               {attachments.map((a) => (

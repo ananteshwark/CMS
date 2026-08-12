@@ -125,7 +125,7 @@ class TestImportDraft:
     def test_import_rejects_unsupported(self, client, admin_headers):
         files = {"file": ("notes.txt", b"hello", "text/plain")}
         r = client.post("/api/authoring/drafts/import", headers=admin_headers, files=files)
-        assert r.status_code == 400
+        assert r.status_code == 415  # Unsupported Media Type
 
 
 class TestInternalReviewGate:
