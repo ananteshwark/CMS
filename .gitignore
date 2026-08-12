@@ -14,3 +14,6 @@ frontend/dist/
 .pytest_cache/
 .vscode/
 .idea/
+
+# Offline deploy tarballs (build artifacts, never committed)
+cms-offline-*.tar.gz
