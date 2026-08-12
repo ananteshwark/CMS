@@ -445,6 +445,7 @@ export default function ContractDetail() {
               <F label="Payment term" value={c.payment_term} />
               <F label="Notice period" value={c.notice_period} />
               <F label="Contract type" value={c.contract_type} />
+              <F label="PHI shared" value={c.phi_shared == null ? null : (c.phi_shared ? 'Yes' : 'No')} />
               <F label="Tags" value={(c.tags && c.tags.length)
                 ? c.tags.map((t) => <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>)
                 : null} />

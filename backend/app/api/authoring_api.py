@@ -978,6 +978,7 @@ def finalize_draft(draft_id: int, db: Session = Depends(get_db), user: User = De
         notice_period=fields.get("notice_period"),
         line_items=fields.get("line_items") or [],
         location=fields.get("location"),
+        phi_shared=fields.get("phi_shared"),
         contract_type=draft.contract_type or fields.get("contract_type"),
         contract_link=None,
         raw_extracted={"authored": True, "draft_id": draft.id},

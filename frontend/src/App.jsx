@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
+import ToastHost from './components/ToastHost'
 import { useAuth } from './auth'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -45,27 +46,30 @@ export default function App() {
   // see the single document they were sent.
   if (pathname.startsWith('/vendor/') || pathname.startsWith('/contract-action/')) {
     return (
+      <><ToastHost />
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/vendor/:token" element={<VendorPortal />} />
           <Route path="/contract-action/:token" element={<ContractAction />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Suspense>
+      </Suspense></>
     )
   }
 
   if (!user) {
     return (
+      <><ToastHost />
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="*" element={<Login />} />
         </Routes>
-      </Suspense>
+      </Suspense></>
     )
   }
   return (
     <Layout>
+      <ToastHost />
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />

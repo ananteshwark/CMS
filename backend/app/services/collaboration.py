@@ -329,6 +329,37 @@ def _make_paras(text: str) -> list[dict]:
     return paras or [{"type": "paragraph"}]
 
 
+def _rebuild_block_preserving_fields(orig_block: dict, new_text: str) -> dict | None:
+    """Rebuild an edited block while keeping its merge-field chips intact, when the
+    edited text still contains each field's rendered value (in order). This keeps
+    a bound field (e.g. an auto-computed date) live instead of flattening it to
+    static text. Returns None when a field value was removed — then fall back to
+    plain text (the vendor deliberately changed the bound value)."""
+    nodes = orig_block.get("content") or []
+    fields = [(n, ((n.get("attrs") or {}).get("value") or ""))
+              for n in nodes if n.get("type") == "mergeField"]
+    fields = [(n, v) for n, v in fields if v]
+    if not fields:
+        return None
+    content: list[dict] = []
+    pos = 0
+    for node, val in fields:
+        idx = new_text.find(val, pos)
+        if idx == -1:
+            return None  # a bound value was edited away — don't fake-preserve it
+        if idx > pos:
+            content.append({"type": "text", "text": new_text[pos:idx]})
+        content.append(node)  # keep the live merge-field node
+        pos = idx + len(val)
+    if pos < len(new_text):
+        content.append({"type": "text", "text": new_text[pos:]})
+    block = {"type": orig_block.get("type", "paragraph")}
+    if orig_block.get("attrs"):
+        block["attrs"] = orig_block["attrs"]
+    block["content"] = content
+    return block
+
+
 def apply_change_to_document(draft: ContractDraft, change: TrackedChange) -> bool:
     """Fold an accepted/countered tracked change into the draft's document so it
     is reflected everywhere the document is read (vendor portal, exports, and the
@@ -362,7 +393,15 @@ def apply_change_to_document(draft: ContractDraft, change: TrackedChange) -> boo
         if texts[start:start + n] == orig_lines:
             first_ci = para_idx[start][0]
             last_ci = para_idx[start + n - 1][0]
-            repl = [] if change.change_type == ChangeType.DELETE else _make_paras(new_text)
+            if change.change_type == ChangeType.DELETE:
+                repl = []
+            elif first_ci == last_ci:
+                # Single-block replace: keep any merge-field bindings if the new
+                # text still carries their values; otherwise flatten to text.
+                rebuilt = _rebuild_block_preserving_fields(content[first_ci], new_text)
+                repl = [rebuilt] if rebuilt else _make_paras(new_text)
+            else:
+                repl = _make_paras(new_text)
             content[first_ci:last_ci + 1] = repl
             draft.document = {**doc, "content": content}
             return True

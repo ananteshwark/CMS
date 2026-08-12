@@ -107,6 +107,7 @@ class ContractUpdate(BaseModel):
     line_items: list[dict] | None = None
     contract_type: str | None = None
     location: str | None = None
+    phi_shared: bool | None = None
 
 
 class LinkDocument(BaseModel):

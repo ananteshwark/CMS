@@ -25,6 +25,7 @@ export default function Contracts() {
   const [tagId, setTagId] = useState(initArr('tag_id'))
   const [entity, setEntity] = useState(initArr('signing_entity'))
   const [lifecycle, setLifecycle] = useState(initArr('lifecycle_status'))
+  const [phi, setPhi] = useState(init('phi_shared'))   // '' | 'true' | 'false'
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
@@ -50,7 +51,7 @@ export default function Contracts() {
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return }
     setPage(0)
-  }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, sort, order])
+  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, sort, order])
 
   // Columns: [label, sortKey]. A null sortKey means the column isn't sortable.
   const COLUMNS = [
@@ -72,7 +73,7 @@ export default function Contracts() {
   function currentParams() {
     return {
       status, department_id: deptId, contract_type: ctype, tag_id: tagId,
-      signing_entity: entity, lifecycle_status: lifecycle,
+      signing_entity: entity, lifecycle_status: lifecycle, phi_shared: phi || '',
       q: q || '', in_text: inText || false,
     }
   }
@@ -84,6 +85,7 @@ export default function Contracts() {
     setTagId(toArr(p.tag_id))
     setEntity(toArr(p.signing_entity))
     setLifecycle(toArr(p.lifecycle_status))
+    setPhi(p.phi_shared != null ? String(p.phi_shared) : '')
     setQ(p.q || '')
     setInText(!!p.in_text)
   }
@@ -96,6 +98,7 @@ export default function Contracts() {
     tagId.forEach((v) => p.append('tag_id', v))
     entity.forEach((v) => p.append('signing_entity', v))
     lifecycle.forEach((v) => p.append('lifecycle_status', v))
+    if (phi) p.set('phi_shared', phi)
     if (q) p.set('q', q)
     if (inText) p.set('in_text', 'true')
     if (expiringDays) p.set('expiring_days', expiringDays)
@@ -138,7 +141,7 @@ export default function Contracts() {
     } catch (e) { setError(e.message) }
   }
 
-  const hasActiveFilter = !!(status.length || deptId.length || ctype.length || tagId.length
+  const hasActiveFilter = !!(phi || status.length || deptId.length || ctype.length || tagId.length
     || entity.length || lifecycle.length || q || inText || expiringDays)
 
   useEffect(() => {
@@ -149,7 +152,7 @@ export default function Contracts() {
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, page, sort, order])
+  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, page, sort, order])
 
   // Mirror the active filters/sort/page into the URL (replacing history, not
   // stacking entries) so leaving the page and returning via Back restores them.
@@ -161,7 +164,7 @@ export default function Contracts() {
     if (page) p.set('page', String(page))
     setSearchParams(p, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, deptId, ctype, tagId, entity, lifecycle, q, inText, expiringDays, sort, order, page])
+  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, sort, order, page])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
@@ -191,6 +194,11 @@ export default function Contracts() {
         <MultiSelect allLabel="All signing entities" value={entity} onChange={setEntity} options={entities} />
         <MultiSelect allLabel="All tags" value={tagId} onChange={setTagId}
           options={tags.map((t) => ({ value: String(t.id), label: t.name }))} />
+        <select value={phi} onChange={(e) => setPhi(e.target.value)} title="Filter by PHI shared">
+          <option value="">PHI: any</option>
+          <option value="true">PHI: Yes</option>
+          <option value="false">PHI: No</option>
+        </select>
         <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> in document text
@@ -203,9 +211,14 @@ export default function Contracts() {
         )}
         <span className="hint">{data.total} contract(s)</span>
         <span className="spacer" />
-        <button className="secondary" onClick={() => {
-          api.download(`/contracts/export?${buildParams()}`, 'contracts_export.xlsx')
-        }}>Export view</button>
+        <button className="secondary" title="Export current view (respects filters + sort) as Excel" onClick={() => {
+          const p = buildParams(); p.set('sort', sort); p.set('order', order)
+          api.download(`/contracts/export?${p}`, 'contracts_export.xlsx')
+        }}>Export XLSX</button>
+        <button className="secondary" title="Export current view as CSV" onClick={() => {
+          const p = buildParams(); p.set('sort', sort); p.set('order', order); p.set('fmt', 'csv')
+          api.download(`/contracts/export?${p}`, 'contracts_export.csv')
+        }}>CSV</button>
         <button className="secondary" title="Download expirations as an iCalendar file" onClick={() => {
           api.download(`/contracts/calendar.ics?${buildParams()}`, 'contract_expirations.ics')
         }}>Calendar</button>

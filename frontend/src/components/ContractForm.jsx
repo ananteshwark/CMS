@@ -281,6 +281,18 @@ export default function ContractForm({
         </Field>
       </div>
 
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div>
+          <label>Any PHI shared?</label>
+          <select value={form.phi_shared === true ? 'yes' : form.phi_shared === false ? 'no' : ''}
+            onChange={(e) => setForm({ ...form, phi_shared: e.target.value === '' ? null : e.target.value === 'yes' })}>
+            <option value="">— not set —</option>
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select>
+        </div>
+      </div>
+
       <Field contract={contract} field="service_summary" label="Service Summary" threshold={threshold}>
         <textarea rows={3} value={form.service_summary || ''} onChange={set('service_summary')} />
       </Field>

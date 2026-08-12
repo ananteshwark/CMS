@@ -519,6 +519,7 @@ def _on_completed(db, env: ESignEnvelope, provider) -> None:
         contract_service=fields.get("contract_service"), service_summary=fields.get("service_summary"),
         payment_term=fields.get("payment_term"), notice_period=fields.get("notice_period"),
         line_items=fields.get("line_items") or [], location=fields.get("location"),
+        phi_shared=fields.get("phi_shared"),
         contract_type=draft.contract_type or fields.get("contract_type"),
         contract_link=env.signed_pdf_path or env.document_pdf_path,
         raw_extracted={"authored": True, "draft_id": draft.id, "envelope": env.external_id},

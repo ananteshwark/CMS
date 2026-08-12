@@ -51,6 +51,16 @@ table.grid th { background: #eef2f6; font-weight: 600; position: sticky; top: 0;
 table.grid th.sortable { user-select: none; }
 table.grid th.sortable:hover { background: #e2e9f1; color: #1259a7; }
 
+/* ---- Global toasts ---- */
+.toast-host { position: fixed; top: 16px; right: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; max-width: min(92vw, 420px); }
+.toast { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px 11px 14px; border-radius: 10px;
+  box-shadow: 0 8px 26px rgba(0,0,0,.18); font-size: 13.5px; line-height: 1.4; background: #fff; border: 1px solid #dde4ea; color: #1e2630; }
+.toast button { background: transparent; color: inherit; border: none; padding: 0 2px; font-size: 16px; line-height: 1; cursor: pointer; }
+.toast-error { background: #fdecea; border-color: #f3b8b1; color: #8a2018; }
+.toast-error button { color: #8a2018; }
+.toast-success { background: #e9f6ee; border-color: #b6e0c4; color: #1c6b31; }
+.toast-info { background: #eef4ff; border-color: #c3d8f6; color: #14508a; }
+
 /* ---- Draft workflow stage stepper ---- */
 .stage-bar { display: inline-flex; align-items: center; gap: 4px; }
 .stage-dot { width: 10px; height: 10px; border-radius: 50%; background: #d4dce4; display: inline-block; }

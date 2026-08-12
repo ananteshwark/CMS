@@ -254,6 +254,9 @@ class Contract(Base):
     # duplicate-detection signal — same everything but a different location is
     # usually a distinct contract).
     location: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # Whether the contract involves sharing of PHI (protected health information).
+    # Captured at renewal and editable on the validation form; filterable.
+    phi_shared: Mapped[bool | None] = mapped_column(Boolean, nullable=True, index=True)
 
     status: Mapped[ContractStatus] = mapped_column(
         Enum(ContractStatus), default=ContractStatus.PENDING_VALIDATION, index=True

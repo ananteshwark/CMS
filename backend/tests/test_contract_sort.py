@@ -75,6 +75,27 @@ class TestLifecycleFilter:
         assert r.status_code == 400
 
 
+class TestExport:
+    def test_csv_export_honors_sort(self, client, admin_headers):
+        _seed(client, admin_headers)  # Zeta/Alpha/Mango
+        r = client.get("/api/contracts/export?sort=vendor&order=asc&fmt=csv", headers=admin_headers)
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/csv")
+        text = r.content.decode("utf-8-sig")
+        lines = [ln for ln in text.splitlines() if ln.strip()]
+        assert lines[0].startswith("Sr No")
+        # Vendor is column 3; the seeded vendors should appear in ascending order.
+        vendors = [ln.split(",")[2] for ln in lines[1:]]
+        seeded = [v for v in vendors if v in ("Alpha Ltd", "Mango Inc", "Zeta Corp")]
+        assert seeded == sorted(seeded)
+
+    def test_xlsx_export_default(self, client, admin_headers):
+        _seed(client, admin_headers)
+        r = client.get("/api/contracts/export", headers=admin_headers)
+        assert r.status_code == 200
+        assert r.content[:2] == b"PK"  # xlsx is a zip
+
+
 class TestMultiFilter:
     def test_multiple_lifecycles_match_any(self, client, admin_headers):
         from app.database import SessionLocal

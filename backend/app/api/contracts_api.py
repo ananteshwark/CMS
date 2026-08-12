@@ -219,7 +219,7 @@ def validation_queue(
 def _filtered_contract_query(
     db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
     expiry_month=None, contract_type=None, tag_id=None, expiring_days=None,
-    signing_entity=None, lifecycle_status=None
+    signing_entity=None, lifecycle_status=None, phi_shared=None
 ):
     # Categorical filters accept a single value or a list; a list matches ANY of
     # its values (OR within a filter, AND across filters). Scalars are wrapped so
@@ -232,6 +232,8 @@ def _filtered_contract_query(
         return [v] if v != "" else []
 
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    if phi_shared in (True, False):
+        query = query.filter(Contract.phi_shared.is_(phi_shared))
     lifecycles = _as_list(lifecycle_status)
     if lifecycles:
         try:
@@ -342,6 +344,7 @@ def list_contracts(
     expiring_days: int | None = None,  # end_date within the next N days (from today)
     signing_entity: list[str] | None = Query(None),   # repeatable: matches any
     lifecycle_status: list[str] | None = Query(None), # repeatable: matches any
+    phi_shared: bool | None = None,
     sort: str = "sr_no",     # any column key in _SORT_COLUMNS (or vendor/department)
     order: str = "desc",     # "asc" | "desc"
     limit: int = 200,
@@ -353,7 +356,7 @@ def list_contracts(
         db.commit()
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
-        expiring_days, signing_entity, lifecycle_status,
+        expiring_days, signing_entity, lifecycle_status, phi_shared,
     )
     total = query.count()
     query = _apply_contract_sort(query, sort, order)
@@ -373,19 +376,28 @@ def export_contracts(
     tag_id: list[int] | None = Query(None),
     signing_entity: list[str] | None = Query(None),
     lifecycle_status: list[str] | None = Query(None),
+    sort: str = "sr_no",
+    order: str = "desc",
+    fmt: str = "xlsx",   # "xlsx" | "csv"
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    """Export the currently-filtered contracts view to Excel (15-column register)."""
+    """Export the currently-filtered, currently-sorted contracts view. Honors the
+    same sort as the on-screen table; xlsx (default) or csv."""
     from fastapi.responses import Response
 
-    from ..services.excel_export import contracts_to_register_xlsx
+    from ..services.excel_export import contracts_to_register_csv, contracts_to_register_xlsx
 
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
         signing_entity=signing_entity, lifecycle_status=lifecycle_status,
     )
-    rows = query.order_by(Contract.sr_no).all()
+    rows = _apply_contract_sort(query, sort, order).all()
+    if fmt == "csv":
+        return Response(
+            content=contracts_to_register_csv(rows), media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="contracts_export.csv"'},
+        )
     data = contracts_to_register_xlsx(rows, title="Filtered contracts")
     return Response(
         content=data,

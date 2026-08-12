@@ -4,6 +4,17 @@ function token() {
   return localStorage.getItem('cms_token')
 }
 
+// Global error channel: the api layer emits these so a ToastHost can surface
+// failures even when a component swallows the rejection (.catch(() => {})).
+export function notifyError(message) {
+  try { window.dispatchEvent(new CustomEvent('cms:toast', { detail: { kind: 'error', message } })) }
+  catch { /* SSR / no window */ }
+}
+export function notify(message, kind = 'info') {
+  try { window.dispatchEvent(new CustomEvent('cms:toast', { detail: { kind, message } })) }
+  catch { /* no window */ }
+}
+
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) }
   if (options.body && !(options.body instanceof FormData)) {
@@ -11,7 +22,15 @@ async function request(path, options = {}) {
     options.body = JSON.stringify(options.body)
   }
   if (token()) headers['Authorization'] = `Bearer ${token()}`
-  const res = await fetch(BASE + path, { ...options, headers })
+  let res
+  try {
+    res = await fetch(BASE + path, { ...options, headers })
+  } catch (netErr) {
+    // Network/connection failure — surface globally so a page can't silently
+    // render half-empty when the server is unreachable.
+    notifyError(`Can't reach the server — check your connection. (${path})`)
+    throw netErr
+  }
   if (res.status === 401) {
     localStorage.removeItem('cms_token')
     localStorage.removeItem('cms_user')
@@ -23,6 +42,9 @@ async function request(path, options = {}) {
       const data = await res.json()
       detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)
     } catch { /* not json */ }
+    // Server-side faults (5xx) are never "expected" — surface them globally even
+    // when the caller swallows the error. 4xx are usually handled in-context.
+    if (res.status >= 500) notifyError(`${detail || 'Server error'} (${path})`)
     throw new Error(detail)
   }
   const type = res.headers.get('content-type') || ''
