@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api'
+import { confirmDialog } from '../../confirm'
 
 export default function TemplateLibrary() {
   const navigate = useNavigate()
@@ -42,7 +43,7 @@ export default function TemplateLibrary() {
   }
 
   async function remove(id) {
-    if (!confirm('Delete this template?')) return
+    if (!await confirmDialog('Delete this template?')) return
     try { await api.del(`/authoring/templates/${id}`); load() } catch (e) { setError(e.message) }
   }
 

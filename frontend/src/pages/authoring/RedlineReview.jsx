@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../../api'
+import { confirmDialog } from '../../confirm'
 
 const DISPO_BADGE = { ACCEPTED: 'VALIDATED', REJECTED: 'REJECTED', COUNTERED: 'DUPLICATE', PENDING: 'PENDING_VALIDATION' }
 
@@ -43,7 +44,7 @@ export default function RedlineReview() {
   function toggleSel(id) { setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) }
 
   async function notifyVendor() {
-    if (!confirm('Email the vendor a fresh link with the itemized disposition summary? This supersedes prior links.')) return
+    if (!await confirmDialog('Email the vendor a fresh link with the itemized disposition summary? This supersedes prior links.')) return
     try {
       const r = await api.post(`/authoring/drafts/${id}/notify-vendor`)
       setMessage(`Vendor notified (round ${r.round_no}). Accepted ${r.summary.ACCEPTED || 0}, rejected ${r.summary.REJECTED || 0}, countered ${r.summary.COUNTERED || 0}.`)

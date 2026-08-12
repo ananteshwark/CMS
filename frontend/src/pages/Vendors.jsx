@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { confirmDialog } from '../confirm'
 
 // Sortable columns: label + a value accessor + whether it sorts numerically.
 const VENDOR_COLUMNS = [
@@ -76,7 +77,7 @@ export default function Vendors() {
   }
 
   async function undoMerge(batch) {
-    if (!confirm('Undo this merge? The absorbed vendors are restored and their contracts re-pointed back.')) return
+    if (!await confirmDialog('Undo this merge? The absorbed vendors are restored and their contracts re-pointed back.')) return
     setError(null)
     try {
       const res = await api.post(`/vendors/merges/${batch.batch_id}/undo`)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { confirmDialog } from '../confirm'
 
 // Split the document text into plain + highlighted segments for each flagged
 // (not-in-the-company's-favour) clause. Overlapping ranges are skipped.
@@ -304,7 +305,7 @@ export default function ContractDetail() {
   }
 
   async function deleteContract() {
-    if (!confirm(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
+    if (!await confirmDialog(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
     setError(null)
     try {
       await api.del(`/contracts/${srNo}`)
@@ -325,7 +326,7 @@ export default function ContractDetail() {
   }
 
   async function unlinkDocument() {
-    if (!confirm('Remove this contract from its document group?')) return
+    if (!await confirmDialog('Remove this contract from its document group?')) return
     try {
       await api.post(`/contracts/${srNo}/unlink-document`)
       load()

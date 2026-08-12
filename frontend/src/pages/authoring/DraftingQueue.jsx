@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
+import { confirmDialog } from '../../confirm'
 
 // A compact stepper showing where a draft sits in the authoring workflow.
 function StageBar({ stages, index }) {
@@ -38,7 +39,7 @@ export default function DraftingQueue() {
   }
 
   async function deleteDraft(d) {
-    if (!confirm(`Delete draft "${d.title || `#${d.id}`}"? It moves to Data Retention where it can be restored.`)) return
+    if (!await confirmDialog(`Delete draft "${d.title || `#${d.id}`}"? It moves to Data Retention where it can be restored.`)) return
     setError(null)
     try { await api.del(`/authoring/drafts/${d.id}`); load() }
     catch (e) { setError(e.message) }

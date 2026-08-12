@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { confirmDialog } from '../confirm'
 
 // Flatten an authoring document to plain blocks (merge chips → their value text)
 // so the vendor can edit it inline without the MergeField extension. The server
@@ -80,7 +81,7 @@ export default function VendorPortal() {
     } catch (e) { setError(e.message) }
   }
   async function acceptVersion() {
-    if (!confirm('Accept this version of the contract? It will be sent for signature as-is.')) return
+    if (!await confirmDialog('Accept this version of the contract? It will be sent for signature as-is.')) return
     try {
       const r = await vpost(token, '/accept')
       setMessage(r.message)

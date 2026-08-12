@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
+import { confirmDialog } from '../../confirm'
 
 const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
@@ -125,7 +126,7 @@ export default function ClauseLibrary() {
             {curatedMode ? 'Show all versions' : 'Curated top 5'}
           </button>
           <span className="spacer" />
-          {canAuthor && <button className="secondary" onClick={() => { if (confirm('Keep only the 5 most-used versions per clause type and retire the rest? Retired versions are hidden but their history is preserved.')) curate() }}
+          {canAuthor && <button className="secondary" onClick={async () => { if (await confirmDialog('Keep only the 5 most-used versions per clause type and retire the rest? Retired versions are hidden but their history is preserved.')) curate() }}
                                 title="Keep the 5 most-used versions per clause type (retire the rest) and AI-polish them">
             Compact to 5 &amp; polish{type ? ` ${type}` : ' all'}
           </button>}

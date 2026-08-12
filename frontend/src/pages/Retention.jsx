@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { confirmDialog } from '../confirm'
 
 const TYPES = [
   { key: 'contract', label: 'Contracts' },
@@ -36,7 +37,7 @@ export default function Retention() {
   }
 
   async function purge(id, label) {
-    if (!confirm(`Permanently delete ${entityType} "${label}"? This cannot be undone.`)) return
+    if (!await confirmDialog(`Permanently delete ${entityType} "${label}"? This cannot be undone.`)) return
     setError(null); setMessage(null)
     try {
       await api.post('/retention/purge', { entity_type: entityType, id })

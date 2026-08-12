@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { confirmDialog } from '../confirm'
 
 // Suggested models per provider, roughly most→least capable. Larger models give
 // better extraction accuracy; "Custom…" allows any other model id.
@@ -50,7 +51,7 @@ function InternalEntitiesCard() {
     catch (e) { setErr(e.message) }
   }
   async function remove(id) {
-    if (!confirm('Delete this internal entity?')) return
+    if (!await confirmDialog('Delete this internal entity?')) return
     try { await api.del(`/internal-entities/${id}`); load() } catch (e) { setErr(e.message) }
   }
 
@@ -252,7 +253,7 @@ export default function SettingsPage() {
   }
 
   async function deleteUser(u) {
-    if (!confirm(`Remove user ${u.email}? This soft-deletes the account.`)) return
+    if (!await confirmDialog(`Remove user ${u.email}? This soft-deletes the account.`)) return
     setError(null)
     try {
       await api.del(`/auth/users/${u.id}`)
@@ -318,7 +319,7 @@ export default function SettingsPage() {
   }
 
   async function deleteTag(t) {
-    if (!confirm(`Delete tag "${t.name}"? It will be removed from ${t.contract_count} contract(s).`)) return
+    if (!await confirmDialog(`Delete tag "${t.name}"? It will be removed from ${t.contract_count} contract(s).`)) return
     setError(null)
     try {
       await api.del(`/tags/${t.id}`)
@@ -353,7 +354,7 @@ export default function SettingsPage() {
   }
 
   async function deleteDept(d) {
-    if (!confirm(`Delete department "${d.name}"? Existing contracts keep their data but lose this mapping.`)) return
+    if (!await confirmDialog(`Delete department "${d.name}"? Existing contracts keep their data but lose this mapping.`)) return
     setError(null)
     try {
       await api.del(`/departments/${d.id}`)
@@ -1316,7 +1317,7 @@ function EmailTemplateEditor({ templates, onSaved, onError }) {
     catch (e) { onError(e.message) }
   }
   async function reset() {
-    if (!confirm('Reset this template to its built-in default?')) return
+    if (!await confirmDialog('Reset this template to its built-in default?')) return
     try { await api.del(`/settings/email-templates/${name}`); onSaved() }
     catch (e) { onError(e.message) }
   }

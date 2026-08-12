@@ -6,6 +6,7 @@ import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
 import { renumberSections } from '../../authoring/renumber'
+import { confirmDialog } from '../../confirm'
 
 // Custom drag payload type for dragging a clause version onto the editor.
 const CLAUSE_DND = 'application/x-cms-clause'
@@ -348,7 +349,7 @@ export default function AuthoringWorkspace() {
   }
 
   async function restore(vno) {
-    if (!confirm(`Restore version ${vno}? Current state is snapshotted first.`)) return
+    if (!await confirmDialog(`Restore version ${vno}? Current state is snapshotted first.`)) return
     try {
       const d = await api.post(`/authoring/drafts/${id}/restore/${vno}`)
       setFields(d.fields || {}); fieldsRef.current = d.fields || {}
@@ -358,7 +359,7 @@ export default function AuthoringWorkspace() {
   }
 
   async function finalize() {
-    if (!confirm('Finalize this draft into the contract register? It will enter validation (duplicate detection + reminders apply).')) return
+    if (!await confirmDialog('Finalize this draft into the contract register? It will enter validation (duplicate detection + reminders apply).')) return
     try {
       await flush()
       const res = await api.post(`/authoring/drafts/${id}/finalize`)
@@ -376,7 +377,7 @@ export default function AuthoringWorkspace() {
   // Cancel the draft — discard it (soft delete, recoverable from Data Retention)
   // and leave the editor (2).
   async function cancelDraft() {
-    if (!confirm('Cancel this draft? It will be discarded and removed from the drafts list (recoverable from Data Retention).')) return
+    if (!await confirmDialog('Cancel this draft? It will be discarded and removed from the drafts list (recoverable from Data Retention).')) return
     clearTimeout(saveTimer.current)
     pending.current = {}
     try {
@@ -768,7 +769,7 @@ export default function AuthoringWorkspace() {
                     <tr key={b.index}>
                       <td>{b.clauseType || 'Clause'} <span className="hint">(block {b.index})</span></td>
                       <td>
-                        <select defaultValue="" onChange={(e) => { if (e.target.value && confirm('Swap this clause to the selected version?')) doSwap(b.index, e.target.value) }}>
+                        <select defaultValue="" onChange={async (e) => { if (e.target.value && await confirmDialog('Swap this clause to the selected version?')) doSwap(b.index, e.target.value) }}>
                           <option value="">swap to…</option>
                           {clauseRows.filter((v) => v.clause_type === b.clauseType).map((v) => (
                             <option key={v.id} value={v.id}>{v.label} · used {v.usage_count}</option>

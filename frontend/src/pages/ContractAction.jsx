@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { confirmDialog } from '../confirm'
 
 // Public, token-only page reached from an expiry-reminder email. No auth/OTP —
 // uses raw fetch (the api helper would redirect to /login on 401).
@@ -47,7 +48,7 @@ export default function ContractAction() {
   useEffect(load, [load])
 
   async function terminate() {
-    if (!confirm('Confirm that this contract should be TERMINATED (not renewed)?')) return
+    if (!await confirmDialog('Confirm that this contract should be TERMINATED (not renewed)?')) return
     try { const r = await cpost(token, '/terminate'); setMessage(r.message); setState('done') }
     catch (e) { setError(e.message) }
   }

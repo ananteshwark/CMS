@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import MultiSelect from '../components/MultiSelect'
+import { confirmDialog } from '../confirm'
 
 export default function Contracts() {
   const { canValidate, canAuthor, isSuperAdmin } = useAuth()
@@ -124,13 +125,13 @@ export default function Contracts() {
   async function renew(srNo) {
     try {
       const d = await api.post('/authoring/drafts', { origin: 'duplicate', source_contract_id: srNo, link_as: 'renewal' })
-      if (d.reused && !confirm(`A renewal draft for contract #${srNo} is already in the queue. Open it?`)) return
+      if (d.reused && !await confirmDialog(`A renewal draft for contract #${srNo} is already in the queue. Open it?`)) return
       navigate(`/authoring/drafts/${d.id}`)
     } catch (e) { setError(e.message) }
   }
 
   async function deleteContract(srNo) {
-    if (!confirm(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
+    if (!await confirmDialog(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
     setError(null)
     try {
       await api.del(`/contracts/${srNo}`)
