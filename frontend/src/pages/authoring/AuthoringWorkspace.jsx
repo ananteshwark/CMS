@@ -705,6 +705,16 @@ export default function AuthoringWorkspace() {
       {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
       {finalized && <div className="success">Finalized into contract #{draft.contract_id} — this draft is read-only.</div>}
 
+      {Array.isArray(draft.stages) && (
+        <div className="stage-stepper" title="Contract authoring workflow">
+          {draft.stages.map((s, i) => (
+            <span key={i} className={`stage-step${i < draft.stage_index ? ' done' : i === draft.stage_index ? ' current' : ''}`}>
+              {i + 1}. {s}
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="authoring-layout">
       {clausePanel && (
         <aside className="clauses-dock card" style={{ flex: `0 0 ${dockWidth}px` }}>

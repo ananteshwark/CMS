@@ -849,6 +849,25 @@ class VendorShareLink(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ContractActionToken(Base):
+    """A single-use, no-login token embedded in an expiry-reminder email so the
+    recipient can decide to renew or terminate a contract without an account.
+    Unlike a vendor share link, there is no OTP — the token itself is the key."""
+    __tablename__ = "contract_action_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    purpose: Mapped[str] = mapped_column(String(30), default="renewal_decision")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision: Mapped[str | None] = mapped_column(String(20), nullable=True)  # RENEW | TERMINATE
+    result_draft_id: Mapped[int | None] = mapped_column(ForeignKey("contract_drafts.id"), nullable=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    open_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class TrackedChange(Base):
     """A discrete vendor-proposed change (or comment) on a draft, and its
     internal disposition. The negotiation ledger is built from these."""

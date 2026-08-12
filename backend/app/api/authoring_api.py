@@ -47,6 +47,33 @@ def _template_out(t: ContractTemplate) -> dict:
     }
 
 
+# The contract-authoring workflow, in order. Each draft sits at one stage; the
+# stage is derived from its status + vendor acceptance + execution.
+STAGE_LABELS = [
+    "Draft completion",
+    "Internal review & confirmation",
+    "Vendor review & confirmation",
+    "Ready for signature",
+    "Sent for signature",
+    "Signed — in contracts",
+]
+
+
+def _draft_stage_index(d: ContractDraft) -> int:
+    from ..models import DraftStatus as DS
+    if d.contract_id is not None or d.status == DS.EXECUTED:
+        return 5
+    if d.status == DS.OUT_FOR_SIGNATURE:
+        return 4
+    if d.vendor_accepted_at is not None or d.status == DS.INTERNAL_APPROVED:
+        return 3
+    if d.status in (DS.SHARED_WITH_VENDOR, DS.NEGOTIATION):
+        return 2
+    if d.status == DS.INTERNAL_REVIEW:
+        return 1
+    return 0
+
+
 def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
     out = {
         "id": d.id, "title": d.title, "contract_type": d.contract_type,
@@ -62,6 +89,9 @@ def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
         "created_by_id": d.created_by_id,
         "created_at": d.created_at.isoformat() if d.created_at else None,
         "updated_at": d.updated_at.isoformat() if d.updated_at else None,
+        "stage_index": _draft_stage_index(d),
+        "stage": STAGE_LABELS[_draft_stage_index(d)],
+        "stages": STAGE_LABELS,
     }
     if detail:
         out["fields"] = d.fields or {}
@@ -292,6 +322,15 @@ def create_draft(payload: DraftCreate, db: Session = Depends(get_db), user: User
         src = db.get(Contract, payload.source_contract_id)
         if src is None or src.deleted_at is not None:
             raise HTTPException(404, "Source contract not found")
+        # Renewals are deduplicated: if a renewal draft for this contract is
+        # already in the queue, open that one instead of stacking another.
+        if (payload.link_as or "").lower() == "renewal":
+            from ..services.contract_actions import find_pending_renewal_draft
+            pending = find_pending_renewal_draft(db, src.sr_no)
+            if pending is not None:
+                out = _draft_out(pending, detail=True)
+                out["reused"] = True
+                return out
         # Renewals roll the term forward (keep tenure); plain copies clear dates.
         if (payload.link_as or "").lower() == "renewal":
             fields = authoring.renewal_fields_from_contract(src)

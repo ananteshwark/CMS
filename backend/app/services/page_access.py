@@ -21,6 +21,7 @@ PAGES: list[dict] = [
     {"key": "duplicates", "label": "Duplicate Review"},
     {"key": "contracts", "label": "Contracts"},
     {"key": "authoring", "label": "Author contract"},
+    {"key": "drafts", "label": "Drafting Queue"},
     {"key": "templates", "label": "Templates"},
     {"key": "clauses", "label": "Clause Library"},
     {"key": "redline", "label": "Redline Inbox"},
@@ -43,7 +44,7 @@ _ADMIN = ["ADMIN"]
 DEFAULT_ACCESS: dict[str, list[str]] = {
     "dashboard": _ALL, "ingestion": _ALL, "validation": _ALL, "duplicates": _ALL,
     "contracts": _ALL, "vendors": _ALL, "rules": _ALL, "reports": _ALL,
-    "authoring": _AUTHOR, "templates": _AUTHOR, "clauses": _AUTHOR,
+    "authoring": _AUTHOR, "drafts": _AUTHOR, "templates": _AUTHOR, "clauses": _AUTHOR,
     "redline": _AUTHOR, "signatures": _AUTHOR,
     "audit": _ADMIN, "retention": _ADMIN, "settings": _ADMIN,
 }

@@ -38,6 +38,7 @@ DEFAULT_TEMPLATE_BODY = """
   <li><b>End date:</b> {end_date}</li>
   <li><b>Days remaining:</b> {days_remaining}</li>
 </ul>
+<p><b>Action needed:</b> <a href="{renewal_link}">Renew or terminate this contract</a> — no login required.</p>
 <p><a href="{contract_url}">Open contract record</a> &middot; <a href="{document_link}">Contract document</a></p>
 """
 
@@ -201,6 +202,10 @@ def send_contract_reminder(
         "contract_url": f"{settings.APP_BASE_URL}/contracts/{contract.sr_no}",
         "document_link": contract.contract_link,
     }
+    # No-login renew/terminate link the recipient can act on straight from email.
+    from .contract_actions import mint_token
+    tok = mint_token(db, contract)
+    context["renewal_link"] = f"{settings.APP_BASE_URL}/contract-action/{tok.token}"
     subject = _render(subject_tpl, context)
     body = _render(body_tpl, context)
 

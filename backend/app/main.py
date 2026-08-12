@@ -32,6 +32,7 @@ from .api import (
     saved_filters_api,
     settings_api,
     tags_api,
+    contract_action_api,
     vendor_api,
     vendors_api,
 )
@@ -189,6 +190,7 @@ for router in (
     audit_api.router,
     authoring_api.router,
     clauses_api.router,
+    contract_action_api.router,
     vendor_api.router,
     esign_api.router,
     internal_entities_api.router,

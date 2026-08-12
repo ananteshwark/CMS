@@ -25,6 +25,8 @@ const RedlineInbox = lazy(() => import('./pages/authoring/RedlineInbox'))
 const RedlineReview = lazy(() => import('./pages/authoring/RedlineReview'))
 const SignatureTracking = lazy(() => import('./pages/authoring/SignatureTracking'))
 const VendorPortal = lazy(() => import('./pages/VendorPortal'))
+const ContractAction = lazy(() => import('./pages/ContractAction'))
+const DraftingQueue = lazy(() => import('./pages/authoring/DraftingQueue'))
 const Rules = lazy(() => import('./pages/Rules'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Audit = lazy(() => import('./pages/Audit'))
@@ -41,11 +43,12 @@ export default function App() {
   // app Layout (no sidebar/navigation), and no other route is reachable from it.
   // This holds whether or not someone is signed in, so the vendor can only ever
   // see the single document they were sent.
-  if (pathname.startsWith('/vendor/')) {
+  if (pathname.startsWith('/vendor/') || pathname.startsWith('/contract-action/')) {
     return (
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/vendor/:token" element={<VendorPortal />} />
+          <Route path="/contract-action/:token" element={<ContractAction />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
@@ -76,6 +79,7 @@ export default function App() {
           <Route path="/contracts/import" element={<Import />} />
           <Route path="/contracts/new" element={<ManualContract />} />
           <Route path="/authoring/new" element={<NewContract />} />
+          <Route path="/authoring/drafts" element={<DraftingQueue />} />
           <Route path="/authoring/templates" element={<TemplateLibrary />} />
           <Route path="/authoring/clauses" element={<ClauseLibrary />} />
           <Route path="/authoring/inbox" element={<RedlineInbox />} />

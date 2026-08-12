@@ -121,6 +121,7 @@ export default function Contracts() {
   async function renew(srNo) {
     try {
       const d = await api.post('/authoring/drafts', { origin: 'duplicate', source_contract_id: srNo, link_as: 'renewal' })
+      if (d.reused && !confirm(`A renewal draft for contract #${srNo} is already in the queue. Open it?`)) return
       navigate(`/authoring/drafts/${d.id}`)
     } catch (e) { setError(e.message) }
   }
