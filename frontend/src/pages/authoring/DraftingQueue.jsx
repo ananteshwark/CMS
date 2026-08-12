@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../api'
+import { useAuth } from '../../auth'
 
 // A compact stepper showing where a draft sits in the authoring workflow.
 function StageBar({ stages, index }) {
@@ -16,6 +17,7 @@ function StageBar({ stages, index }) {
 
 export default function DraftingQueue() {
   const navigate = useNavigate()
+  const { isSuperAdmin } = useAuth()
   const [rows, setRows] = useState([])
   const [error, setError] = useState(null)
   const [mine, setMine] = useState(false)
@@ -33,6 +35,13 @@ export default function DraftingQueue() {
   function download(id, kind, title) {
     api.download(`/authoring/drafts/${id}/export.${kind}`, `${title || 'contract'}.${kind}`)
       .catch((e) => setError(e.message))
+  }
+
+  async function deleteDraft(d) {
+    if (!confirm(`Delete draft "${d.title || `#${d.id}`}"? It moves to Data Retention where it can be restored.`)) return
+    setError(null)
+    try { await api.del(`/authoring/drafts/${d.id}`); load() }
+    catch (e) { setError(e.message) }
   }
 
   return (
@@ -70,6 +79,7 @@ export default function DraftingQueue() {
                   <Link className="btn secondary" to={`/authoring/drafts/${d.id}`}>Open</Link>
                   <button className="secondary" title="Download Word" onClick={() => download(d.id, 'docx', d.title)}>DOCX</button>
                   <button className="secondary" title="Download PDF" onClick={() => download(d.id, 'pdf', d.title)}>PDF</button>
+                  {isSuperAdmin && <button className="danger" title="Delete draft (super admin only)" onClick={() => deleteDraft(d)}>Delete</button>}
                 </div>
               </td>
             </tr>
