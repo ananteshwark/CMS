@@ -124,7 +124,8 @@ export default function Vendors() {
             {canValidate && <th></th>}
             {VENDOR_COLUMNS.map((c) => (
               <th key={c.key} className="sortable" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}
-                  title="Click to sort" onClick={() => toggleSort(c.key)}>
+                  title="Click to sort" onClick={() => toggleSort(c.key)}
+                  aria-sort={sort === c.key ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 {c.label}{sort === c.key ? (order === 'asc' ? ' ▲' : ' ▼') : ''}
               </th>
             ))}

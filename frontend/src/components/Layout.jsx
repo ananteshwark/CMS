@@ -115,14 +115,21 @@ function AppVersion() {
 export default function Layout({ children }) {
   const { user, logout, isAdmin, canAuthor, canSeePage } = useAuth()
   const [showPw, setShowPw] = useState(false)
+  const [navOpen, setNavOpen] = useState(false)  // mobile off-canvas sidebar
   // A link renders only when the user's role satisfies BOTH the module-level
   // permission (unchanged security posture) and the admin-configured page access.
   const show = (key, roleOk = true) => roleOk && canSeePage(key)
   return (
-    <div className="layout">
+    <div className={`layout${navOpen ? ' nav-open' : ''}`}>
+      <div className="mobile-topbar">
+        <button className="hamburger" aria-label="Open navigation" aria-expanded={navOpen}
+          onClick={() => setNavOpen(true)}>☰</button>
+        <span className="mobile-title">Contract MS</span>
+      </div>
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside className="sidebar">
         <h1>Contract MS</h1>
-        <nav>
+        <nav onClick={() => setNavOpen(false)}>
           {show('dashboard') && <NavLink to="/" end>Dashboard</NavLink>}
           {show('ingestion') && <NavLink to="/ingestion">Ingestion Log</NavLink>}
           {show('validation') && <NavLink to="/validation">Validation Queue</NavLink>}

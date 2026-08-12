@@ -234,6 +234,7 @@ export default function Contracts() {
                   onClick={() => toggleSort(key)}
                   className={key ? 'sortable' : undefined}
                   title={key ? 'Click to sort' : undefined}
+                  aria-sort={key && sort === key ? (order === 'asc' ? 'ascending' : 'descending') : (key ? 'none' : undefined)}
                   style={key ? { cursor: 'pointer', whiteSpace: 'nowrap' } : undefined}>
                 {label}{key && sort === key ? (order === 'asc' ? ' ▲' : ' ▼') : ''}
               </th>

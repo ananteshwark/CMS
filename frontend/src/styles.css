@@ -39,8 +39,28 @@ textarea:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible 
 .sidebar .userbox button { margin-top: 6px; }
 .sidebar .app-version { padding: 8px 18px 0; font-size: 11px; color: #6f8299; letter-spacing: .3px; cursor: default; }
 
-.main { flex: 1; padding: 22px 28px; max-width: 1400px; }
+.main { flex: 1; min-width: 0; padding: 22px 28px; max-width: 1400px; overflow-x: auto; }
 .main h2 { margin-top: 0; }
+
+/* Mobile top bar + off-canvas nav (hidden on desktop) */
+.mobile-topbar { display: none; }
+.nav-backdrop { display: none; }
+@media (max-width: 900px) {
+  .layout { display: block; }
+  .mobile-topbar {
+    display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 60;
+    background: #14263c; color: #fff; padding: 10px 14px;
+  }
+  .mobile-topbar .mobile-title { font-weight: 700; font-size: 15px; }
+  .hamburger { background: transparent; color: #fff; border: none; font-size: 22px; padding: 2px 8px; line-height: 1; }
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 80; width: 250px; max-width: 84vw;
+    transform: translateX(-100%); transition: transform .22s ease; overflow-y: auto;
+  }
+  .layout.nav-open .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgba(0,0,0,.4); }
+  .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.45); }
+  .main { padding: 16px 14px; max-width: 100%; }
+}
 
 .card { background: #fff; border: 1px solid #dde4ea; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
 .card h3 { margin-top: 0; font-size: 15px; }
@@ -147,6 +167,10 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 
 .split { display: flex; gap: 18px; align-items: stretch; }
 .split .pane { flex: 1; min-width: 0; }
+@media (max-width: 900px) {
+  .split { flex-direction: column; }
+  .split .pane[style] { flex: 1 1 auto !important; }
+}
 
 /* ---- Admin Settings tabbed navigation ---- */
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid #dde4ea; margin: 6px 0 18px; }
