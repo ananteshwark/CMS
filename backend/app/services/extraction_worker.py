@@ -3,6 +3,7 @@ calls Claude, and creates PENDING_VALIDATION contract records."""
 import logging
 import queue
 import threading
+import time
 
 from ..database import SessionLocal
 from ..models import (
@@ -24,6 +25,24 @@ from .vendor_matching import normalize_vendor_name
 log = logging.getLogger(__name__)
 
 extraction_queue: "queue.Queue[int]" = queue.Queue()
+
+# Master switch for AI extraction. When cleared, the worker leaves queued files
+# untouched (they wait) instead of extracting them. Set = extraction runs.
+_extraction_enabled = threading.Event()
+_extraction_enabled.set()
+
+
+def set_extraction_enabled(enabled: bool) -> None:
+    """Pause/resume AI extraction at runtime (driven by the admin setting)."""
+    if enabled:
+        _extraction_enabled.set()
+    else:
+        _extraction_enabled.clear()
+
+
+def extraction_enabled() -> bool:
+    return _extraction_enabled.is_set()
+
 
 # Ingestion ids that should be re-processed with the secondary extractor. Set by
 # a "Retry with 2nd AI" request before the id is enqueued; consumed once here.
@@ -253,7 +272,14 @@ def _mark_failed(db, record, message: str) -> None:
 
 def _worker_loop():
     while True:
-        ingestion_id = extraction_queue.get()
+        # While extraction is paused, don't consume the queue — queued files wait.
+        if not _extraction_enabled.is_set():
+            time.sleep(1.0)
+            continue
+        try:
+            ingestion_id = extraction_queue.get(timeout=1.0)
+        except queue.Empty:
+            continue
         if ingestion_id is None:  # shutdown sentinel
             break
         process_file(ingestion_id)
@@ -261,6 +287,16 @@ def _worker_loop():
 
 
 def start_worker() -> threading.Thread:
+    # Initialize the pause flag from the persisted setting.
+    try:
+        db = SessionLocal()
+        try:
+            from .settings_store import get_setting
+            set_extraction_enabled(get_setting(db, "extraction_enabled") != "false")
+        finally:
+            db.close()
+    except Exception:
+        pass
     thread = threading.Thread(target=_worker_loop, daemon=True, name="extraction-worker")
     thread.start()
     # Re-queue anything left mid-flight from a previous run

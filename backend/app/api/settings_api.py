@@ -49,6 +49,9 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
         & set(payload.values)
     ):
         runtime.gdrive_watcher_instance.restart()
+    if "extraction_enabled" in payload.values:
+        from ..services.extraction_worker import set_extraction_enabled
+        set_extraction_enabled(payload.values["extraction_enabled"] != "false")
     if "reminder_run_time" in payload.values:
         from ..services.scheduler import reschedule
         reschedule()
@@ -91,11 +94,17 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
     watcher = runtime.watcher_instance
     gdrive = runtime.gdrive_watcher_instance
 
+    from ..services.extraction_worker import extraction_enabled, extraction_queue
+
     return {
         "watcher": {
             "enabled": get_setting(db, "watch_enabled") == "true",
             "running": bool(watcher is not None and getattr(watcher, "observer", None) is not None),
             "roots": get_setting(db, "watch_roots"),
+        },
+        "extraction": {
+            "enabled": extraction_enabled(),
+            "queued": extraction_queue.qsize(),
         },
         "gdrive": {
             "enabled": get_setting(db, "gdrive_enabled") == "true",

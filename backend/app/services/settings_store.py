@@ -36,6 +36,9 @@ DEFAULTS = {
     # One folder per line; every folder is watched recursively
     "watch_roots": settings.WATCH_ROOT,
     "watch_enabled": str(settings.WATCH_ENABLED).lower(),
+    # Master switch for AI extraction. When "false", queued files wait (are not
+    # extracted) until it is turned back on — nothing is lost.
+    "extraction_enabled": "true",
     "file_stability_seconds": str(settings.FILE_STABILITY_SECONDS),
     "supported_extensions": ",".join(settings.SUPPORTED_EXTENSIONS),
     "reminder_run_time": settings.REMINDER_RUN_TIME,

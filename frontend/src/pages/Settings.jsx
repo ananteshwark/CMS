@@ -392,6 +392,13 @@ export default function SettingsPage() {
                 <td><StatusBadge on={systemStatus.watcher.running} onText="Running" offText={systemStatus.watcher.enabled ? 'Stopped' : 'Disabled'} /></td>
                 <td>{(systemStatus.watcher.roots || '—').split('\n').join(', ')}</td>
               </tr>
+              {systemStatus.extraction && (
+                <tr>
+                  <td>AI extraction</td>
+                  <td><StatusBadge on={systemStatus.extraction.enabled} onText="Running" offText="Paused" /></td>
+                  <td>{systemStatus.extraction.queued ? `${systemStatus.extraction.queued} file(s) queued` : 'Idle'}</td>
+                </tr>
+              )}
               <tr>
                 <td>Google Drive poller</td>
                 <td><StatusBadge on={systemStatus.gdrive.running} onText="Running" offText={systemStatus.gdrive.enabled ? 'Stopped' : 'Disabled'} /></td>
@@ -434,6 +441,16 @@ export default function SettingsPage() {
             <label>File stability wait (seconds)</label>
             <input value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
           </div>
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <label>AI extraction</label>
+          <select value={values.extraction_enabled} onChange={set('extraction_enabled')} style={{ maxWidth: 220 }}>
+            <option value="true">Enabled</option><option value="false">Paused (stop extraction)</option>
+          </select>
+          <p className="hint">
+            Set <b>Watching</b> to Disabled to stop monitoring folders, and <b>AI extraction</b> to Paused to
+            stop processing. Paused files stay queued and are extracted when you re-enable — nothing is lost.
+          </p>
         </div>
       </div>
 
