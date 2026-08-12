@@ -2,6 +2,19 @@ import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { cycleTheme, getTheme } from '../theme'
+
+const THEME_LABEL = { system: '🖥 System', light: '☀ Light', dark: '🌙 Dark' }
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState(getTheme())
+  return (
+    <button className="secondary" style={{ marginTop: 6 }}
+      title="Switch light / dark / system theme" onClick={() => setTheme(cycleTheme())}>
+      {THEME_LABEL[theme] || 'Theme'}
+    </button>
+  )
+}
 
 function NotificationBell() {
   const navigate = useNavigate()
@@ -153,6 +166,7 @@ export default function Layout({ children }) {
           <div style={{ opacity: 0.7 }}>{user.role}</div>
           <div style={{ marginTop: 6 }}><NotificationBell /></div>
           <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>Change password</button>
+          <ThemeToggle />
           <button className="secondary" onClick={logout} style={{ marginTop: 6 }}>Sign out</button>
         </div>
         <AppVersion />
