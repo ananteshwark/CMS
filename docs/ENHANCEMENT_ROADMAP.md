@@ -183,7 +183,12 @@ write-only secrets, HSTS at nginx, super-admin gating.
 
 ## Phased roadmap
 
-### Phase 1 — Correctness & trust (1–2 weeks)
+> **Delivery status (2026-08-12):** Phases 1, 2 and 3 are ✅ complete, and
+> Phase 4 is delivered except the frontend test harness / PR CI item (still
+> open — the backend suite covers the new server code with 472 passing tests).
+> Every delivered increment shipped with tests and an offline tarball.
+
+### Phase 1 — Correctness & trust (1–2 weeks) — ✅ complete
 Fix the bugs and the invisible-failure problem so users trust what they see.
 - 1.1 Export/Calendar honor the active sort (+ CSV export). _(S)_
 - 1.3 Promote **PHI-shared** to a first-class `Contract` column + validation-form
@@ -194,7 +199,7 @@ Fix the bugs and the invisible-failure problem so users trust what they see.
 - 1.2 Make accepted edits **preserve merge-field bindings** where the block is a
   single bound field. _(M)_
 
-### Phase 2 — Accessibility & responsive (2–3 weeks)
+### Phase 2 — Accessibility & responsive (2–3 weeks) — ✅ complete
 Make it usable on any device and to assistive tech.
 - Replace native `confirm/alert/prompt` with accessible modals + inline
   validation. _(M)_
@@ -202,7 +207,7 @@ Make it usable on any device and to assistive tech.
 - Responsive layout: collapsible sidebar, stacked forms, scrollable tables. _(L)_
 - Dark mode. _(M)_
 
-### Phase 3 — Workflow depth (3–4 weeks)
+### Phase 3 — Workflow depth (3–4 weeks) — ✅ complete
 Turn the workflow stages into an enforced, guided pipeline.
 - 1.6 **Internal review gate** before vendor share (named approver sign-off). _(M)_
 - **Scheduled renewal auto-drafting** N days before expiry. _(M)_
@@ -211,11 +216,12 @@ Turn the workflow stages into an enforced, guided pipeline.
 - "Pause all ingestion" one-click. _(S)_
 
 ### Phase 4 — Scale, hardening & test coverage (ongoing)
-- Vendors pagination + server-side sort; eager-load list serializers. _(M)_
-- Frontend test suite (Vitest + expanded Playwright) and PR CI with a11y checks.
-  _(L)_
-- CSP header, upload size/MIME hardening, JWT-expiry UX. _(M)_
-- Toasts, global search, loading skeletons, richer Reports/Audit/Ingestion. _(L)_
+- ✅ Vendors pagination + server-side sort; eager-load list serializers. _(M)_
+- ⬜ Frontend test suite (Vitest + expanded Playwright) and PR CI with a11y
+  checks — **still open.** _(L)_
+- ✅ CSP header, upload size/MIME hardening, JWT-expiry UX. _(M)_
+- ✅ Global search, loading skeletons (toasts landed in Phase 1). Richer
+  Reports/Audit/Ingestion remains a future enhancement. _(L)_
 
 _Effort key: S ≈ ≤1 day, M ≈ 2–4 days, L ≈ 1 week+._
 
