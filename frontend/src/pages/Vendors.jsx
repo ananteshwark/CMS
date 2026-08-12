@@ -25,15 +25,28 @@ export default function Vendors() {
   const [selected, setSelected] = useState([])          // vendor ids checked for merge
   const [mergeTarget, setMergeTarget] = useState(null)  // survivor id while merge modal open
   const [merges, setMerges] = useState(null)            // recent merges panel (null = hidden)
+  const [offset, setOffset] = useState(0)               // server-side pagination cursor
+  const [total, setTotal] = useState(0)
+  const PAGE_SIZE = 50
 
   const load = useCallback(() => {
-    api.get(`/vendors${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setRows).catch((e) => setError(e.message))
-  }, [q])
+    const params = new URLSearchParams({
+      paginate: 'true', sort, order, limit: String(PAGE_SIZE), offset: String(offset),
+    })
+    if (q) params.set('q', q)
+    api.get(`/vendors?${params.toString()}`).then((res) => {
+      setRows(res.items || [])
+      setTotal(res.total || 0)
+    }).catch((e) => setError(e.message))
+  }, [q, sort, order, offset])
 
   useEffect(() => {
     const t = setTimeout(load, 250)
     return () => clearTimeout(t)
   }, [load])
+
+  // Any change to the search/sort resets to the first page.
+  useEffect(() => { setOffset(0) }, [q, sort, order])
 
   function toggle(id) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
@@ -148,6 +161,19 @@ export default function Vendors() {
           ))}
         </tbody>
       </table>
+
+      {total > 0 && (
+        <div className="toolbar" style={{ marginTop: 10, alignItems: 'center' }}>
+          <span className="hint">
+            {rows.length === 0 ? '0' : `${offset + 1}–${offset + rows.length}`} of {total}
+          </span>
+          <span className="spacer" />
+          <button className="secondary" disabled={offset === 0}
+                  onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}>← Prev</button>
+          <button className="secondary" disabled={offset + rows.length >= total}
+                  onClick={() => setOffset((o) => o + PAGE_SIZE)}>Next →</button>
+        </div>
+      )}
 
       {creating && (
         <div className="modal-backdrop">

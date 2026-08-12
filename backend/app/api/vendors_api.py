@@ -3,7 +3,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
@@ -23,13 +23,40 @@ router = APIRouter(prefix="/vendors", tags=["vendors"])
 @router.get("")
 def list_vendors(
     q: str | None = None,
+    sort: str = "name",
+    order: str = "asc",
     limit: int = 100,
+    offset: int = 0,
+    paginate: bool = False,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    vendors = db.query(Vendor).filter(Vendor.deleted_at.is_(None)).all()
+    """List vendors with per-vendor contract counts.
+
+    Aliases are eager-loaded (``selectinload``) so serializing N rows costs one
+    extra query instead of N. By default the response is a flat list (kept for
+    the autocomplete/dashboard callers). Pass ``paginate=true`` to get a
+    ``{items, total, limit, offset}`` envelope with server-side sort + offset,
+    which is what the Vendor Master page uses so it never loads every vendor.
+    """
+    limit = max(1, min(limit, 500))
+    offset = max(0, offset)
+    counts = dict(
+        db.query(Contract.vendor_id, func.count(Contract.sr_no))
+        .filter(Contract.deleted_at.is_(None))
+        .group_by(Contract.vendor_id)
+        .all()
+    )
+
     if q:
-        # Fuzzy autocomplete against names and aliases
+        # Fuzzy autocomplete scores every vendor, so we must load them all —
+        # but eager-load aliases to avoid an N+1 over the alias table.
+        vendors = (
+            db.query(Vendor)
+            .filter(Vendor.deleted_at.is_(None))
+            .options(selectinload(Vendor.aliases))
+            .all()
+        )
         scored = []
         for v in vendors:
             names = [v.name] + [a.alias for a in v.aliases]
@@ -37,14 +64,47 @@ def list_vendors(
             if score >= 60 or q.lower() in v.name.lower():
                 scored.append((score, v))
         scored.sort(key=lambda t: -t[0])
-        vendors = [v for _, v in scored]
-    counts = dict(
-        db.query(Contract.vendor_id, func.count(Contract.sr_no))
-        .filter(Contract.deleted_at.is_(None))
-        .group_by(Contract.vendor_id)
-        .all()
-    )
-    return [vendor_out(v, counts.get(v.id, 0)) for v in vendors[:limit]]
+        matched = [v for _, v in scored]
+        if paginate:
+            page = matched[offset:offset + limit]
+            return {
+                "items": [vendor_out(v, counts.get(v.id, 0)) for v in page],
+                "total": len(matched), "limit": limit, "offset": offset,
+            }
+        return [vendor_out(v, counts.get(v.id, 0)) for v in matched[:limit]]
+
+    base = db.query(Vendor).filter(Vendor.deleted_at.is_(None))
+    descending = order == "desc"
+    if sort == "contracts":
+        # Order by contract count via a grouped subquery so paging is correct
+        # at the DB level rather than sorting a single loaded page.
+        cnt = (
+            db.query(Contract.vendor_id, func.count(Contract.sr_no).label("n"))
+            .filter(Contract.deleted_at.is_(None))
+            .group_by(Contract.vendor_id)
+            .subquery()
+        )
+        n = func.coalesce(cnt.c.n, 0)
+        base = base.outerjoin(cnt, Vendor.id == cnt.c.vendor_id).order_by(
+            n.desc() if descending else n.asc(), func.lower(Vendor.name).asc()
+        )
+    else:
+        name = func.lower(Vendor.name)
+        base = base.order_by(name.desc() if descending else name.asc())
+
+    if paginate:
+        total = (
+            db.query(func.count(Vendor.id)).filter(Vendor.deleted_at.is_(None)).scalar()
+        )
+        vendors = (
+            base.options(selectinload(Vendor.aliases)).offset(offset).limit(limit).all()
+        )
+        return {
+            "items": [vendor_out(v, counts.get(v.id, 0)) for v in vendors],
+            "total": total, "limit": limit, "offset": offset,
+        }
+    vendors = base.options(selectinload(Vendor.aliases)).limit(limit).all()
+    return [vendor_out(v, counts.get(v.id, 0)) for v in vendors]
 
 
 @router.post("")
