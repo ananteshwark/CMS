@@ -54,6 +54,7 @@ export default function AuthoringWorkspace() {
   const [departments, setDepartments] = useState([])
   const [status, setStatus] = useState('DRAFT')
   const [saving, setSaving] = useState('idle')   // idle | saving | saved
+  const [leaveOpen, setLeaveOpen] = useState(false)  // save/discard prompt on Back
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [showVersions, setShowVersions] = useState(false)
@@ -201,6 +202,15 @@ export default function AuthoringWorkspace() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // Warn on tab close / refresh while a debounced autosave is still pending.
+  useEffect(() => {
+    const onBeforeUnload = (e) => {
+      if (Object.keys(pending.current).length > 0) { e.preventDefault(); e.returnValue = '' }
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
 
   const load = useCallback(() => {
     api.get(`/authoring/drafts/${id}`).then((d) => {
@@ -373,6 +383,30 @@ export default function AuthoringWorkspace() {
       await api.del(`/authoring/drafts/${id}`)
       navigate(window.history.length > 1 ? -1 : '/authoring/new')
     } catch (e) { setError(e.message) }
+  }
+
+  // Unsaved = a debounced autosave is still pending (edits not yet flushed).
+  function hasUnsaved() {
+    return saving === 'saving' || Object.keys(pending.current).length > 0
+  }
+  function leaveEditor() {
+    navigate(window.history.length > 1 ? -1 : '/authoring/drafts')
+  }
+  // Back: leave straight away if everything is saved, otherwise ask.
+  function goBack() {
+    if (finalized || !hasUnsaved()) leaveEditor()
+    else setLeaveOpen(true)
+  }
+  async function saveAndLeave() {
+    clearTimeout(saveTimer.current)
+    try { await flush(); setLeaveOpen(false); leaveEditor() }
+    catch (e) { setError(e.message); setLeaveOpen(false) }
+  }
+  function discardAndLeave() {
+    clearTimeout(saveTimer.current)
+    pending.current = {}
+    setLeaveOpen(false)
+    leaveEditor()
   }
 
   function openClauses() {
@@ -671,6 +705,7 @@ export default function AuthoringWorkspace() {
   return (
     <div className={fullscreen ? 'authoring-fullscreen' : ''}>
       <div className="toolbar">
+        <button className="secondary" onClick={goBack} title="Back to the drafting queue">← Back</button>
         <h2 style={{ margin: 0 }}>{draft.title}</h2>
         <span className={`badge ${status}`}>{status}</span>
         <span className="hint">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'All changes saved' : ''}</span>
@@ -1196,6 +1231,21 @@ export default function AuthoringWorkspace() {
             </table>
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="secondary" onClick={() => setShowVersions(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {leaveOpen && (
+        <div className="modal-backdrop" onClick={() => setLeaveOpen(false)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <h3>Unsaved changes</h3>
+            <p className="hint">You have edits that haven't been saved yet. Save them before leaving, or discard them?</p>
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button onClick={saveAndLeave}>Save &amp; leave</button>
+              <button className="danger" onClick={discardAndLeave}>Discard &amp; leave</button>
+              <span className="spacer" />
+              <button className="secondary" onClick={() => setLeaveOpen(false)}>Keep editing</button>
             </div>
           </div>
         </div>
