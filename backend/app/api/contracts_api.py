@@ -540,7 +540,7 @@ def bulk_action(
     action = payload.action
     if action not in (
         "assign_department", "assign_rule", "reject", "validate",
-        "add_tags", "remove_tags", "set_type", "assign_user"
+        "add_tags", "remove_tags", "set_type", "assign_user", "re_extract"
     ):
         raise HTTPException(400, f"Unknown bulk action: {action}")
     if action == "assign_department" and not payload.department_id:
@@ -562,6 +562,7 @@ def bulk_action(
 
     updated: list[int] = []
     skipped: list[dict] = []
+    requeue: list[int] = []   # ingestion ids to re-extract after commit
     for sr_no in payload.sr_nos:
         contract = db.get(Contract, sr_no)
         if contract is None or contract.deleted_at is not None:
@@ -645,8 +646,28 @@ def bulk_action(
                 create_notification(db, bulk_assignee.id, "assignment",
                                     f"You were assigned contract #{sr_no}", f"/contracts/{sr_no}")
             updated.append(sr_no)
+        elif action == "re_extract":
+            if contract.status != ContractStatus.PENDING_VALIDATION:
+                skipped.append({"sr_no": sr_no, "reason": f"status is {contract.status.value}"})
+                continue
+            ing = db.get(IngestionFile, contract.ingestion_file_id) if contract.ingestion_file_id else None
+            if ing is None:
+                skipped.append({"sr_no": sr_no, "reason": "no source file to re-extract"})
+                continue
+            contract.deleted_at = datetime.now(timezone.utc)  # superseded by the fresh extraction
+            ing.status = IngestionStatus.QUEUED
+            ing.error = None
+            ing.contract_id = None
+            ing.processed_at = None
+            requeue.append(ing.id)
+            log_action(db, "contract", sr_no, "BULK_RE_EXTRACT", user_id=user.id)
+            updated.append(sr_no)
 
     db.commit()
+    if requeue:
+        from ..services.extraction_worker import extraction_queue
+        for iid in requeue:
+            extraction_queue.put(iid)
     return {"updated": updated, "skipped": skipped, "updated_count": len(updated)}
 
 

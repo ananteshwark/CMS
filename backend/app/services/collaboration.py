@@ -274,6 +274,33 @@ def _block_texts(doc: dict | None) -> list[str]:
     return out
 
 
+def document_block_diff(doc_a: dict | None, doc_b: dict | None) -> list[dict]:
+    """Line-aligned block diff between two documents for a side-by-side compare.
+    Returns rows of {tag: equal|replace|delete|insert, a, b} where a/b are the
+    block text on each side (None where a side has no line)."""
+    import difflib
+    a = _block_texts(doc_a)
+    b = _block_texts(doc_b)
+    rows: list[dict] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                rows.append({"tag": "equal", "a": a[i1 + k], "b": b[j1 + k]})
+        elif tag == "replace":
+            la, lb = a[i1:i2], b[j1:j2]
+            for k in range(max(len(la), len(lb))):
+                rows.append({"tag": "replace",
+                             "a": la[k] if k < len(la) else None,
+                             "b": lb[k] if k < len(lb) else None})
+        elif tag == "delete":
+            for k in range(i1, i2):
+                rows.append({"tag": "delete", "a": a[k], "b": None})
+        elif tag == "insert":
+            for k in range(j1, j2):
+                rows.append({"tag": "insert", "a": None, "b": b[k]})
+    return rows
+
+
 def derive_inline_changes(original_doc: dict | None, edited_doc: dict | None) -> list[dict]:
     """Diff an edited document against the original block-by-block, producing
     discrete tracked-change payloads (REPLACE/INSERT/DELETE) — the bridge from

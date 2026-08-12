@@ -111,6 +111,13 @@ table.grid th.sortable:hover { background: var(--surface-3); color: var(--accent
 .toast-success { background: #e9f6ee; border-color: #b6e0c4; color: #1c6b31; }
 .toast-info { background: #eef4ff; border-color: #c3d8f6; color: #14508a; }
 
+/* ---- Version compare (side-by-side diff) ---- */
+.diff-view { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 66vh; }
+.diff-head { position: sticky; top: 0; background: var(--surface-2); font-weight: 700; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.diff-cell { padding: 5px 10px; font-size: 12.5px; border-bottom: 1px solid var(--border-soft); white-space: pre-wrap; word-break: break-word; }
+.diff-cell.old { background: rgba(192, 57, 43, 0.14); }
+.diff-cell.new { background: rgba(46, 125, 84, 0.16); }
+
 /* ---- Draft workflow stage stepper ---- */
 .stage-bar { display: inline-flex; align-items: center; gap: 4px; }
 .stage-dot { width: 10px; height: 10px; border-radius: 50%; background: #d4dce4; display: inline-block; }

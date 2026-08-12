@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { confirmDialog, promptDialog } from '../confirm'
 
 export default function ValidationQueue() {
   const { canValidate, user } = useAuth()
@@ -148,10 +149,15 @@ export default function ValidationQueue() {
                 <button className="secondary" disabled={!bulkAssignee} onClick={() => runBulk('assign_user', { user_id: bulkAssignee === 'none' ? null : Number(bulkAssignee) })}>Assign</button>
               </>
             )}
+            <button className="secondary" onClick={async () => {
+              if (await confirmDialog(`Re-run AI extraction on ${selected.length} selected contract(s)? The current pending extraction is superseded by the fresh result.`,
+                { title: 'Re-extract', confirmLabel: 'Re-extract' })) runBulk('re_extract')
+            }}>Re-extract</button>
             <button onClick={() => runBulk('validate')}>Validate complete</button>
-            <button className="danger" onClick={() => {
-              const reason = prompt('Reason for rejecting the selected contracts?')
-              if (reason) runBulk('reject', { reason })
+            <button className="danger" onClick={async () => {
+              const reason = await promptDialog('Reason for rejecting the selected contracts?',
+                { title: 'Reject contracts', confirmLabel: 'Reject', danger: true, required: true, placeholder: 'e.g. not a contract' })
+              if (reason && reason.trim()) runBulk('reject', { reason: reason.trim() })
             }}>Reject</button>
           </div>
           <p className="hint" style={{ margin: '6px 0 0' }}>

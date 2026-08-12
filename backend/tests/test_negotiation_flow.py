@@ -149,3 +149,17 @@ class TestInternalReviewGate:
         finally:
             client.put("/api/settings", headers=admin_headers,
                        json={"values": {"require_internal_review_before_share": "false"}})
+
+
+class TestVersionCompare:
+    def test_compare_version_to_current(self, client, admin_headers):
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        client.post(f"/api/authoring/drafts/{d['id']}/insert-clause", headers=admin_headers,
+                    json={"clause_type": "Indemnity", "text": "Distinctive indemnity wording XYZ."})
+        r = client.get(f"/api/authoring/drafts/{d['id']}/compare?base=1&target=0", headers=admin_headers)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["target"] == "current"
+        assert body["changed"] >= 1
+        assert any("XYZ" in (row.get("b") or "") for row in body["rows"])

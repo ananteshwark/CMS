@@ -59,6 +59,7 @@ export default function AuthoringWorkspace() {
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [showVersions, setShowVersions] = useState(false)
+  const [diff, setDiff] = useState(null)   // { base, target, rows, changed }
   const [versions, setVersions] = useState([])
   const [collapse, setCollapse] = useState('')   // '' | 'left' | 'right'
   const [preview, setPreview] = useState(false)
@@ -346,6 +347,13 @@ export default function AuthoringWorkspace() {
   async function openVersions() {
     setShowVersions(true)
     setVersions(await api.get(`/authoring/drafts/${id}/versions`).catch(() => []))
+  }
+
+  async function compareVersion(vno) {
+    try {
+      const d = await api.get(`/authoring/drafts/${id}/compare?base=${vno}&target=0`)
+      setDiff(d)
+    } catch (e) { setError(e.message) }
   }
 
   async function restore(vno) {
@@ -1236,13 +1244,40 @@ export default function AuthoringWorkspace() {
                     <td>v{v.version_no}</td>
                     <td>{v.note || '—'}</td>
                     <td className="hint">{new Date(v.created_at).toLocaleString()}</td>
-                    <td>{!finalized && <button className="secondary" onClick={() => restore(v.version_no)}>Restore</button>}</td>
+                    <td>
+                      <div className="toolbar" style={{ margin: 0 }}>
+                        <button className="secondary" onClick={() => compareVersion(v.version_no)} title="Compare with the current draft">Compare</button>
+                        {!finalized && <button className="secondary" onClick={() => restore(v.version_no)}>Restore</button>}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="secondary" onClick={() => setShowVersions(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {diff && (
+        <div className="modal-backdrop" onClick={() => setDiff(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 980 }}>
+            <h3>Compare {diff.base} → {diff.target} <span className="hint">· {diff.changed} changed block(s)</span></h3>
+            <div className="diff-view">
+              <div className="diff-head">{diff.base}</div>
+              <div className="diff-head">{diff.target}</div>
+              {diff.rows.map((r, i) => (
+                <div key={i} className={`diff-row ${r.tag}`} style={{ display: 'contents' }}>
+                  <div className={`diff-cell ${r.tag === 'delete' || r.tag === 'replace' ? 'old' : ''}`}>{r.a ?? ''}</div>
+                  <div className={`diff-cell ${r.tag === 'insert' || r.tag === 'replace' ? 'new' : ''}`}>{r.b ?? ''}</div>
+                </div>
+              ))}
+              {diff.rows.length === 0 && <div className="hint" style={{ gridColumn: '1 / -1', padding: 8 }}>No content to compare.</div>}
+            </div>
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={() => setDiff(null)}>Close</button>
             </div>
           </div>
         </div>

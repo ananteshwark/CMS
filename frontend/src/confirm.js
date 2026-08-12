@@ -10,3 +10,17 @@ export function confirmDialog(message, opts = {}) {
     }
   })
 }
+
+// Accessible replacement for window.prompt(). Resolves the entered string, or
+// null if cancelled.
+export function promptDialog(message, opts = {}) {
+  return new Promise((resolve) => {
+    try {
+      window.dispatchEvent(new CustomEvent('cms:confirm', {
+        detail: { message, opts: { ...opts, prompt: true }, resolve },
+      }))
+    } catch {
+      resolve(window.prompt(message, opts.default || ''))
+    }
+  })
+}

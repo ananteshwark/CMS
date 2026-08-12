@@ -618,6 +618,25 @@ def diff_versions(draft_id: int, a: int, b: int, db: Session = Depends(get_db), 
     return {"a": a, "b": b, "diff": diff}
 
 
+@router.get("/drafts/{draft_id}/compare")
+def compare_versions(draft_id: int, base: int, target: int = 0,
+                     db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Side-by-side, block-aligned diff. `target=0` compares against the live
+    (current) draft; otherwise against that version number."""
+    from ..services.collaboration import document_block_diff
+    draft = _get_draft(db, draft_id)
+    base_v = _version(db, draft_id, base)
+    if target == 0:
+        target_doc, target_label = draft.document, "current"
+    else:
+        tv = _version(db, draft_id, target)
+        target_doc, target_label = tv.document, f"v{tv.version_no}"
+    rows = document_block_diff(base_v.document, target_doc)
+    return {"base": f"v{base_v.version_no}", "target": target_label,
+            "rows": rows,
+            "changed": sum(1 for r in rows if r["tag"] != "equal")}
+
+
 @router.post("/drafts/{draft_id}/restore/{version_no}")
 def restore_version(draft_id: int, version_no: int, db: Session = Depends(get_db),
                     user: User = Depends(require_author)):
