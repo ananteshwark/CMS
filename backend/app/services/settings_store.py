@@ -30,6 +30,8 @@ INTERNAL_KEYS = {
     "page_access",
     # Admin pick lists: managed via /settings/master-lists, not the form.
     "master_currencies", "master_business_units",
+    # Snapshot of ingestion switches before a "pause all" (internal state).
+    "ingestion_prepause",
 }
 
 DEFAULTS = {
@@ -39,6 +41,9 @@ DEFAULTS = {
     # Master switch for AI extraction. When "false", queued files wait (are not
     # extracted) until it is turned back on — nothing is lost.
     "extraction_enabled": "true",
+    # Auto-create renewal drafts N days before a validated contract expires.
+    "auto_renewal_enabled": "false",
+    "auto_renewal_lead_days": "60",
     "file_stability_seconds": str(settings.FILE_STABILITY_SECONDS),
     "supported_extensions": ",".join(settings.SUPPORTED_EXTENSIONS),
     "reminder_run_time": settings.REMINDER_RUN_TIME,
@@ -130,6 +135,8 @@ DEFAULTS = {
     # Require the approval gates to be satisfied before a draft may be shared
     # externally (not only before signature).
     "require_approval_before_share": "false",
+    # Require an internal reviewer's explicit sign-off before sharing with a vendor.
+    "require_internal_review_before_share": "false",
     # Use the configured AI model (extraction_provider) for the authoring
     # module's AI features: gap analysis, clause-difference summaries and
     # change-risk commentary. Falls back to the deterministic engine when off or

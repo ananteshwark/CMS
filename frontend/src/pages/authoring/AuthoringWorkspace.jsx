@@ -507,6 +507,14 @@ export default function AuthoringWorkspace() {
     runReview()
   }
 
+  async function markReviewed() {
+    try {
+      const d = await api.post(`/authoring/drafts/${id}/internal-review`)
+      setDraft((cur) => ({ ...cur, internal_reviewed_at: d.internal_reviewed_at }))
+      setMessage('Marked internally reviewed.')
+    } catch (e) { setError(e.message) }
+  }
+
   async function openShare() {
     setShareOpen(true)
     api.get(`/authoring/drafts/${id}/shares`).then(setShareLinks).catch(() => {})
@@ -725,6 +733,9 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={openReferences}>References</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
+        {draft.internal_reviewed_at
+          ? <span className="badge VALIDATED" title="Internal review signed off">✔ Reviewed</span>
+          : <button className="secondary" onClick={markReviewed} disabled={finalized} title="Sign off internal review">Mark reviewed</button>}
         <button className="secondary" onClick={openShare} disabled={finalized}>Share with vendor</button>
         <button className="secondary" onClick={openVersions}>History</button>
         <button className="secondary" onClick={() => exportDoc('docx')} title="Download as Word (.docx)">DOCX</button>

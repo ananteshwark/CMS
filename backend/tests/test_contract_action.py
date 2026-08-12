@@ -83,3 +83,38 @@ class TestDraftStage:
         assert d["stage_index"] == 0
         assert d["stage"] == d["stages"][0]
         assert len(d["stages"]) == 6
+
+
+class TestAutoRenewal:
+    def test_auto_drafts_due_renewals_deduped(self, client, admin_headers):
+        from datetime import date, timedelta
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, LifecycleStatus
+        from app.services.contract_actions import auto_draft_due_renewals, find_pending_renewal_draft
+
+        db = SessionLocal()
+        today = date(2026, 6, 1)
+        # Expires in 30 days → within a 60-day window.
+        due = Contract(vendor_name_raw="AutoRenew", contract_service="svc", contract_type="MSA",
+                       status=ContractStatus.VALIDATED, lifecycle_status=LifecycleStatus.ACTIVE,
+                       start_date=today - timedelta(days=335), end_date=today + timedelta(days=30),
+                       raw_extracted={}, confidence={})
+        # Expires in 200 days → outside the window.
+        far = Contract(vendor_name_raw="NotYet", contract_service="svc",
+                       status=ContractStatus.VALIDATED, lifecycle_status=LifecycleStatus.ACTIVE,
+                       start_date=today, end_date=today + timedelta(days=200),
+                       raw_extracted={}, confidence={})
+        db.add_all([due, far]); db.commit(); due_sr = due.sr_no; db.close()
+
+        n = 0
+        db = SessionLocal()
+        n = auto_draft_due_renewals(db, today, lead_days=60)
+        db.close()
+        assert n >= 1
+
+        db = SessionLocal()
+        assert find_pending_renewal_draft(db, due_sr) is not None
+        # Running again does not stack a second draft for the same contract.
+        n2 = auto_draft_due_renewals(db, today, lead_days=60)
+        db.close()
+        assert n2 == 0

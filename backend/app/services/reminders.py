@@ -253,6 +253,18 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
     except Exception:
         log.exception("Vendor due-date nudge failed")
 
+    # Proactively draft renewals for contracts nearing expiry (opt-in).
+    try:
+        from .contract_actions import auto_draft_due_renewals
+        from .settings_store import get_setting
+        if get_setting(db, "auto_renewal_enabled") == "true":
+            lead = int(get_setting(db, "auto_renewal_lead_days") or 60)
+            n = auto_draft_due_renewals(db, today, lead)
+            if n:
+                log.info("Auto-created %d renewal draft(s)", n)
+    except Exception:
+        log.exception("Auto-renewal drafting failed")
+
     contracts = (
         db.query(Contract)
         .filter(Contract.status == ContractStatus.VALIDATED)

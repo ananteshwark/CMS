@@ -46,3 +46,22 @@ class TestExtractionToggle:
         r = client.put("/api/settings", headers=admin_headers, json={"values": {"watch_enabled": "false"}})
         assert r.status_code == 200 and r.json()["watch_enabled"] == "false"
         client.put("/api/settings", headers=admin_headers, json={"values": {"watch_enabled": "true"}})
+
+
+class TestPauseAllIngestion:
+    def test_pause_and_resume_restores_state(self, client, admin_headers):
+        from app.services import extraction_worker as W
+        # Start from a known state: watch on, gdrive off, extraction on.
+        client.put("/api/settings", headers=admin_headers, json={"values": {
+            "watch_enabled": "true", "gdrive_enabled": "false", "extraction_enabled": "true"}})
+
+        paused = client.post("/api/settings/ingestion/pause-all", headers=admin_headers).json()
+        assert paused["paused_all"] is True
+        assert paused["watch_enabled"] is False and paused["extraction_enabled"] is False
+        assert W.extraction_enabled() is False
+
+        resumed = client.post("/api/settings/ingestion/resume-all", headers=admin_headers).json()
+        # Restores exactly the pre-pause state (gdrive stays off, others back on).
+        assert resumed["watch_enabled"] is True and resumed["extraction_enabled"] is True
+        assert resumed["gdrive_enabled"] is False
+        assert W.extraction_enabled() is True

@@ -106,6 +106,7 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
             "enabled": extraction_enabled(),
             "queued": extraction_queue.qsize(),
         },
+        "ingestion": _ingestion_state(db),
         "gdrive": {
             "enabled": get_setting(db, "gdrive_enabled") == "true",
             "running": bool(gdrive is not None and getattr(gdrive, "_thread", None) is not None),
@@ -117,6 +118,59 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
         },
         "jobs": jobs_status(),
     }
+
+
+def _apply_ingestion_live(db: Session) -> None:
+    """Restart the watchers and sync the extraction flag to the stored settings."""
+    from .. import runtime
+    from ..services.extraction_worker import set_extraction_enabled
+    if runtime.watcher_instance is not None:
+        runtime.watcher_instance.restart()
+    if runtime.gdrive_watcher_instance is not None:
+        runtime.gdrive_watcher_instance.restart()
+    set_extraction_enabled(get_setting(db, "extraction_enabled") != "false")
+
+
+_INGEST_KEYS = ("watch_enabled", "gdrive_enabled", "extraction_enabled")
+
+
+def _ingestion_state(db: Session) -> dict:
+    vals = {k: get_setting(db, k) == "true" for k in _INGEST_KEYS}
+    return {**vals, "paused_all": not any(vals.values()),
+            "can_resume": bool(get_setting(db, "ingestion_prepause"))}
+
+
+@router.post("/ingestion/pause-all")
+def pause_all_ingestion(db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Stop folder watching, Drive polling, and AI extraction together, snapshotting
+    the prior state so Resume restores exactly what was on."""
+    import json
+    from ..services.settings_store import set_setting
+    snap = {k: get_setting(db, k) for k in _INGEST_KEYS}
+    set_setting(db, "ingestion_prepause", json.dumps(snap))
+    for k in _INGEST_KEYS:
+        set_setting(db, k, "false")
+    db.commit()
+    _apply_ingestion_live(db)
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="ingestion", new_value="paused all")
+    return _ingestion_state(db)
+
+
+@router.post("/ingestion/resume-all")
+def resume_all_ingestion(db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Resume ingestion, restoring the switches to their pre-pause state."""
+    import json
+    from ..services.settings_store import set_setting
+    snap = get_setting(db, "ingestion_prepause")
+    restore = json.loads(snap) if snap else {"watch_enabled": "true", "gdrive_enabled": "false",
+                                             "extraction_enabled": "true"}
+    for k in _INGEST_KEYS:
+        set_setting(db, k, restore.get(k, "true"))
+    set_setting(db, "ingestion_prepause", "")
+    db.commit()
+    _apply_ingestion_live(db)
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="ingestion", new_value="resumed all")
+    return _ingestion_state(db)
 
 
 @router.post("/digest-now")

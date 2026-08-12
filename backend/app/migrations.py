@@ -45,6 +45,8 @@ _ADD_COLUMNS = [
     ("vendor_share_links", "nudged_at", "TIMESTAMP"),
     ("contract_drafts", "vendor_accepted_at", "TIMESTAMP"),
     ("contracts", "phi_shared", "BOOLEAN"),
+    ("contract_drafts", "internal_reviewed_at", "TIMESTAMP"),
+    ("contract_drafts", "internal_reviewed_by_id", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

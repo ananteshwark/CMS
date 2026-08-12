@@ -170,6 +170,17 @@ export default function SettingsPage() {
 
   useEffect(load, [load])
 
+  async function pauseIngestion() {
+    if (!await confirmDialog('Pause folder watching, Google Drive polling, and AI extraction? Queued files wait and nothing is lost.',
+      { title: 'Pause all ingestion', danger: true, confirmLabel: 'Pause all' })) return
+    try { await api.post('/settings/ingestion/pause-all'); setMessage('All ingestion paused.'); load() }
+    catch (e) { setError(e.message) }
+  }
+  async function resumeIngestion() {
+    try { await api.post('/settings/ingestion/resume-all'); setMessage('Ingestion resumed.'); load() }
+    catch (e) { setError(e.message) }
+  }
+
   async function saveSettings() {
     try {
       setValues(await api.put('/settings', { values }))
@@ -383,7 +394,13 @@ export default function SettingsPage() {
       {tab === 'general' && (<>
       {systemStatus && (
         <div className="card">
-          <h3>System status</h3>
+          <div className="toolbar" style={{ margin: 0 }}>
+            <h3 style={{ margin: 0 }}>System status</h3>
+            <span className="spacer" />
+            {systemStatus.ingestion && (systemStatus.ingestion.paused_all || systemStatus.ingestion.can_resume
+              ? <button className="secondary" onClick={resumeIngestion}>▶ Resume ingestion</button>
+              : <button className="danger" onClick={pauseIngestion}>⏸ Pause all ingestion</button>)}
+          </div>
           <p className="hint">Live state of the background services and scheduled jobs.</p>
           <table className="grid">
             <thead><tr><th>Service</th><th>State</th><th>Detail</th></tr></thead>
@@ -767,6 +784,12 @@ export default function SettingsPage() {
                 <option value="false">No (only before signature)</option><option value="true">Yes</option>
               </select>
             </div>
+            <div>
+              <label>Require internal review sign-off before sharing</label>
+              <select value={values.require_internal_review_before_share} onChange={set('require_internal_review_before_share')}>
+                <option value="false">No</option><option value="true">Yes</option>
+              </select>
+            </div>
           </div>
           <div style={{ marginTop: 10 }}>
             <label>Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
@@ -960,7 +983,20 @@ export default function SettingsPage() {
               <option value="new_only">New contracts only</option>
             </select>
           </div>
+          <div>
+            <label>Auto-draft renewals</label>
+            <select value={values.auto_renewal_enabled} onChange={set('auto_renewal_enabled')}>
+              <option value="false">Off</option>
+              <option value="true">On</option>
+            </select>
+          </div>
+          <div>
+            <label>…this many days before expiry</label>
+            <input type="number" value={values.auto_renewal_lead_days} onChange={set('auto_renewal_lead_days')}
+              disabled={values.auto_renewal_enabled !== 'true'} />
+          </div>
         </div>
+        <p className="hint">When on, the daily job queues a renewal draft for each validated, active contract expiring within the lead window (deduped — no stacking).</p>
         <div style={{ marginTop: 12 }}><button onClick={saveSettings}>Save settings</button></div>
       </div>
 

@@ -70,6 +70,38 @@ def find_pending_renewal_draft(db: Session, sr_no: int) -> ContractDraft | None:
     )
 
 
+def auto_draft_due_renewals(db: Session, today: date, lead_days: int = 60) -> int:
+    """Create renewal drafts for validated, active contracts expiring within
+    `lead_days`, unless one is already queued or the contract was already
+    renewed. Returns how many new drafts were created."""
+    from ..models import ContractStatus, LifecycleStatus
+
+    horizon = today + timedelta(days=lead_days)
+    rows = (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.status == ContractStatus.VALIDATED)
+        .filter(Contract.lifecycle_status == LifecycleStatus.ACTIVE)
+        .filter(Contract.end_date.isnot(None))
+        .filter(Contract.end_date >= today)
+        .filter(Contract.end_date <= horizon)
+        .all()
+    )
+    created = 0
+    for c in rows:
+        # Skip if this contract already has a successor renewal contract.
+        successor = db.query(Contract).filter(Contract.renews_contract_id == c.sr_no).first()
+        if successor is not None:
+            continue
+        if find_pending_renewal_draft(db, c.sr_no) is not None:
+            continue
+        create_renewal_draft(db, c, renewal_defaults(c), created_by_id=None)
+        created += 1
+    if created:
+        db.commit()
+    return created
+
+
 def renewal_defaults(contract: Contract) -> dict:
     """Prefilled renewal values: start = current end + 1 day; end keeps the same
     term length; entity / type / service copied from the expiring contract."""

@@ -126,3 +126,26 @@ class TestImportDraft:
         files = {"file": ("notes.txt", b"hello", "text/plain")}
         r = client.post("/api/authoring/drafts/import", headers=admin_headers, files=files)
         assert r.status_code == 400
+
+
+class TestInternalReviewGate:
+    def test_share_blocked_until_reviewed_when_required(self, client, admin_headers):
+        # Turn the gate on.
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"require_internal_review_before_share": "true"}})
+        try:
+            d = client.post("/api/authoring/drafts", headers=admin_headers,
+                            json={"origin": "scratch", "contract_type": "MSA"}).json()
+            blocked = client.post(f"/api/authoring/drafts/{d['id']}/share", headers=admin_headers,
+                                  json={"recipients": [{"email": "v@x.com"}], "access": "SUGGEST"})
+            assert blocked.status_code == 403 and "review" in blocked.json()["detail"].lower()
+
+            rev = client.post(f"/api/authoring/drafts/{d['id']}/internal-review", headers=admin_headers)
+            assert rev.status_code == 200 and rev.json()["internal_reviewed_at"]
+
+            ok = client.post(f"/api/authoring/drafts/{d['id']}/share", headers=admin_headers,
+                             json={"recipients": [{"email": "v@x.com"}], "access": "SUGGEST"})
+            assert ok.status_code == 200, ok.text
+        finally:
+            client.put("/api/settings", headers=admin_headers,
+                       json={"values": {"require_internal_review_before_share": "false"}})

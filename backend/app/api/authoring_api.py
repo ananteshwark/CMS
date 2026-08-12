@@ -85,6 +85,7 @@ def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
         "renews_contract_id": d.renews_contract_id, "link_as": d.link_as,
         "contract_id": d.contract_id,
         "vendor_accepted_at": d.vendor_accepted_at.isoformat() if d.vendor_accepted_at else None,
+        "internal_reviewed_at": d.internal_reviewed_at.isoformat() if d.internal_reviewed_at else None,
         "rev": d.rev or 0,
         "created_by_id": d.created_by_id,
         "created_at": d.created_at.isoformat() if d.created_at else None,
@@ -1064,6 +1065,26 @@ def _change_out(c) -> dict:
     }
 
 
+@router.post("/drafts/{draft_id}/internal-review")
+def set_internal_review(draft_id: int, reviewed: bool = True,
+                        db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Record (or clear) an internal reviewer's sign-off on the current draft."""
+    from ..models import utcnow
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized")
+    if reviewed:
+        draft.internal_reviewed_at = utcnow()
+        draft.internal_reviewed_by_id = user.id
+    else:
+        draft.internal_reviewed_at = None
+        draft.internal_reviewed_by_id = None
+    log_action(db, "contract_draft", draft.id, "INTERNAL_REVIEW", user_id=user.id,
+               new_value="signed off" if reviewed else "cleared")
+    db.commit()
+    return _draft_out(draft, detail=True)
+
+
 @router.post("/drafts/{draft_id}/share")
 def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_db),
                 user: User = Depends(require_author)):
@@ -1079,6 +1100,10 @@ def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_d
         if not state["satisfied"]:
             missing = [x["gate"] for x in state["required"] if x["status"] != "APPROVED"]
             raise HTTPException(403, f"Internal approval required before sharing: {', '.join(missing)}")
+    # Optional gate: require an internal reviewer's explicit sign-off.
+    if get_setting(db, "require_internal_review_before_share") == "true" and draft.internal_reviewed_at is None:
+        raise HTTPException(403, "Internal review sign-off is required before sharing with a vendor. "
+                                 "Mark the draft internally reviewed first.")
     # Sharing a new version supersedes any prior acceptance — the vendor must
     # accept the version they're now seeing before it can go for signature.
     draft.vendor_accepted_at = None
