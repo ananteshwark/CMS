@@ -15,6 +15,8 @@ export function AuthProvider({ children }) {
     localStorage.setItem('cms_token', data.token)
     localStorage.setItem('cms_user', JSON.stringify(data.user))
     setUser(data.user)
+    // Let the session-expiry watcher re-read the new token's exp claim.
+    try { window.dispatchEvent(new Event('cms:auth')) } catch { /* no window */ }
   }
 
   async function login(email, password) {

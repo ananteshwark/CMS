@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import ToastHost from './components/ToastHost'
+import SessionExpiry from './components/SessionExpiry'
 import { useAuth } from './auth'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -70,6 +71,7 @@ export default function App() {
   return (
     <Layout>
       <ToastHost />
+      <SessionExpiry />
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />

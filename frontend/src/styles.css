@@ -111,6 +111,16 @@ table.grid th.sortable:hover { background: var(--surface-3); color: var(--accent
 .toast-success { background: #e9f6ee; border-color: #b6e0c4; color: #1c6b31; }
 .toast-info { background: #eef4ff; border-color: #c3d8f6; color: #14508a; }
 
+/* ---- Session-expiry banner ---- */
+.session-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 10px 14px; margin: 0 0 14px; border-radius: 10px; font-size: 13.5px; line-height: 1.4;
+  background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--text); }
+.session-banner.expired { background: #fdecea; border-color: #f3b8b1; color: #8a2018; }
+.session-banner strong { font-variant-numeric: tabular-nums; }
+.session-banner button { margin-left: auto; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--warn-border); background: transparent; color: inherit; font-size: 13px; }
+.session-banner.expired button { border-color: #d68b83; }
+
 /* ---- Version compare (side-by-side diff) ---- */
 .diff-view { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 66vh; }
 .diff-head { position: sticky; top: 0; background: var(--surface-2); font-weight: 700; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
