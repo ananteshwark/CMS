@@ -2,12 +2,92 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 
-// Google-Docs-style review inbox: every request you're tagged in, with the
-// highlighted section, tracked reviewer input, and (for the author) accept /
-// reject of a suggested revision. No register-field pane here — just reviews.
+// Google-Docs-style review inbox: every request you're tagged in, the section in
+// context (highlighted), a reply thread, a reviewer suggestion you can edit, and
+// author accept (merge) / reject / resolve. No register-field pane here.
+
+// Flatten a ProseMirror doc to plain-text blocks for a read-only in-context view.
+function flattenDoc(doc) {
+  const blocks = []
+  const walk = (nodes) => {
+    for (const n of nodes || []) {
+      if (n.type === 'paragraph' || n.type === 'heading') {
+        let text = ''
+        for (const c of n.content || []) {
+          if (c.type === 'text') text += c.text || ''
+          else if (c.type === 'mergeField') text += (c.attrs?.value || c.attrs?.field || '')
+        }
+        blocks.push({ heading: n.type === 'heading', text })
+      } else if (n.content) walk(n.content)
+    }
+  }
+  walk(doc?.content || [])
+  return blocks
+}
+
+function Highlighted({ text, needle }) {
+  if (!needle || !text.includes(needle)) return <>{text || ' '}</>
+  const i = text.indexOf(needle)
+  return (
+    <>{text.slice(0, i)}<mark className="ctx-mark">{needle}</mark>{text.slice(i + needle.length)}</>
+  )
+}
+
+function InContext({ draftId, excerpt }) {
+  const [doc, setDoc] = useState(null)
+  useEffect(() => {
+    api.get(`/authoring/drafts/${draftId}`).then((d) => setDoc(d.document)).catch(() => setDoc(false))
+  }, [draftId])
+  if (doc === null) return <p className="hint">Loading document…</p>
+  if (doc === false) return <p className="hint">Couldn’t load the document.</p>
+  const blocks = flattenDoc(doc)
+  return (
+    <div className="ctx-doc">
+      {blocks.map((b, i) => (
+        b.heading
+          ? <h4 key={i}><Highlighted text={b.text} needle={excerpt} /></h4>
+          : <p key={i}><Highlighted text={b.text} needle={excerpt} /></p>
+      ))}
+    </div>
+  )
+}
+
+function Thread({ r, onChange }) {
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function send() {
+    if (!body.trim()) return
+    setBusy(true)
+    try {
+      await api.post(`/authoring/review-requests/${r.id}/messages`, { body: body.trim() })
+      setBody(''); onChange()
+    } catch (e) { alert(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="review-thread">
+      {r.note && <div className="thread-msg"><b>{r.requested_by_name || 'Author'}:</b> {r.note}</div>}
+      {r.reviewer_comment && <div className="thread-msg"><b>{r.reviewer_name}:</b> {r.reviewer_comment}</div>}
+      {(r.messages || []).map((m) => (
+        <div key={m.id} className="thread-msg">
+          <b>{m.user_name || 'User'}:</b> {m.body}
+          <span className="hint" style={{ marginLeft: 6 }}>{m.created_at ? new Date(m.created_at).toLocaleString() : ''}</span>
+        </div>
+      ))}
+      {!r.draft_finalized && (
+        <div className="toolbar" style={{ margin: '6px 0 0' }}>
+          <input placeholder="Reply…" value={body} onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') send() }} style={{ flex: 1 }} />
+          <button className="secondary" disabled={busy || !body.trim()} onClick={send}>Reply</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function StatusBadge({ r }) {
   if (r.resolution === 'accepted') return <span className="badge VALIDATED">accepted</span>
   if (r.resolution === 'rejected') return <span className="badge REJECTED">rejected</span>
+  if (r.resolution === 'resolved') return <span className="badge VALIDATED">resolved</span>
   if (r.status === 'reviewed') {
     return r.outcome === 'approved'
       ? <span className="badge VALIDATED">approved</span>
@@ -20,10 +100,8 @@ function ReviewerForm({ r, onDone }) {
   const [suggested, setSuggested] = useState(r.excerpt || '')
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(null)
-
   async function submit(outcome) {
-    setBusy(true); setErr(null)
+    setBusy(true)
     try {
       await api.post(`/authoring/review-requests/${r.id}/complete`, {
         outcome,
@@ -31,20 +109,18 @@ function ReviewerForm({ r, onDone }) {
         suggested_text: outcome === 'changes_requested' ? (suggested.trim() || null) : null,
       })
       onDone()
-    } catch (e) { setErr(e.message); setBusy(false) }
+    } catch (e) { alert(e.message); setBusy(false) }
   }
-
   return (
     <div className="review-respond">
-      <label>Suggest a revision to the highlighted text (optional)</label>
+      <label>Edit the highlighted text to suggest a change (suggesting mode)</label>
       <textarea rows={3} value={suggested} onChange={(e) => setSuggested(e.target.value)} />
-      <label>Comment</label>
+      <label>Comment (optional)</label>
       <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)}
-        placeholder="Explain your suggestion or approval…" />
-      {err && <div className="error">{err}</div>}
+        placeholder="Explain your suggestion…" />
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button disabled={busy} onClick={() => submit('approved')}>Approve as-is</button>
-        <button className="danger" disabled={busy} onClick={() => submit('changes_requested')}>Suggest changes</button>
+        <button className="danger" disabled={busy} onClick={() => submit('changes_requested')}>Suggest change</button>
       </div>
     </div>
   )
@@ -62,13 +138,15 @@ function SuggestionDiff({ r }) {
 
 function ReviewCard({ r, mine, onChange }) {
   const [busy, setBusy] = useState(false)
+  const [ctx, setCtx] = useState(false)
   async function act(kind) {
     setBusy(true)
     try { await api.post(`/authoring/review-requests/${r.id}/${kind}`); onChange() }
     catch (e) { alert(e.message); setBusy(false) }
   }
-  const authorCanDecide = r.my_role === 'author' && r.status === 'reviewed'
-    && r.suggested_text && !r.resolution && !r.draft_finalized
+  const isAuthor = r.my_role === 'author'
+  const open = !r.resolution && !r.draft_finalized
+  const canDecideSuggestion = isAuthor && r.status === 'reviewed' && r.suggested_text && open
 
   return (
     <div className="review-card">
@@ -85,27 +163,37 @@ function ReviewCard({ r, mine, onChange }) {
       {r.excerpt
         ? <blockquote className="review-excerpt">{r.excerpt}</blockquote>
         : <p className="hint">Whole-draft review (no specific section highlighted).</p>}
-      {r.note && <p className="hint">Note: {r.note}</p>}
 
-      {/* Reviewer's tracked input */}
-      {r.reviewer_comment && <p><b>{r.reviewer_name}:</b> {r.reviewer_comment}</p>}
+      {r.excerpt && (
+        <button className="linklike" onClick={() => setCtx((v) => !v)}>
+          {ctx ? 'Hide in context' : 'Show in context ↓'}
+        </button>
+      )}
+      {ctx && <InContext draftId={r.draft_id} excerpt={r.excerpt} />}
+
       <SuggestionDiff r={r} />
 
-      {/* Reviewer still to respond */}
-      {mine && r.status === 'pending' && !r.draft_finalized && (
-        <ReviewerForm r={r} onDone={onChange} />
-      )}
+      {/* Conversation */}
+      <Thread r={r} onChange={onChange} />
 
-      {/* Author decision on a suggestion */}
-      {authorCanDecide && (
+      {/* Reviewer still to respond */}
+      {mine && r.status === 'pending' && open && <ReviewerForm r={r} onDone={onChange} />}
+
+      {/* Author decisions */}
+      {isAuthor && open && (
         <div className="toolbar" style={{ marginTop: 8 }}>
-          <button disabled={busy} onClick={() => act('accept')}>✓ Accept &amp; apply</button>
-          <button className="secondary" disabled={busy} onClick={() => act('reject')}>✗ Reject</button>
-          <span className="hint">Accepting replaces the highlighted text in the draft.</span>
+          {canDecideSuggestion && <button disabled={busy} onClick={() => act('accept')}>✓ Accept &amp; merge</button>}
+          {canDecideSuggestion && <button className="secondary" disabled={busy} onClick={() => act('reject')}>✗ Reject edit</button>}
+          <button className="secondary" disabled={busy} onClick={() => act('resolve')}>Resolve</button>
+          {canDecideSuggestion && <span className="hint">Accepting merges the suggested text into the draft.</span>}
         </div>
       )}
       {r.resolution && (
-        <p className="hint">{r.resolution === 'accepted' ? 'Suggestion applied to the draft.' : 'Suggestion was not applied.'}</p>
+        <p className="hint">
+          {r.resolution === 'accepted' ? 'Suggestion merged into the draft.'
+            : r.resolution === 'rejected' ? 'Suggestion was not applied.'
+              : 'Thread resolved.'}
+        </p>
       )}
     </div>
   )
@@ -130,8 +218,8 @@ export default function Reviews() {
     <div>
       <h2>Reviews</h2>
       <p className="hint">
-        Every review you’re tagged in. Reviewers suggest revisions on the highlighted section;
-        the author accepts (applies it to the draft) or rejects — like suggesting mode in a doc.
+        Everywhere you’re tagged. Reviewers edit the highlighted text to suggest a change and reply in the thread;
+        the author replies, resolves, or accepts — accepting merges the suggestion into the draft.
       </p>
 
       <div className="card">

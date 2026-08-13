@@ -254,3 +254,26 @@ class TestReviewSuggestions:
         assert rej.status_code == 200 and rej.json()["resolution"] == "rejected"
         detail = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
         assert "Delaware" in str(detail["document"])
+
+
+class TestReviewThread:
+    def test_reply_thread_and_resolve(self, client, admin_headers):
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Clause 4", "note": "check this"}).json()
+        rid = rr["requests"][0]["id"]
+        # A reply is added to the thread.
+        r = client.post(f"/api/authoring/review-requests/{rid}/messages", headers=admin_headers,
+                        json={"body": "Looks fine to me"})
+        assert r.status_code == 200, r.text
+        msgs = r.json()["messages"]
+        assert msgs and msgs[-1]["body"] == "Looks fine to me"
+        # Author resolves the thread.
+        res = client.post(f"/api/authoring/review-requests/{rid}/resolve", headers=admin_headers)
+        assert res.status_code == 200 and res.json()["resolution"] == "resolved"
+        # Empty reply is rejected.
+        assert client.post(f"/api/authoring/review-requests/{rid}/messages", headers=admin_headers,
+                           json={"body": "  "}).status_code == 400

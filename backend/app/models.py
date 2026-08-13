@@ -681,6 +681,27 @@ class DraftReviewRequest(Base):
 
     reviewer: Mapped["User | None"] = relationship(foreign_keys=[reviewer_id])
     requested_by: Mapped["User | None"] = relationship(foreign_keys=[requested_by_id])
+    messages: Mapped[list["DraftReviewMessage"]] = relationship(
+        back_populates="request", order_by="DraftReviewMessage.created_at",
+        cascade="all, delete-orphan",
+    )
+
+
+class DraftReviewMessage(Base):
+    """A reply in a review-request thread — the back-and-forth between the author
+    and the tagged reviewer (Google-Docs-style comment replies)."""
+    __tablename__ = "draft_review_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    review_request_id: Mapped[int] = mapped_column(
+        ForeignKey("draft_review_requests.id"), index=True
+    )
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    request: Mapped["DraftReviewRequest"] = relationship(back_populates="messages")
+    user: Mapped["User | None"] = relationship()
 
 
 class DraftAttachment(Base):

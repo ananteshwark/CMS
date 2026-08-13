@@ -20,6 +20,7 @@ from ..models import (
     ContractTemplate,
     Department,
     DraftAttachment,
+    DraftReviewMessage,
     DraftReviewRequest,
     DraftStatus,
     DraftVersion,
@@ -92,6 +93,15 @@ def _review_out(r: DraftReviewRequest) -> dict:
         "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
         "requested_at": r.requested_at.isoformat() if r.requested_at else None,
         "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+        "messages": [
+            {
+                "id": m.id, "user_id": m.user_id,
+                "user_name": m.user.name if m.user else None,
+                "body": m.body,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in (r.messages or [])
+        ],
     }
 
 
@@ -1390,6 +1400,61 @@ def reject_suggestion(request_id: int, db: Session = Depends(get_db),
                             f"{user.name} did not apply your suggestion on “{draft.title if draft else 'a draft'}”",
                             link=f"/authoring/drafts/{req.draft_id}")
     log_action(db, "contract_draft", req.draft_id, "REVIEW_SUGGESTION_REJECTED", user_id=user.id)
+    db.commit()
+    return _review_out(req)
+
+
+@router.post("/review-requests/{request_id}/messages")
+def add_review_message(request_id: int, payload: dict, db: Session = Depends(get_db),
+                       user: User = Depends(require_author)):
+    """Add a reply to a review-request thread. Either the reviewer or the author
+    (or an admin) can reply; the other party is notified."""
+    from ..config import settings
+    from ..models import utcnow
+    from ..services.user_notifications import create_notification
+    req = db.get(DraftReviewRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Review request not found")
+    is_admin = user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    if user.id not in (req.reviewer_id, req.requested_by_id) and not is_admin:
+        raise HTTPException(403, "You are not part of this review thread")
+    body = (payload.get("body") or "").strip()
+    if not body:
+        raise HTTPException(400, "Message body is required")
+    msg = DraftReviewMessage(review_request_id=req.id, user_id=user.id, body=body, created_at=utcnow())
+    db.add(msg)
+    draft = db.get(ContractDraft, req.draft_id)
+    # Notify the other participant.
+    other = req.requested_by_id if user.id == req.reviewer_id else req.reviewer_id
+    if other and other != user.id:
+        create_notification(db, other, "review_reply",
+                            f"{user.name} replied on the review of “{draft.title if draft else 'a draft'}”",
+                            link="/reviews")
+        recipient = db.get(User, other)
+        if recipient is not None:
+            _email([recipient.email], f"New reply on review: {draft.title if draft else 'draft'}",
+                   f"<p><b>{user.name}</b> replied:</p><blockquote>{body}</blockquote>"
+                   f"<p><a href=\"{settings.APP_BASE_URL}/reviews\">Open Reviews</a></p>")
+    log_action(db, "contract_draft", req.draft_id, "REVIEW_REPLY", user_id=user.id)
+    db.commit()
+    return _review_out(req)
+
+
+@router.post("/review-requests/{request_id}/resolve")
+def resolve_review(request_id: int, db: Session = Depends(get_db),
+                   user: User = Depends(require_author)):
+    """Author closes a review thread without applying a suggestion (Google-Docs
+    'Resolve'). Re-opening is possible by the reviewer replying again."""
+    from ..models import utcnow
+    req = db.get(DraftReviewRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Review request not found")
+    is_admin = user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    if req.requested_by_id not in (user.id, None) and not is_admin:
+        raise HTTPException(403, "Only the author who requested the review can resolve it")
+    req.resolution = "resolved"
+    req.resolved_at = utcnow()
+    log_action(db, "contract_draft", req.draft_id, "REVIEW_RESOLVED", user_id=user.id)
     db.commit()
     return _review_out(req)
 
