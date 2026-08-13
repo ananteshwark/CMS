@@ -315,6 +315,13 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .doc-surface .ProseMirror p { margin: 0 0 10px; text-align: justify; }
 .doc-surface .ProseMirror li { text-align: justify; }
 .doc-surface .ProseMirror li > p { text-align: justify; }
+/* Tables in the contract editor */
+.doc-surface .ProseMirror table { border-collapse: collapse; width: 100%; margin: 12px 0; table-layout: fixed; overflow: hidden; }
+.doc-surface .ProseMirror td, .doc-surface .ProseMirror th { border: 1px solid #b9c2cc; padding: 6px 8px; vertical-align: top; text-align: left; position: relative; min-width: 2em; }
+.doc-surface .ProseMirror th { background: #eef2f6; font-weight: 700; }
+.doc-surface .ProseMirror .selectedCell:after { content: ''; position: absolute; inset: 0; background: rgba(77,163,255,0.18); pointer-events: none; }
+.doc-surface .ProseMirror .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: #4da3ff; pointer-events: none; }
+.doc-surface .ProseMirror table p { margin: 0; }
 .doc-surface.preview .merge-chip { background: transparent; border-color: transparent; padding: 0; color: inherit; font-weight: 600; }
 .merge-chip {
   display: inline; background: #eaf2fe; border: 1px solid #bcd6f5; border-radius: 4px;
@@ -345,8 +352,9 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .clause-preview { margin-top: 3px; max-width: 520px; line-height: 1.4; overflow: hidden; }
 .clause-list td { vertical-align: top; }
 button.secondary.active { background: #e5eefb; color: #14508a; border-color: #bcd6f5; }
-.fmt-bar { display: inline-flex; gap: 4px; margin-left: 8px; }
+.fmt-bar { display: inline-flex; gap: 4px; margin-left: 8px; flex-wrap: wrap; }
 .fmt-bar button { padding: 2px 8px; min-width: 28px; }
+.fmt-sep { width: 1px; align-self: stretch; background: var(--border, #d3dbe3); margin: 2px 4px; }
 .doc-render { white-space: pre-wrap; max-height: 70vh; overflow: auto; font-size: 13px; line-height: 1.5; border: 1px solid var(--border-soft); border-radius: 6px; padding: 10px; background: var(--surface); }
 mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #e0857a; border-radius: 2px; padding: 0 1px; cursor: help; }
 .risk-tip { position: fixed; z-index: 1000; width: 300px; max-height: 260px; overflow: auto; background: #2a1512; color: #fff; padding: 8px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,.28); pointer-events: none; }

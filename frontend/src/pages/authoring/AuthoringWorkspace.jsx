@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
 import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
@@ -101,7 +102,10 @@ export default function AuthoringWorkspace() {
   const renumberTimer = useRef(null)
 
   const editor = useEditor({
-    extensions: [StarterKit, MergeField],
+    extensions: [
+      StarterKit, MergeField,
+      Table.configure({ resizable: true }), TableRow, TableHeader, TableCell,
+    ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editable: true,
     editorProps: {
@@ -841,6 +845,19 @@ export default function AuthoringWorkspace() {
                 <button className={`secondary${editor.isActive('heading', { level: 2 }) ? ' active' : ''}`} title="Heading" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleHeading({ level: 2 }).run() }}>H</button>
                 <button className={`secondary${editor.isActive('bulletList') ? ' active' : ''}`} title="Bulleted list" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleBulletList().run() }}>• List</button>
                 <button className={`secondary${editor.isActive('orderedList') ? ' active' : ''}`} title="Numbered list" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleOrderedList().run() }}>1. List</button>
+                <span className="fmt-sep" />
+                <button className="secondary" title="Insert table (3×3)"
+                  onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() }}>▦ Table</button>
+                {editor.isActive('table') && (
+                  <>
+                    <button className="secondary" title="Add column" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().addColumnAfter().run() }}>+Col</button>
+                    <button className="secondary" title="Add row" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().addRowAfter().run() }}>+Row</button>
+                    <button className="secondary" title="Delete column" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().deleteColumn().run() }}>−Col</button>
+                    <button className="secondary" title="Delete row" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().deleteRow().run() }}>−Row</button>
+                    <button className="secondary" title="Toggle header row" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleHeaderRow().run() }}>Header</button>
+                    <button className="danger" title="Delete table" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().deleteTable().run() }}>Delete table</button>
+                  </>
+                )}
               </span>
             )}
             <span className="hint">clause-aware · bound values are chips</span>

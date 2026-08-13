@@ -178,6 +178,19 @@ def render_text(document: dict | None, fields: dict) -> str:
             btype = block.get("type")
             if btype in ("bulletList", "orderedList"):
                 walk(block.get("content"), list_kind=btype, depth=depth + 1)
+            elif btype == "table":
+                # Flatten each row to " | "-separated cell text so tables survive
+                # plain-text/docx export and full-text search.
+                for row in block.get("content") or []:
+                    cells = []
+                    for cell in row.get("content") or []:
+                        cell_text = " ".join(
+                            _inline_text(p, fields).strip() for p in (cell.get("content") or [])
+                        ).strip()
+                        cells.append(cell_text)
+                    line = " | ".join(cells).strip()
+                    if line.strip(" |"):
+                        lines.append(("  " * depth + line) if depth else line)
             elif btype == "listItem":
                 counter += 1
                 # Render the item's first paragraph inline with a marker; recurse the rest.
