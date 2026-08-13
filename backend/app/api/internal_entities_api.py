@@ -15,7 +15,7 @@ from ..audit import log_action
 from ..auth import require_admin, require_viewer
 from ..database import get_db
 from ..models import Contract, InternalEntity, User
-from ..services.vendor_matching import normalize_vendor_name
+from ..services.internal_entities import normalize_entity_name as normalize_vendor_name
 
 router = APIRouter(prefix="/internal-entities", tags=["internal-entities"])
 
@@ -65,8 +65,10 @@ def create_entity(payload: EntityIn, db: Session = Depends(get_db), user: User =
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Name is required")
-    if db.query(InternalEntity).filter(InternalEntity.name == name, InternalEntity.deleted_at.is_(None)).first():
-        raise HTTPException(400, "An internal entity with that name already exists")
+    norm = normalize_vendor_name(name)
+    for other in db.query(InternalEntity).filter(InternalEntity.deleted_at.is_(None)).all():
+        if normalize_vendor_name(other.name) == norm:
+            raise HTTPException(400, f"An internal entity already exists for that name (“{other.name}”).")
     e = InternalEntity(name=name, aliases=_clean_aliases(payload.aliases))
     db.add(e)
     db.flush()
@@ -84,13 +86,14 @@ def update_entity(entity_id: int, payload: EntityIn, db: Session = Depends(get_d
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Name is required")
-    clash = (
+    norm = normalize_vendor_name(name)
+    for other in (
         db.query(InternalEntity)
-        .filter(InternalEntity.name == name, InternalEntity.id != entity_id, InternalEntity.deleted_at.is_(None))
-        .first()
-    )
-    if clash:
-        raise HTTPException(400, "Another internal entity already uses that name")
+        .filter(InternalEntity.id != entity_id, InternalEntity.deleted_at.is_(None))
+        .all()
+    ):
+        if normalize_vendor_name(other.name) == norm:
+            raise HTTPException(400, f"Another internal entity already uses that name (“{other.name}”).")
 
     old_name = e.name
     # A rename is any change to the displayed string. (Note: normalize_vendor_name

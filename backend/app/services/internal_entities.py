@@ -11,13 +11,47 @@ adding an entity here immediately teaches the guard and the extractor.
 """
 from __future__ import annotations
 
+import re
+
 from rapidfuzz import fuzz
 
 from ..models import InternalEntity
 from .org_entities import parse_entities
-from .vendor_matching import normalize_vendor_name
 
 _MATCH_THRESHOLD = 90
+
+# Abbreviations that mean the SAME thing — expanded so "Pvt Ltd" == "Private
+# Limited" and "Ind" == "India". Unlike vendor matching, we deliberately DO NOT
+# strip corporate suffixes here: two org entities differing only by a *distinct*
+# suffix (e.g. "X Inc" vs "X Limited") must stay separate, so the suffix token is
+# kept and only known abbreviations are canonicalized to one spelling.
+_ENTITY_ABBREV = {
+    "pvt": "private",
+    "ltd": "limited",
+    "ind": "india",
+}
+
+_ENTITY_PUNCT_RE = re.compile(r"[.,&()\-_/]")
+
+
+def normalize_entity_name(name: str | None) -> str:
+    """Normalize an internal-entity name for matching: lowercase, drop punctuation
+    and extra whitespace, and expand known abbreviations (Pvt→Private, Ltd→Limited,
+    Ind→India, …). Corporate suffixes are kept (not stripped), so "X Inc" and
+    "X Limited" remain distinct while punctuation/spacing/abbreviation variants of
+    the *same* name collapse together."""
+    if not name:
+        return ""
+    text = name.lower().strip()
+    # Expand "&" before it is stripped as punctuation.
+    text = text.replace("&", " and ")
+    text = _ENTITY_PUNCT_RE.sub(" ", text)
+    tokens = [_ENTITY_ABBREV.get(t, t) for t in text.split()]
+    return re.sub(r"\s+", " ", " ".join(tokens)).strip()
+
+
+# Internal alias so the rest of this module reads naturally.
+normalize_vendor_name = normalize_entity_name
 
 
 def load_entities(db) -> list[dict]:

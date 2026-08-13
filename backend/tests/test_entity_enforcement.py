@@ -120,13 +120,30 @@ def test_rename_entity_repoints_contracts(client, admin_headers):
     db.close()
 
 
-def test_save_snaps_signing_entity_to_canonical(client, admin_headers):
-    """Save (PUT) now snaps to the master's canonical spelling, same as Validate,
-    so there is no 'saved then reverted' inconsistency."""
-    _entity("Consistency Corp Inc", aliases=[])
-    sr = _pending("Consistency Corp Inc")
-    # Edit to a different-looking spelling that resolves to the same entity.
-    r = client.put(f"/api/contracts/{sr}", headers=admin_headers, json={"signing_entity": "Consistency Corp Limited"})
+def test_save_snaps_abbreviation_variant_to_canonical(client, admin_headers):
+    """Save (PUT) snaps an abbreviation variant of the SAME entity to the master's
+    canonical spelling (Pvt Ltd -> Private Limited), same as Validate."""
+    _entity("Zephyr Private Limited", aliases=[])
+    sr = _pending("Zephyr Private Limited")
+    r = client.put(f"/api/contracts/{sr}", headers=admin_headers, json={"signing_entity": "Zephyr Pvt Ltd"})
     assert r.status_code == 200
-    # Snapped to the master's canonical name on Save, not left as the typed value.
-    assert r.json()["signing_entity"] == "Consistency Corp Inc"
+    assert r.json()["signing_entity"] == "Zephyr Private Limited"  # abbreviation resolved
+
+
+def test_distinct_suffixes_are_separate_entities(client, admin_headers):
+    """'X Inc' and 'X Limited' are now DIFFERENT entities: creating both is allowed
+    and a contract under one does not resolve to the other."""
+    _entity("Meridian Inc", aliases=[])
+    _entity("Meridian Limited", aliases=[])
+    sr = _pending("Meridian Limited")
+    r = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["contract"]["signing_entity"] == "Meridian Limited"  # not snapped to 'Inc'
+
+
+def test_ind_expands_to_india(client, admin_headers):
+    _entity("Nimbus India", aliases=[])
+    sr = _pending("Nimbus Ind")
+    r = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["contract"]["signing_entity"] == "Nimbus India"  # Ind -> India
