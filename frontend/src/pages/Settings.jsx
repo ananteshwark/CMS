@@ -40,6 +40,9 @@ function InternalEntitiesCard() {
   const [msg, setMsg] = useState(null)
   const [selected, setSelected] = useState([])          // ids checked for merge
   const [mergeTarget, setMergeTarget] = useState(null)  // survivor id while modal open
+  const [captured, setCaptured] = useState(null)        // consolidation panel (null = hidden)
+  const [capSel, setCapSel] = useState([])              // captured values checked
+  const [capTarget, setCapTarget] = useState('')        // canonical name to re-point to
   const load = () => api.get('/internal-entities').then(setRows).catch(() => {})
   useEffect(() => { load() }, [])
   const parseAliases = (s) => (s || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
@@ -68,6 +71,23 @@ function InternalEntitiesCard() {
     } catch (e) { setErr(e.message) }
   }
   const selectedEntities = rows.filter((e) => selected.includes(e.id))
+
+  async function openConsolidate() {
+    setErr(null); setMsg(null); setCapSel([]); setCapTarget('')
+    try { setCaptured((await api.get('/internal-entities/captured-values')).values) }
+    catch (e) { setErr(e.message) }
+  }
+  async function repoint() {
+    if (capSel.length === 0 || !capTarget) return
+    try {
+      const res = await api.post('/internal-entities/repoint', {
+        from_values: capSel, to_name: capTarget, add_as_aliases: true,
+      })
+      setMsg(`Re-pointed ${res.contracts_moved} contract(s) to ${capTarget}${res.aliases_learned.length ? `; learned ${res.aliases_learned.length} alias(es)` : ''}.`)
+      setCaptured((await api.get('/internal-entities/captured-values')).values)
+      setCapSel([]); load()
+    } catch (e) { setErr(e.message) }
+  }
 
   return (
     <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
@@ -119,7 +139,46 @@ function InternalEntitiesCard() {
         <input placeholder="Aliases, comma-separated (IKS, Inventurus)" value={form.aliases}
           onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
         <button disabled={!form.name.trim()} onClick={create}>Add entity</button>
+        <span className="spacer" />
+        <button className="secondary" onClick={captured === null ? openConsolidate : () => setCaptured(null)}>
+          {captured === null ? 'Consolidate captured names…' : 'Hide consolidation'}
+        </button>
       </div>
+
+      {captured !== null && (
+        <div style={{ marginTop: 12, borderTop: '1px dashed var(--border)', paddingTop: 12 }}>
+          <label>Consolidate signing-entity names captured on contracts</label>
+          <p className="hint">
+            These are the distinct signing-entity strings currently on contracts. Variant spellings of the
+            same entity (extra spaces/punctuation) show as separate rows on the dashboard. Tick the variants,
+            pick the canonical entity to keep, and re-point every matching contract to it in one go. Each
+            re-pointed spelling is also learned as an alias so future extraction snaps to the canonical name.
+          </p>
+          <table className="grid">
+            <thead><tr><th></th><th>Captured value</th><th>On contracts</th><th>Resolves to</th></tr></thead>
+            <tbody>
+              {captured.length === 0 && <tr><td colSpan="4" className="hint">No signing-entity values on contracts yet.</td></tr>}
+              {captured.map((v) => (
+                <tr key={v.value}>
+                  <td><input type="checkbox" style={{ width: 'auto' }} checked={capSel.includes(v.value)}
+                    onChange={() => setCapSel((s) => s.includes(v.value) ? s.filter((x) => x !== v.value) : [...s, v.value])} /></td>
+                  <td>{v.value}{v.is_canonical && <span className="badge VALIDATED" style={{ marginLeft: 6 }}>canonical</span>}</td>
+                  <td>{v.count}</td>
+                  <td className="hint">{v.canonical || <span className="badge warn">no match</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="toolbar" style={{ marginTop: 8 }}>
+            <span className="hint">{capSel.length} selected → re-point to</span>
+            <select value={capTarget} onChange={(e) => setCapTarget(e.target.value)}>
+              <option value="">— canonical entity —</option>
+              {rows.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
+            </select>
+            <button disabled={capSel.length === 0 || !capTarget} onClick={repoint}>Re-point contracts</button>
+          </div>
+        </div>
+      )}
 
       {mergeTarget && (
         <div className="modal-backdrop">

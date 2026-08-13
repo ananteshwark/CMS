@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
@@ -26,6 +27,12 @@ class EntityIn(BaseModel):
 
 class EntityMerge(BaseModel):
     source_ids: list[int]
+
+
+class RepointIn(BaseModel):
+    from_values: list[str]       # the captured signing-entity strings to consolidate
+    to_name: str                 # canonical entity name to re-point them to
+    add_as_aliases: bool = True  # also learn each variant as an alias for future extraction
 
 
 def _clean_aliases(aliases: list[str]) -> list[str]:
@@ -89,6 +96,98 @@ def update_entity(entity_id: int, payload: EntityIn, db: Session = Depends(get_d
     log_action(db, "internal_entity", e.id, "UPDATE", user_id=user.id, new_value=name)
     db.commit()
     return _out(e)
+
+
+@router.get("/captured-values")
+def captured_values(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Every distinct signing-entity string currently on live contracts, with its
+    count and the canonical entity it resolves to (if any).
+
+    This surfaces the "same entity captured under several spellings" problem: two
+    values that resolve to the same canonical (or one that resolves to none) are
+    candidates to consolidate onto a predefined entity.
+    """
+    from ..services.internal_entities import match_canonical
+    from ..services.settings_store import get_setting
+    legacy = get_setting(db, "organization_entities")
+    rows = (
+        db.query(Contract.signing_entity, func.count(Contract.sr_no))
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.signing_entity.isnot(None))
+        .filter(Contract.signing_entity != "")
+        .group_by(Contract.signing_entity)
+        .all()
+    )
+    canonical_names = {e.name for e in db.query(InternalEntity).filter(InternalEntity.deleted_at.is_(None)).all()}
+    out = []
+    for value, count in rows:
+        v = (value or "").strip()
+        if not v:
+            continue
+        canonical = match_canonical(db, v, legacy)
+        out.append({
+            "value": v,
+            "count": count,
+            "canonical": canonical,
+            "is_canonical": v in canonical_names,
+        })
+    out.sort(key=lambda r: (r["canonical"] or "~", r["value"].lower()))
+    return {"values": out}
+
+
+@router.post("/repoint")
+def repoint_signing_entity(payload: RepointIn, db: Session = Depends(get_db),
+                           user: User = Depends(require_admin)):
+    """Consolidate captured signing-entity strings onto one canonical entity:
+    re-point every live contract whose signing entity is one of ``from_values``
+    to ``to_name``. Optionally records each re-pointed variant as an alias of the
+    target entity so future extraction snaps to it automatically."""
+    target_name = (payload.to_name or "").strip()
+    if not target_name:
+        raise HTTPException(400, "A target entity name is required")
+    entity = (
+        db.query(InternalEntity)
+        .filter(InternalEntity.name == target_name, InternalEntity.deleted_at.is_(None))
+        .first()
+    )
+    if entity is None:
+        raise HTTPException(404, f"No predefined internal entity named '{target_name}'. Add it first.")
+
+    from_norms = {normalize_vendor_name(v) for v in payload.from_values if (v or "").strip()}
+    if not from_norms:
+        raise HTTPException(400, "Select at least one captured value to re-point")
+
+    moved = 0
+    learned: list[str] = []
+    existing_aliases = {normalize_vendor_name(a) for a in (entity.aliases or [])}
+    existing_aliases.add(normalize_vendor_name(entity.name))
+    target_norm = normalize_vendor_name(target_name)
+    for contract in (
+        db.query(Contract)
+        .filter(Contract.signing_entity.isnot(None), Contract.deleted_at.is_(None))
+        .all()
+    ):
+        raw = contract.signing_entity or ""
+        if not raw.strip() or raw == target_name:
+            continue  # already exactly the canonical string
+        if normalize_vendor_name(raw) in from_norms:
+            log_action(db, "contract", contract.sr_no, "ENTITY_REPOINT", user_id=user.id,
+                       field="signing_entity", old_value=raw, new_value=target_name)
+            contract.signing_entity = target_name
+            moved += 1
+            # Learn only genuinely different spellings as aliases (not mere
+            # whitespace/case/punctuation variants that normalize to the target).
+            norm = normalize_vendor_name(raw)
+            if payload.add_as_aliases and norm != target_norm and norm not in existing_aliases:
+                learned.append(raw.strip())
+                existing_aliases.add(norm)
+
+    if learned:
+        entity.aliases = list(entity.aliases or []) + learned
+    log_action(db, "internal_entity", entity.id, "REPOINT_CONTRACTS", user_id=user.id,
+               new_value=f"{moved} contract(s) -> {target_name}")
+    db.commit()
+    return {"to_name": target_name, "contracts_moved": moved, "aliases_learned": learned}
 
 
 @router.post("/{target_id}/merge")

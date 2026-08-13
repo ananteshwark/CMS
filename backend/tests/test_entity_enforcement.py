@@ -73,3 +73,28 @@ def test_merge_entities_repoints_and_absorbs(client, admin_headers):
     assert db.get(InternalEntity, src).deleted_at is not None       # source archived
     assert "Acme Regional" in (db.get(InternalEntity, tgt).aliases or [])  # absorbed as alias
     db.close()
+
+
+def test_captured_values_and_repoint(client, admin_headers):
+    _entity("Inventurus Knowledge Solutions", aliases=[])
+    db = SessionLocal()
+    # Same entity captured three ways (trailing space, punctuation, case).
+    for name in ("Inventurus Knowledge Solutions", "Inventurus Knowledge Solutions ",
+                 "inventurus knowledge solutions."):
+        db.add(Contract(vendor_name_raw="RV", signing_entity=name, contract_service="svc",
+                        status=ContractStatus.VALIDATED, raw_extracted={}, confidence={}))
+    db.commit(); db.close()
+
+    listing = client.get("/api/internal-entities/captured-values", headers=admin_headers).json()["values"]
+    variants = [v["value"] for v in listing if "inventurus" in v["value"].lower()]
+    assert len(variants) >= 3  # the three spellings each show as their own captured value
+
+    r = client.post("/api/internal-entities/repoint", headers=admin_headers, json={
+        "from_values": variants, "to_name": "Inventurus Knowledge Solutions", "add_as_aliases": True,
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["contracts_moved"] >= 2  # the non-canonical spellings are re-pointed
+
+    after = client.get("/api/internal-entities/captured-values", headers=admin_headers).json()["values"]
+    inv = [v["value"] for v in after if "inventurus" in v["value"].lower()]
+    assert inv == ["Inventurus Knowledge Solutions"]  # collapsed to a single dashboard value
