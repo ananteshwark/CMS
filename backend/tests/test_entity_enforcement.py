@@ -118,3 +118,15 @@ def test_rename_entity_repoints_contracts(client, admin_headers):
     db = SessionLocal()
     assert db.get(Contract, csr).signing_entity == "Rename Solutions Limited"  # carried with the rename
     db.close()
+
+
+def test_save_snaps_signing_entity_to_canonical(client, admin_headers):
+    """Save (PUT) now snaps to the master's canonical spelling, same as Validate,
+    so there is no 'saved then reverted' inconsistency."""
+    _entity("Consistency Corp Inc", aliases=[])
+    sr = _pending("Consistency Corp Inc")
+    # Edit to a different-looking spelling that resolves to the same entity.
+    r = client.put(f"/api/contracts/{sr}", headers=admin_headers, json={"signing_entity": "Consistency Corp Limited"})
+    assert r.status_code == 200
+    # Snapped to the master's canonical name on Save, not left as the typed value.
+    assert r.json()["signing_entity"] == "Consistency Corp Inc"

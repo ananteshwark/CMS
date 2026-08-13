@@ -152,6 +152,16 @@ def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user
     for field, value in data.items():
         setattr(contract, field, value)
 
+    # Keep the signing entity aligned to its predefined master: if the value the
+    # user picked/typed resolves to a known entity, store that entity's canonical
+    # name. Applied on every save (not just validate) so Save and Validate agree —
+    # no more "saved, then reverted". An unrecognized value is left as-is here and
+    # is caught at validation time.
+    if "signing_entity" in data:
+        canonical, ok = resolve_signing_entity(db, contract.signing_entity)
+        if ok and canonical and canonical != contract.signing_entity:
+            contract.signing_entity = canonical
+
     # Re-derive missing dates from tenure
     start, end, derived = derive_dates(contract.start_date, contract.end_date, contract.contract_tenure)
     contract.start_date, contract.end_date = start, end

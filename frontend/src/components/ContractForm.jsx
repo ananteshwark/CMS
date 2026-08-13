@@ -170,7 +170,7 @@ export default function ContractForm({
             <option value={form.signing_entity}>{form.signing_entity} (not predefined — pick a valid entity)</option>
           )}
         </select>
-        <span className="hint">Only predefined internal entities are accepted. Add new ones in Admin Settings → Internal entities.</span>
+        <span className="hint">Pick a predefined entity. To change an entity’s display name for every contract, rename it in Admin Settings → Internal entities (editing it here just re-points this contract to the chosen entity).</span>
       </Field>
 
       <Field contract={contract} field="vendor_name_raw" label="Vendor *" threshold={threshold}>
