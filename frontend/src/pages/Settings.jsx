@@ -54,8 +54,12 @@ function InternalEntitiesCard() {
     catch (e) { setErr(e.message) }
   }
   async function save() {
-    try { await api.put(`/internal-entities/${edit.id}`, { name: edit.name.trim(), aliases: parseAliases(edit.aliases_text) }); setEdit(null); load() }
-    catch (e) { setErr(e.message) }
+    setErr(null); setMsg(null)
+    try {
+      const res = await api.put(`/internal-entities/${edit.id}`, { name: edit.name.trim(), aliases: parseAliases(edit.aliases_text) })
+      if (res.contracts_repointed > 0) setMsg(`Renamed to ${res.name}; ${res.contracts_repointed} contract(s) re-pointed to the new name.`)
+      setEdit(null); load()
+    } catch (e) { setErr(e.message) }
   }
   async function remove(id) {
     if (!await confirmDialog('Delete this internal entity?')) return

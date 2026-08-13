@@ -98,3 +98,23 @@ def test_captured_values_and_repoint(client, admin_headers):
     after = client.get("/api/internal-entities/captured-values", headers=admin_headers).json()["values"]
     inv = [v["value"] for v in after if "inventurus" in v["value"].lower()]
     assert inv == ["Inventurus Knowledge Solutions"]  # collapsed to a single dashboard value
+
+
+def test_rename_entity_repoints_contracts(client, admin_headers):
+    _entity("Rename Solutions Inc", aliases=[])
+    db = SessionLocal()
+    eid = db.query(InternalEntity).filter_by(name="Rename Solutions Inc").first().id
+    c = Contract(vendor_name_raw="RN", signing_entity="Rename Solutions Inc", contract_service="svc",
+                 status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
+    db.add(c); db.commit(); csr = c.sr_no; db.close()
+
+    r = client.put(f"/api/internal-entities/{eid}", headers=admin_headers,
+                   json={"name": "Rename Solutions Limited", "aliases": []})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Rename Solutions Limited"
+    assert r.json()["contracts_repointed"] == 1
+    assert "Rename Solutions Inc" in r.json()["aliases"]  # old name kept as alias
+
+    db = SessionLocal()
+    assert db.get(Contract, csr).signing_entity == "Rename Solutions Limited"  # carried with the rename
+    db.close()

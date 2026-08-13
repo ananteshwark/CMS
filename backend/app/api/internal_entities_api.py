@@ -91,11 +91,43 @@ def update_entity(entity_id: int, payload: EntityIn, db: Session = Depends(get_d
     )
     if clash:
         raise HTTPException(400, "Another internal entity already uses that name")
+
+    old_name = e.name
+    # A rename is any change to the displayed string. (Note: normalize_vendor_name
+    # strips company suffixes like "Inc"/"Ltd", so "X Inc" and "X Limited" would
+    # look identical to it — we must compare the raw strings here.)
+    renamed = old_name.strip() != name
     e.name = name
-    e.aliases = _clean_aliases(payload.aliases)
-    log_action(db, "internal_entity", e.id, "UPDATE", user_id=user.id, new_value=name)
+    aliases = _clean_aliases(payload.aliases)
+    # On a real rename, carry the contracts with it: re-point any live contract
+    # whose signing entity still reads the old canonical name to the new one, so
+    # the dashboard reflects the rename instead of stranding the old spelling.
+    moved = 0
+    if renamed:
+        old_norm = normalize_vendor_name(old_name)
+        for contract in (
+            db.query(Contract)
+            .filter(Contract.signing_entity.isnot(None), Contract.deleted_at.is_(None))
+            .all()
+        ):
+            cur = contract.signing_entity or ""
+            if cur == name:
+                continue
+            if cur.strip() == old_name.strip() or normalize_vendor_name(cur) == old_norm:
+                log_action(db, "contract", contract.sr_no, "ENTITY_RENAME_REPOINT", user_id=user.id,
+                           field="signing_entity", old_value=cur, new_value=name)
+                contract.signing_entity = name
+                moved += 1
+        # Remember the old name as an alias so historical documents still resolve.
+        if old_name.strip() and old_name.strip() not in aliases:
+            aliases = aliases + [old_name.strip()]
+    e.aliases = _clean_aliases(aliases)
+    log_action(db, "internal_entity", e.id, "UPDATE", user_id=user.id,
+               old_value=old_name, new_value=name)
     db.commit()
-    return _out(e)
+    out = _out(e)
+    out["contracts_repointed"] = moved
+    return out
 
 
 @router.get("/captured-values")
