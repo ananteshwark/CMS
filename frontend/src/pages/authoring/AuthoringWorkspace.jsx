@@ -246,7 +246,6 @@ export default function AuthoringWorkspace() {
   const [fieldPolicy, setFieldPolicy] = useState({ restricted: [], can_edit_restricted: true })
   useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
   useEffect(() => { api.get('/authoring/field-policy').then(setFieldPolicy).catch(() => {}) }, [])
-  useEffect(() => { loadReviews() }, [loadReviews])
   const locked = (key) => fieldPolicy.restricted.includes(key) && !fieldPolicy.can_edit_restricted
   useEffect(() => { if (editor) load() }, [editor, load])
 
@@ -571,6 +570,7 @@ export default function AuthoringWorkspace() {
   const loadReviews = useCallback(() => {
     api.get(`/authoring/drafts/${id}/review-requests`).then(setReviews).catch(() => {})
   }, [id])
+  useEffect(() => { loadReviews() }, [loadReviews])
 
   function openReviewModal() {
     // Capture the currently highlighted text as the section under review.
