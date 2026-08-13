@@ -3,18 +3,22 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog, promptDialog } from '../confirm'
+import { usePersistedState, clearPersisted } from '../usePersistedState'
+
+const K = 'cms_filters_validation'
 
 export default function ValidationQueue() {
   const { canValidate, user } = useAuth()
   const [rows, setRows] = useState([])
   const [departments, setDepartments] = useState([])
-  const [sort, setSort] = useState('detected_at')
-  const [order, setOrder] = useState('desc')
-  const [deptId, setDeptId] = useState('')
-  const [vendor, setVendor] = useState('')
-  const [entity, setEntity] = useState('')
+  // Filters are persisted so they're retained across navigation until cleared.
+  const [sort, setSort] = usePersistedState(`${K}_sort`, 'detected_at')
+  const [order, setOrder] = usePersistedState(`${K}_order`, 'desc')
+  const [deptId, setDeptId] = usePersistedState(`${K}_dept`, '')
+  const [vendor, setVendor] = usePersistedState(`${K}_vendor`, '')
+  const [entity, setEntity] = usePersistedState(`${K}_entity`, '')
   const [entities, setEntities] = useState([])
-  const [assigneeFilter, setAssigneeFilter] = useState('')  // '' | 'me' | 'unassigned'
+  const [assigneeFilter, setAssigneeFilter] = usePersistedState(`${K}_assignee`, '')  // '' | 'me' | 'unassigned'
   const [selected, setSelected] = useState([])
   const [bulkDept, setBulkDept] = useState('')
   const [tags, setTags] = useState([])
@@ -105,6 +109,12 @@ export default function ValidationQueue() {
           <option value="me">Assigned to me</option>
           <option value="unassigned">Unassigned</option>
         </select>
+        {(deptId || vendor || entity || assigneeFilter || sort !== 'detected_at' || order !== 'desc') && (
+          <button className="secondary" onClick={() => {
+            setSort('detected_at'); setOrder('desc'); setDeptId(''); setVendor(''); setEntity(''); setAssigneeFilter('')
+            clearPersisted(`${K}_sort`, `${K}_order`, `${K}_dept`, `${K}_vendor`, `${K}_entity`, `${K}_assignee`)
+          }}>Clear filters</button>
+        )}
         <span className="hint">{rows.length} pending</span>
       </div>
       {error && <div className="error">{error}</div>}

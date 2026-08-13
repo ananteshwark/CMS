@@ -2,15 +2,19 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { usePersistedState, clearPersisted } from '../usePersistedState'
 
 const STATUSES = ['', 'QUEUED', 'EXTRACTING', 'EXTRACTED', 'PENDING_VALIDATION', 'VALIDATED', 'DUPLICATE', 'FAILED']
+const K = 'cms_filters_ingestion'
 
 export default function IngestionLog() {
   const { canValidate } = useAuth()
   const [searchParams] = useSearchParams()
-  const [status, setStatus] = useState(searchParams.get('status') || '')
-  const [q, setQ] = useState('')
+  const [status, setStatus] = usePersistedState(`${K}_status`, '')
+  const [q, setQ] = usePersistedState(`${K}_q`, '')
   const [page, setPage] = useState(0)
+  // A ?status= link (e.g. from the dashboard) overrides the persisted filter.
+  useEffect(() => { const s = searchParams.get('status'); if (s) setStatus(s) }, [searchParams])
   const [data, setData] = useState({ total: 0, items: [] })
   const [usage, setUsage] = useState(null)
   const [error, setError] = useState(null)
@@ -51,6 +55,9 @@ export default function IngestionLog() {
           {STATUSES.map((s) => <option key={s} value={s}>{s || 'All statuses'}</option>)}
         </select>
         <input placeholder="Search filename…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {(status || q) && (
+          <button className="secondary" onClick={() => { setStatus(''); setQ(''); clearPersisted(`${K}_status`, `${K}_q`) }}>Clear filters</button>
+        )}
         <span className="hint">{data.total} file(s) · auto-refreshes</span>
         {usage && usage.files_processed > 0 && (
           <span className="hint" style={{ marginLeft: 'auto' }}>

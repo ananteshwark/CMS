@@ -5,13 +5,29 @@ import { useAuth } from '../auth'
 import MultiSelect from '../components/MultiSelect'
 import { TableSkeleton } from '../components/Skeleton'
 import { confirmDialog } from '../confirm'
+import { clearPersisted } from '../usePersistedState'
+
+const STORAGE_KEY = 'cms_filters_contracts'
 
 export default function Contracts() {
   const { canValidate, canAuthor, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const init = (k) => searchParams.get(k) || ''
-  const initArr = (k) => searchParams.getAll(k)
+  // Initial values come from the URL first (so shared links / Back work); when
+  // the URL carries no filters, fall back to the last-used view saved in
+  // localStorage so filters are retained across navigation until cleared.
+  const urlEmpty = [...searchParams.keys()].length === 0
+  const persisted = (() => {
+    if (!urlEmpty) return {}
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') } catch { return {} }
+  })()
+  const init = (k) => searchParams.get(k) || (persisted[k] != null ? String(persisted[k]) : '')
+  const initArr = (k) => {
+    const fromUrl = searchParams.getAll(k)
+    if (fromUrl.length) return fromUrl
+    const v = persisted[k]
+    return Array.isArray(v) ? v.map(String) : (v == null || v === '' ? [] : [String(v)])
+  }
   const [data, setData] = useState({ total: 0, items: [] })
   const [departments, setDepartments] = useState([])
   const [types, setTypes] = useState([])
@@ -21,7 +37,10 @@ export default function Contracts() {
   // unless the URL sets it, or explicitly marks "all" (status_all=1).
   const [status, setStatus] = useState(
     searchParams.get('status_all') === '1' ? []
-      : (initArr('status').length ? initArr('status') : ['VALIDATED']))
+      : (initArr('status').length ? initArr('status')
+        : (urlEmpty && 'status' in persisted
+          ? (Array.isArray(persisted.status) ? persisted.status.map(String) : [])
+          : ['VALIDATED'])))
   const [deptId, setDeptId] = useState(initArr('department_id'))
   const [ctype, setCtype] = useState(initArr('contract_type'))
   const [tagId, setTagId] = useState(initArr('tag_id'))
@@ -72,12 +91,14 @@ export default function Contracts() {
   // Coerce a saved value (may be a legacy scalar or an array) to a string array.
   const toArr = (v) => (Array.isArray(v) ? v.map(String) : (v == null || v === '' ? [] : [String(v)]))
 
-  // The filter state as a plain object — the shape persisted in saved views.
+  // The filter state as a plain object — the shape persisted in saved views AND
+  // in localStorage. Captures EVERY filter/sort so a saved view restores exactly.
   function currentParams() {
     return {
       status, department_id: deptId, contract_type: ctype, tag_id: tagId,
       signing_entity: entity, lifecycle_status: lifecycle, phi_shared: phi || '',
       q: q || '', in_text: inText || false,
+      expiring_days: expiringDays || '', sort, order,
     }
   }
 
@@ -91,6 +112,17 @@ export default function Contracts() {
     setPhi(p.phi_shared != null ? String(p.phi_shared) : '')
     setQ(p.q || '')
     setInText(!!p.in_text)
+    setExpiringDays(p.expiring_days != null ? String(p.expiring_days) : '')
+    if (p.sort) setSort(p.sort)
+    if (p.order) setOrder(p.order)
+  }
+
+  // Reset every filter to its default and forget the persisted view.
+  function clearFilters() {
+    setStatus(['VALIDATED']); setDeptId([]); setCtype([]); setTagId([]); setEntity([])
+    setLifecycle([]); setPhi(''); setQ(''); setInText(false); setExpiringDays('')
+    setSort('sr_no'); setOrder('desc'); setPage(0)
+    clearPersisted(STORAGE_KEY)
   }
 
   function buildParams() {
@@ -167,6 +199,8 @@ export default function Contracts() {
     if (order !== 'desc') p.set('order', order)
     if (page) p.set('page', String(page))
     setSearchParams(p, { replace: true })
+    // Persist the full filter set so it's retained on the next visit until cleared.
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(currentParams())) } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, sort, order, page])
 
@@ -185,6 +219,7 @@ export default function Contracts() {
           </span>
         ))}
         <span className="spacer" />
+        <button className="secondary" disabled={!hasActiveFilter} onClick={clearFilters}>Clear filters</button>
         <button className="secondary" disabled={!hasActiveFilter} onClick={saveCurrentView}>Save current view</button>
       </div>
       <div className="toolbar">

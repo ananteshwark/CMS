@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
+import { usePersistedState, clearPersisted } from '../usePersistedState'
+
+const K = 'cms_filters_vendors'
 
 // Sortable columns: label + a value accessor + whether it sorts numerically.
 const VENDOR_COLUMNS = [
@@ -15,9 +18,9 @@ const VENDOR_COLUMNS = [
 export default function Vendors() {
   const { canValidate } = useAuth()
   const [rows, setRows] = useState([])
-  const [sort, setSort] = useState('name')
-  const [order, setOrder] = useState('asc')
-  const [q, setQ] = useState('')
+  const [sort, setSort] = usePersistedState(`${K}_sort`, 'name')
+  const [order, setOrder] = usePersistedState(`${K}_order`, 'asc')
+  const [q, setQ] = usePersistedState(`${K}_q`, '')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [creating, setCreating] = useState(false)
@@ -123,6 +126,12 @@ export default function Vendors() {
       <h2>Vendor Master</h2>
       <div className="toolbar">
         <input placeholder="Search vendors (fuzzy)…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {(q || sort !== 'name' || order !== 'asc') && (
+          <button className="secondary" onClick={() => {
+            setQ(''); setSort('name'); setOrder('asc')
+            clearPersisted(`${K}_q`, `${K}_sort`, `${K}_order`)
+          }}>Clear filters</button>
+        )}
         <span className="spacer" />
         {canValidate && selected.length >= 2 && (
           <button onClick={() => setMergeTarget(selected[0])}>Merge {selected.length} vendors…</button>

@@ -11,7 +11,10 @@ from ..schemas import SavedFilterIn
 router = APIRouter(prefix="/saved-filters", tags=["saved-filters"])
 
 # Only these keys are persisted, so an arbitrary client payload can't bloat the row.
-_ALLOWED_PARAMS = {"status", "department_id", "vendor_id", "contract_type", "tag_id", "q", "in_text"}
+_ALLOWED_PARAMS = {
+    "status", "department_id", "vendor_id", "contract_type", "tag_id", "q", "in_text",
+    "signing_entity", "lifecycle_status", "phi_shared", "expiring_days", "sort", "order",
+}
 
 
 def _out(f: SavedFilter) -> dict:

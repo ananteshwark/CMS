@@ -56,3 +56,22 @@ class TestSavedFilters:
         assert client.delete(f"/api/saved-filters/{vf['id']}", headers=admin_headers).status_code == 404
         # the owner still can
         assert client.delete(f"/api/saved-filters/{vf['id']}", headers=vh).status_code == 200
+
+
+def test_saved_filter_keeps_all_filter_keys(client, admin_headers):
+    """A saved view must round-trip every filter, not just the legacy subset."""
+    params = {
+        "status": ["VALIDATED"], "department_id": ["1"], "contract_type": ["MSA"],
+        "tag_id": ["2"], "signing_entity": ["Acme"], "lifecycle_status": ["ACTIVE"],
+        "phi_shared": "true", "q": "widget", "in_text": True,
+        "expiring_days": "90", "sort": "value", "order": "asc",
+    }
+    r = client.post("/api/saved-filters", headers=admin_headers,
+                    json={"name": "Everything", "params": params})
+    assert r.status_code == 200, r.text
+    saved = r.json()["params"]
+    for key in ("signing_entity", "lifecycle_status", "phi_shared",
+                "expiring_days", "sort", "order"):
+        assert key in saved, f"{key} was dropped from the saved view"
+    assert saved["sort"] == "value" and saved["order"] == "asc"
+    assert saved["expiring_days"] == "90"
