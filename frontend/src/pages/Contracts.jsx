@@ -24,9 +24,10 @@ export default function Contracts() {
   const init = (k) => searchParams.get(k) || (persisted[k] != null ? String(persisted[k]) : '')
   const initArr = (k) => {
     const fromUrl = searchParams.getAll(k)
-    if (fromUrl.length) return fromUrl
-    const v = persisted[k]
-    return Array.isArray(v) ? v.map(String) : (v == null || v === '' ? [] : [String(v)])
+    const v = fromUrl.length ? fromUrl
+      : (Array.isArray(persisted[k]) ? persisted[k].map(String)
+        : (persisted[k] == null || persisted[k] === '' ? [] : [String(persisted[k])]))
+    return v.filter((x) => x !== '' && x != null)  // never carry empty entries into state
   }
   const [data, setData] = useState({ total: 0, items: [] })
   const [departments, setDepartments] = useState([])
@@ -127,12 +128,17 @@ export default function Contracts() {
 
   function buildParams() {
     const p = new URLSearchParams()
-    status.forEach((v) => p.append('status', v))
-    deptId.forEach((v) => p.append('department_id', v))
-    ctype.forEach((v) => p.append('contract_type', v))
-    tagId.forEach((v) => p.append('tag_id', v))
-    entity.forEach((v) => p.append('signing_entity', v))
-    lifecycle.forEach((v) => p.append('lifecycle_status', v))
+    // Skip empty entries — an empty department_id/tag_id would fail int parsing
+    // on the backend (these can sneak in from a persisted/saved view).
+    const addAll = (key, arr) => (arr || []).forEach((v) => {
+      if (v !== '' && v != null) p.append(key, v)
+    })
+    addAll('status', status)
+    addAll('department_id', deptId)
+    addAll('contract_type', ctype)
+    addAll('tag_id', tagId)
+    addAll('signing_entity', entity)
+    addAll('lifecycle_status', lifecycle)
     if (phi) p.set('phi_shared', phi)
     if (q) p.set('q', q)
     if (inText) p.set('in_text', 'true')
