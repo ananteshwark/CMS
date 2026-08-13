@@ -19,6 +19,7 @@ from ..models import (
     ContractTemplate,
     Department,
     DraftAttachment,
+    DraftReviewRequest,
     DraftStatus,
     DraftVersion,
     Tag,
@@ -72,6 +73,27 @@ def _draft_stage_index(d: ContractDraft) -> int:
     if d.status == DS.INTERNAL_REVIEW:
         return 1
     return 0
+
+
+def _review_out(r: DraftReviewRequest) -> dict:
+    return {
+        "id": r.id, "draft_id": r.draft_id,
+        "reviewer_id": r.reviewer_id,
+        "reviewer_name": r.reviewer.name if r.reviewer else None,
+        "requested_by_id": r.requested_by_id,
+        "requested_by_name": r.requested_by.name if r.requested_by else None,
+        "excerpt": r.excerpt, "note": r.note,
+        "status": r.status, "outcome": r.outcome,
+        "reviewer_comment": r.reviewer_comment,
+        "requested_at": r.requested_at.isoformat() if r.requested_at else None,
+        "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+    }
+
+
+def _review_summary(db: Session, draft_id: int) -> dict:
+    rows = db.query(DraftReviewRequest).filter(DraftReviewRequest.draft_id == draft_id).all()
+    pending = sum(1 for r in rows if r.status == "pending")
+    return {"total": len(rows), "pending": pending, "reviewed": len(rows) - pending}
 
 
 def _draft_out(d: ContractDraft, detail: bool = False) -> dict:
@@ -1100,6 +1122,133 @@ def set_internal_review(draft_id: int, reviewed: bool = True,
     return _draft_out(draft, detail=True)
 
 
+REVIEWER_ROLES = (UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.LEGAL, UserRole.APPROVER)
+
+
+@router.get("/reviewers")
+def list_reviewers(db: Session = Depends(get_db), _: User = Depends(require_author)):
+    """Users eligible to be internal reviewers (Legal / Approver / Admin)."""
+    rows = (
+        db.query(User)
+        .filter(User.role.in_(REVIEWER_ROLES), User.is_active.is_(True))
+        .order_by(User.name)
+        .all()
+    )
+    return [{"id": u.id, "name": u.name, "role": u.role.value, "email": u.email} for u in rows]
+
+
+@router.get("/drafts/{draft_id}/review-requests")
+def list_review_requests(draft_id: int, db: Session = Depends(get_db),
+                         _: User = Depends(require_author)):
+    _get_draft(db, draft_id)
+    rows = (
+        db.query(DraftReviewRequest)
+        .filter(DraftReviewRequest.draft_id == draft_id)
+        .order_by(DraftReviewRequest.requested_at.desc())
+        .all()
+    )
+    return {"requests": [_review_out(r) for r in rows], "summary": _review_summary(db, draft_id)}
+
+
+@router.post("/drafts/{draft_id}/review-requests")
+def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(get_db),
+                           user: User = Depends(require_author)):
+    """Send a section (or the whole draft) to one or more internal reviewers.
+
+    Body: {reviewer_ids: [int], excerpt?: str, note?: str}. One request row per
+    reviewer. Moves the draft into INTERNAL_REVIEW but never blocks the author —
+    they can still share with the vendor while reviews are outstanding."""
+    from ..models import utcnow
+    from ..services.user_notifications import create_notification
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized")
+    reviewer_ids = payload.get("reviewer_ids") or []
+    if not reviewer_ids:
+        raise HTTPException(400, "Pick at least one reviewer")
+    excerpt = (payload.get("excerpt") or "").strip() or None
+    note = (payload.get("note") or "").strip() or None
+
+    valid = {
+        u.id: u for u in db.query(User).filter(
+            User.id.in_(reviewer_ids), User.role.in_(REVIEWER_ROLES)
+        ).all()
+    }
+    created = []
+    for rid in reviewer_ids:
+        reviewer = valid.get(rid)
+        if reviewer is None:
+            continue
+        req = DraftReviewRequest(
+            draft_id=draft.id, reviewer_id=rid, requested_by_id=user.id,
+            excerpt=excerpt, note=note, status="pending", requested_at=utcnow(),
+        )
+        db.add(req)
+        created.append(reviewer)
+    if not created:
+        raise HTTPException(400, "None of the selected users are eligible reviewers (need Legal/Approver/Admin).")
+
+    if draft.status == DraftStatus.DRAFT:
+        draft.status = DraftStatus.INTERNAL_REVIEW
+    db.flush()
+    for reviewer in created:
+        create_notification(
+            db, reviewer.id, "review_request",
+            f"You’ve been asked to review “{draft.title}”"
+            + (f" — “{excerpt[:60]}…”" if excerpt else ""),
+            link=f"/authoring/drafts/{draft.id}",
+        )
+    log_action(db, "contract_draft", draft.id, "REVIEW_REQUESTED", user_id=user.id,
+               new_value=f"{len(created)} reviewer(s)")
+    db.commit()
+    return list_review_requests(draft_id, db, user)
+
+
+@router.post("/review-requests/{request_id}/complete")
+def complete_review_request(request_id: int, payload: dict, db: Session = Depends(get_db),
+                            user: User = Depends(require_author)):
+    """The assigned reviewer records their verdict + comment on their section."""
+    from ..models import utcnow
+    from ..services.user_notifications import create_notification
+    req = db.get(DraftReviewRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Review request not found")
+    is_admin = user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    if req.reviewer_id != user.id and not is_admin:
+        raise HTTPException(403, "Only the assigned reviewer can complete this request")
+    outcome = payload.get("outcome")
+    if outcome not in ("approved", "changes_requested"):
+        raise HTTPException(400, "outcome must be 'approved' or 'changes_requested'")
+    req.status = "reviewed"
+    req.outcome = outcome
+    req.reviewer_comment = (payload.get("comment") or "").strip() or None
+    req.reviewed_at = utcnow()
+    draft = db.get(ContractDraft, req.draft_id)
+    if req.requested_by_id:
+        create_notification(
+            db, req.requested_by_id, "review_done",
+            f"{user.name} {'approved' if outcome == 'approved' else 'requested changes on'} "
+            f"a section of “{draft.title if draft else 'a draft'}”",
+            link=f"/authoring/drafts/{req.draft_id}",
+        )
+    log_action(db, "contract_draft", req.draft_id, "REVIEW_COMPLETED", user_id=user.id,
+               new_value=outcome)
+    db.commit()
+    return _review_out(req)
+
+
+@router.delete("/review-requests/{request_id}")
+def cancel_review_request(request_id: int, db: Session = Depends(get_db),
+                          user: User = Depends(require_author)):
+    req = db.get(DraftReviewRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Review request not found")
+    db.delete(req)
+    log_action(db, "contract_draft", req.draft_id, "REVIEW_CANCELLED", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
 @router.post("/drafts/{draft_id}/share")
 def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_db),
                 user: User = Depends(require_author)):
@@ -1115,10 +1264,9 @@ def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_d
         if not state["satisfied"]:
             missing = [x["gate"] for x in state["required"] if x["status"] != "APPROVED"]
             raise HTTPException(403, f"Internal approval required before sharing: {', '.join(missing)}")
-    # Optional gate: require an internal reviewer's explicit sign-off.
-    if get_setting(db, "require_internal_review_before_share") == "true" and draft.internal_reviewed_at is None:
-        raise HTTPException(403, "Internal review sign-off is required before sharing with a vendor. "
-                                 "Mark the draft internally reviewed first.")
+    # Internal review is advisory, not a gate: the author can send to the vendor
+    # even with reviews outstanding (the UI warns first). We surface the pending
+    # count so the caller can note it, but never block the share here.
     # Sharing a new version supersedes any prior acceptance — the vendor must
     # accept the version they're now seeing before it can go for signature.
     draft.vendor_accepted_at = None

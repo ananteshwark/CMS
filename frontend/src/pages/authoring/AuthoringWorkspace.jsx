@@ -7,7 +7,8 @@ import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
 import { renumberSections } from '../../authoring/renumber'
-import { confirmDialog } from '../../confirm'
+import { confirmDialog, promptDialog } from '../../confirm'
+import { useAuth } from '../../auth'
 
 // Custom drag payload type for dragging a clause version onto the editor.
 const CLAUSE_DND = 'application/x-cms-clause'
@@ -51,8 +52,17 @@ const FIELDS = [
 export default function AuthoringWorkspace() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [draft, setDraft] = useState(null)
   const [fields, setFields] = useState({})
+  // Internal section-review workflow
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewers, setReviewers] = useState([])
+  const [reviewSel, setReviewSel] = useState([])       // selected reviewer ids
+  const [reviewNote, setReviewNote] = useState('')
+  const [reviewExcerpt, setReviewExcerpt] = useState('')
+  const [reviews, setReviews] = useState({ requests: [], summary: { total: 0, pending: 0, reviewed: 0 } })
+  const [reviewsPanel, setReviewsPanel] = useState(false)
   const [departments, setDepartments] = useState([])
   const [status, setStatus] = useState('DRAFT')
   const [saving, setSaving] = useState('idle')   // idle | saving | saved
@@ -236,6 +246,7 @@ export default function AuthoringWorkspace() {
   const [fieldPolicy, setFieldPolicy] = useState({ restricted: [], can_edit_restricted: true })
   useEffect(() => { api.get('/departments').then(setDepartments).catch(() => {}) }, [])
   useEffect(() => { api.get('/authoring/field-policy').then(setFieldPolicy).catch(() => {}) }, [])
+  useEffect(() => { loadReviews() }, [loadReviews])
   const locked = (key) => fieldPolicy.restricted.includes(key) && !fieldPolicy.can_edit_restricted
   useEffect(() => { if (editor) load() }, [editor, load])
 
@@ -533,6 +544,13 @@ export default function AuthoringWorkspace() {
   }
   async function createShare() {
     if (!share.email.trim()) return
+    // Internal review is advisory — warn, but let the author proceed regardless.
+    if (reviews.summary.pending > 0) {
+      const go = await confirmDialog(
+        `${reviews.summary.pending} internal review(s) are still pending. Send to the vendor anyway?`,
+        { title: 'Pending internal review', confirmLabel: 'Send anyway' })
+      if (!go) return
+    }
     try {
       const r = await api.post(`/authoring/drafts/${id}/share`, {
         recipients: [{ email: share.email.trim(), name: share.name || null }],
@@ -547,6 +565,53 @@ export default function AuthoringWorkspace() {
   }
   async function revokeShare(linkId) {
     try { await api.post(`/authoring/shares/${linkId}/revoke`); api.get(`/authoring/drafts/${id}/shares`).then(setShareLinks) }
+    catch (e) { setError(e.message) }
+  }
+
+  const loadReviews = useCallback(() => {
+    api.get(`/authoring/drafts/${id}/review-requests`).then(setReviews).catch(() => {})
+  }, [id])
+
+  function openReviewModal() {
+    // Capture the currently highlighted text as the section under review.
+    let excerpt = ''
+    try {
+      const { from, to } = editor.state.selection
+      if (to > from) excerpt = editor.state.doc.textBetween(from, to, ' ').trim()
+    } catch { /* no selection */ }
+    setReviewExcerpt(excerpt)
+    setReviewSel([]); setReviewNote('')
+    api.get('/authoring/reviewers').then(setReviewers).catch(() => {})
+    setReviewOpen(true)
+  }
+  async function sendReview() {
+    if (reviewSel.length === 0) return
+    try {
+      const res = await api.post(`/authoring/drafts/${id}/review-requests`, {
+        reviewer_ids: reviewSel, excerpt: reviewExcerpt || null, note: reviewNote || null,
+      })
+      setReviews(res)
+      setReviewOpen(false)
+      setMessage(`Sent for internal review to ${reviewSel.length} reviewer(s).`)
+    } catch (e) { setError(e.message) }
+  }
+  async function completeReview(reqId, outcome) {
+    const comment = await promptDialog(
+      outcome === 'approved' ? 'Approve this section — add a note (optional):'
+        : 'Request changes — describe what needs to change:',
+      { title: outcome === 'approved' ? 'Approve section' : 'Request changes',
+        confirmLabel: outcome === 'approved' ? 'Approve' : 'Request changes',
+        required: outcome !== 'approved' })
+    if (outcome !== 'approved' && !comment) return
+    try {
+      await api.post(`/authoring/review-requests/${reqId}/complete`, { outcome, comment: comment || null })
+      loadReviews()
+      setMessage('Review recorded.')
+    } catch (e) { setError(e.message) }
+  }
+  async function cancelReview(reqId) {
+    if (!await confirmDialog('Cancel this review request?')) return
+    try { await api.del(`/authoring/review-requests/${reqId}`); loadReviews() }
     catch (e) { setError(e.message) }
   }
 
@@ -745,9 +810,16 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={openReferences}>References</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
-        {draft.internal_reviewed_at
-          ? <span className="badge VALIDATED" title="Internal review signed off">✔ Reviewed</span>
-          : <button className="secondary" onClick={markReviewed} disabled={finalized} title="Sign off internal review">Mark reviewed</button>}
+        <button className="secondary" onClick={openReviewModal} disabled={finalized}
+          title="Send the selected section (or whole draft) to internal reviewers">Send for review</button>
+        {reviews.summary.total > 0 && (
+          <button className={`secondary${reviewsPanel ? ' active' : ''}`} onClick={() => setReviewsPanel((v) => !v)}
+            title="Internal review requests">
+            Reviews {reviews.summary.pending > 0
+              ? <span className="badge warn">{reviews.summary.pending} pending</span>
+              : <span className="badge VALIDATED">all done</span>}
+          </button>
+        )}
         <button className="secondary" onClick={openShare} disabled={finalized}>Share with vendor</button>
         <button className="secondary" onClick={openVersions}>History</button>
         <button className="secondary" onClick={() => exportDoc('docx')} title="Download as Word (.docx)">DOCX</button>
@@ -1076,6 +1148,81 @@ export default function AuthoringWorkspace() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {reviewOpen && (
+        <div className="modal-backdrop" onClick={() => setReviewOpen(false)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+            <h3>Send for internal review</h3>
+            <p className="hint">
+              Pick one or more reviewers (Legal / Approver / Admin). Review is advisory — you can
+              still send the draft to the vendor while reviews are outstanding.
+            </p>
+            <label>Section under review</label>
+            {reviewExcerpt
+              ? <blockquote className="review-excerpt">{reviewExcerpt}</blockquote>
+              : <p className="hint">No text selected — the whole draft is under review. Tip: highlight a section in the editor before clicking “Send for review” to scope it.</p>}
+            <label>Reviewers</label>
+            <div className="reviewer-list">
+              {reviewers.length === 0 && <p className="hint">No eligible reviewers found (need Legal/Approver/Admin users).</p>}
+              {reviewers.map((r) => (
+                <label key={r.id} className="reviewer-row">
+                  <input type="checkbox" style={{ width: 'auto' }} checked={reviewSel.includes(r.id)}
+                    onChange={() => setReviewSel((s) => s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id])} />
+                  {r.name} <span className="hint">· {r.role}</span>
+                </label>
+              ))}
+            </div>
+            <label>Note to reviewers (optional)</label>
+            <textarea rows={2} value={reviewNote} onChange={(e) => setReviewNote(e.target.value)}
+              placeholder="e.g. please confirm the liability cap in this section" />
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button disabled={reviewSel.length === 0} onClick={sendReview}>Send to {reviewSel.length || ''} reviewer(s)</button>
+              <button className="secondary" onClick={() => setReviewOpen(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {reviewsPanel && (
+        <div className="modal-backdrop" onClick={() => setReviewsPanel(false)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 720 }}>
+            <h3>Internal review requests</h3>
+            <p className="hint">
+              {reviews.summary.reviewed}/{reviews.summary.total} completed · {reviews.summary.pending} pending.
+              Review is advisory and never blocks sending to the vendor.
+            </p>
+            {reviews.requests.length === 0 && <p>No review requests yet.</p>}
+            {reviews.requests.map((r) => {
+              const mine = user && r.reviewer_id === user.id
+              return (
+                <div key={r.id} className="review-card">
+                  <div className="toolbar" style={{ margin: 0 }}>
+                    <strong>{r.reviewer_name}</strong>
+                    {r.status === 'pending'
+                      ? <span className="badge warn">pending</span>
+                      : <span className={`badge ${r.outcome === 'approved' ? 'VALIDATED' : 'REJECTED'}`}>
+                          {r.outcome === 'approved' ? 'approved' : 'changes requested'}</span>}
+                    <span className="spacer" />
+                    {r.status === 'pending' && <button className="secondary" onClick={() => cancelReview(r.id)}>Cancel</button>}
+                  </div>
+                  {r.excerpt && <blockquote className="review-excerpt">{r.excerpt}</blockquote>}
+                  {r.note && <p className="hint">Note: {r.note}</p>}
+                  {r.reviewer_comment && <p><b>Reviewer:</b> {r.reviewer_comment}</p>}
+                  {mine && r.status === 'pending' && (
+                    <div className="toolbar" style={{ marginTop: 6 }}>
+                      <button onClick={() => completeReview(r.id, 'approved')}>Approve section</button>
+                      <button className="danger" onClick={() => completeReview(r.id, 'changes_requested')}>Request changes</button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button className="secondary" onClick={() => setReviewsPanel(false)}>Close</button>
+            </div>
           </div>
         </div>
       )}

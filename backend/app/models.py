@@ -653,6 +653,31 @@ class ContractDraft(Base):
     )
 
 
+class DraftReviewRequest(Base):
+    """A request for one internal reviewer to review a draft, optionally scoped to
+    a highlighted section. Multiple reviewers per draft are supported (one row
+    each). Review is advisory: the author can still advance the draft to the
+    vendor without waiting for these to complete."""
+    __tablename__ = "draft_review_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    reviewer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # The highlighted section the author wants looked at (plain-text excerpt), plus
+    # an optional instruction. Null excerpt = whole document.
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending|reviewed
+    outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)  # approved|changes_requested
+    reviewer_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    reviewer: Mapped["User | None"] = relationship(foreign_keys=[reviewer_id])
+    requested_by: Mapped["User | None"] = relationship(foreign_keys=[requested_by_id])
+
+
 class DraftAttachment(Base):
     """A supporting document attached while a contract is being authored; migrated
     to a ContractAttachment when the draft is finalized (3.15)."""

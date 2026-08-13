@@ -125,6 +125,13 @@ table.grid th.sortable:hover { background: var(--surface-3); color: var(--accent
 .toast-success { background: #e9f6ee; border-color: #b6e0c4; color: #1c6b31; }
 .toast-info { background: #eef4ff; border-color: #c3d8f6; color: #14508a; }
 
+/* ---- Internal section review ---- */
+.review-excerpt { margin: 4px 0 10px; padding: 6px 10px; border-left: 3px solid var(--accent);
+  background: var(--surface-2); border-radius: 0 6px 6px 0; font-style: italic; white-space: pre-wrap; }
+.reviewer-list { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-bottom: 8px; }
+.reviewer-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; }
+.review-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+
 /* ---- Loading skeletons ---- */
 .skeleton { display: inline-block; border-radius: 6px; vertical-align: middle;
   background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 37%, var(--surface-2) 63%);

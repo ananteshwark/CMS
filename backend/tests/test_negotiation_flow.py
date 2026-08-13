@@ -129,26 +129,43 @@ class TestImportDraft:
 
 
 class TestInternalReviewGate:
-    def test_share_blocked_until_reviewed_when_required(self, client, admin_headers):
-        # Turn the gate on.
+    def test_review_is_advisory_share_not_blocked(self, client, admin_headers):
+        """Internal review never blocks the author from sending to the vendor,
+        even with the (legacy) setting on and reviews still outstanding."""
         client.put("/api/settings", headers=admin_headers,
                    json={"values": {"require_internal_review_before_share": "true"}})
         try:
             d = client.post("/api/authoring/drafts", headers=admin_headers,
                             json={"origin": "scratch", "contract_type": "MSA"}).json()
-            blocked = client.post(f"/api/authoring/drafts/{d['id']}/share", headers=admin_headers,
-                                  json={"recipients": [{"email": "v@x.com"}], "access": "SUGGEST"})
-            assert blocked.status_code == 403 and "review" in blocked.json()["detail"].lower()
-
-            rev = client.post(f"/api/authoring/drafts/{d['id']}/internal-review", headers=admin_headers)
-            assert rev.status_code == 200 and rev.json()["internal_reviewed_at"]
-
+            # Request review from an eligible reviewer (admin qualifies).
+            reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+            assert reviewers, "admin should be an eligible reviewer"
+            rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                             json={"reviewer_ids": [reviewers[0]["id"]],
+                                   "excerpt": "Section 3 — Indemnity", "note": "please check the cap"})
+            assert rr.status_code == 200, rr.text
+            assert rr.json()["summary"]["pending"] == 1
+            # Author can still share while the review is pending — no 403.
             ok = client.post(f"/api/authoring/drafts/{d['id']}/share", headers=admin_headers,
                              json={"recipients": [{"email": "v@x.com"}], "access": "SUGGEST"})
             assert ok.status_code == 200, ok.text
         finally:
             client.put("/api/settings", headers=admin_headers,
                        json={"values": {"require_internal_review_before_share": "false"}})
+
+    def test_reviewer_completes_section_review(self, client, admin_headers):
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Payment terms"}).json()
+        req_id = rr["requests"][0]["id"]
+        done = client.post(f"/api/authoring/review-requests/{req_id}/complete", headers=admin_headers,
+                           json={"outcome": "changes_requested", "comment": "net-30 not net-60"})
+        assert done.status_code == 200, done.text
+        assert done.json()["status"] == "reviewed" and done.json()["outcome"] == "changes_requested"
+        after = client.get(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers).json()
+        assert after["summary"]["pending"] == 0 and after["summary"]["reviewed"] == 1
 
 
 class TestVersionCompare:
