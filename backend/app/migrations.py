@@ -47,6 +47,9 @@ _ADD_COLUMNS = [
     ("contracts", "phi_shared", "BOOLEAN"),
     ("contract_drafts", "internal_reviewed_at", "TIMESTAMP"),
     ("contract_drafts", "internal_reviewed_by_id", "INTEGER"),
+    ("draft_review_requests", "suggested_text", "TEXT"),
+    ("draft_review_requests", "resolution", "VARCHAR(20)"),
+    ("draft_review_requests", "resolved_at", "TIMESTAMP"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

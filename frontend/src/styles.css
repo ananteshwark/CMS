@@ -131,6 +131,14 @@ table.grid th.sortable:hover { background: var(--surface-3); color: var(--accent
 .reviewer-list { max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-bottom: 8px; }
 .reviewer-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; cursor: pointer; }
 .review-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.review-respond { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.review-respond textarea { width: 100%; box-sizing: border-box; }
+.suggestion-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.suggestion-diff .sug-old, .suggestion-diff .sug-new { position: relative; padding: 8px 10px 8px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; }
+.suggestion-diff .sug-old { background: rgba(192,57,43,0.12); text-decoration: line-through; text-decoration-color: rgba(192,57,43,0.5); }
+.suggestion-diff .sug-new { background: rgba(46,125,84,0.14); }
+.suggestion-diff .sug-tag { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; opacity: .7; margin-bottom: 3px; }
+@media (max-width: 700px) { .suggestion-diff { grid-template-columns: 1fr; } }
 
 /* ---- Loading skeletons ---- */
 .skeleton { display: inline-block; border-radius: 6px; vertical-align: middle;

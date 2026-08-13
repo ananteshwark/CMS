@@ -139,6 +139,7 @@ class TestInternalReviewGate:
                             json={"origin": "scratch", "contract_type": "MSA"}).json()
             # Request review from an eligible reviewer (admin qualifies).
             reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+            reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
             assert reviewers, "admin should be an eligible reviewer"
             rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
                              json={"reviewer_ids": [reviewers[0]["id"]],
@@ -157,6 +158,7 @@ class TestInternalReviewGate:
         d = client.post("/api/authoring/drafts", headers=admin_headers,
                         json={"origin": "scratch", "contract_type": "MSA"}).json()
         reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
         rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
                          json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Payment terms"}).json()
         req_id = rr["requests"][0]["id"]
@@ -181,6 +183,7 @@ class TestInternalReviewGate:
         d = client.post("/api/authoring/drafts", headers=admin_headers,
                         json={"origin": "scratch", "contract_type": "MSA"}).json()
         reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
         r = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
                         json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Indemnity"})
         assert r.status_code == 200, r.text
@@ -202,3 +205,52 @@ class TestVersionCompare:
         assert body["target"] == "current"
         assert body["changed"] >= 1
         assert any("XYZ" in (row.get("b") or "") for row in body["rows"])
+
+
+class TestReviewSuggestions:
+    def _draft_with_text(self, client, admin_headers, text):
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        # Put a known paragraph into the document so a suggestion can replace it.
+        doc = {"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
+        client.put(f"/api/authoring/drafts/{d['id']}", headers=admin_headers,
+                   json={"document": doc, "rev": d["rev"]})
+        return d
+
+    def test_suggest_then_author_accepts_applies_to_doc(self, client, admin_headers):
+        d = self._draft_with_text(client, admin_headers, "The term is net-60 days.")
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "The term is net-60 days."}).json()
+        rid = rr["requests"][0]["id"]
+        # Reviewer suggests a revision.
+        client.post(f"/api/authoring/review-requests/{rid}/complete", headers=admin_headers,
+                    json={"outcome": "changes_requested", "comment": "shorten it",
+                          "suggested_text": "The term is net-30 days."})
+        # It shows up in my-reviews.
+        mine = client.get("/api/authoring/my-reviews", headers=admin_headers).json()
+        assert any(r["id"] == rid and r["suggested_text"] for r in mine["as_reviewer"])
+        # Author accepts -> applied to the document.
+        acc = client.post(f"/api/authoring/review-requests/{rid}/accept", headers=admin_headers)
+        assert acc.status_code == 200, acc.text
+        assert acc.json()["applied_to_document"] is True
+        assert acc.json()["resolution"] == "accepted"
+        detail = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
+        flat = str(detail["document"])
+        assert "net-30" in flat and "net-60" not in flat
+
+    def test_author_rejects_leaves_doc_unchanged(self, client, admin_headers):
+        d = self._draft_with_text(client, admin_headers, "Governing law is Delaware.")
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Governing law is Delaware."}).json()
+        rid = rr["requests"][0]["id"]
+        client.post(f"/api/authoring/review-requests/{rid}/complete", headers=admin_headers,
+                    json={"outcome": "changes_requested", "suggested_text": "Governing law is New York."})
+        rej = client.post(f"/api/authoring/review-requests/{rid}/reject", headers=admin_headers)
+        assert rej.status_code == 200 and rej.json()["resolution"] == "rejected"
+        detail = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
+        assert "Delaware" in str(detail["document"])

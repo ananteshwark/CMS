@@ -671,6 +671,11 @@ class DraftReviewRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending|reviewed
     outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)  # approved|changes_requested
     reviewer_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Google-Docs-style suggestion: the reviewer's proposed replacement for the
+    # highlighted excerpt, which the author can accept (apply) or reject.
+    suggested_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(20), nullable=True)  # accepted|rejected
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

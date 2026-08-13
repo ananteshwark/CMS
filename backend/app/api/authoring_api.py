@@ -87,6 +87,9 @@ def _review_out(r: DraftReviewRequest) -> dict:
         "excerpt": r.excerpt, "note": r.note,
         "status": r.status, "outcome": r.outcome,
         "reviewer_comment": r.reviewer_comment,
+        "suggested_text": r.suggested_text,
+        "resolution": r.resolution,
+        "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
         "requested_at": r.requested_at.isoformat() if r.requested_at else None,
         "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
     }
@@ -1253,6 +1256,7 @@ def complete_review_request(request_id: int, payload: dict, db: Session = Depend
     req.status = "reviewed"
     req.outcome = outcome
     req.reviewer_comment = (payload.get("comment") or "").strip() or None
+    req.suggested_text = (payload.get("suggested_text") or "").strip() or None
     req.reviewed_at = utcnow()
     draft = db.get(ContractDraft, req.draft_id)
     verb = "approved" if outcome == "approved" else "requested changes on"
@@ -1289,6 +1293,105 @@ def cancel_review_request(request_id: int, db: Session = Depends(get_db),
     log_action(db, "contract_draft", req.draft_id, "REVIEW_CANCELLED", user_id=user.id)
     db.commit()
     return {"ok": True}
+
+
+def _review_row_out(r: DraftReviewRequest, draft: ContractDraft | None, my_role: str) -> dict:
+    out = _review_out(r)
+    out["draft_title"] = draft.title if draft else None
+    out["draft_finalized"] = bool(draft and draft.contract_id is not None)
+    out["my_role"] = my_role  # 'reviewer' | 'author'
+    return out
+
+
+@router.get("/my-reviews")
+def my_reviews(db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Every review request the signed-in user is tagged in — as a reviewer (to
+    respond to) or as the author who requested it (to accept/reject suggestions).
+    Powers the dedicated Reviews screen."""
+    as_reviewer = (
+        db.query(DraftReviewRequest)
+        .filter(DraftReviewRequest.reviewer_id == user.id)
+        .order_by(DraftReviewRequest.requested_at.desc())
+        .all()
+    )
+    as_author = (
+        db.query(DraftReviewRequest)
+        .filter(DraftReviewRequest.requested_by_id == user.id,
+                DraftReviewRequest.reviewer_id != user.id)
+        .order_by(DraftReviewRequest.requested_at.desc())
+        .all()
+    )
+    draft_ids = {r.draft_id for r in as_reviewer + as_author}
+    drafts = {d.id: d for d in db.query(ContractDraft).filter(ContractDraft.id.in_(draft_ids)).all()} if draft_ids else {}
+    return {
+        "as_reviewer": [_review_row_out(r, drafts.get(r.draft_id), "reviewer") for r in as_reviewer],
+        "as_author": [_review_row_out(r, drafts.get(r.draft_id), "author") for r in as_author],
+    }
+
+
+@router.post("/review-requests/{request_id}/accept")
+def accept_suggestion(request_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(require_author)):
+    """Author accepts the reviewer's suggested revision: apply it to the draft
+    document (replacing the highlighted excerpt) and mark the request resolved."""
+    from ..models import utcnow
+    from ..services.collaboration import apply_text_suggestion
+    from ..services.user_notifications import create_notification
+    req = db.get(DraftReviewRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Review request not found")
+    draft = db.get(ContractDraft, req.draft_id)
+    if draft is None:
+        raise HTTPException(404, "Draft not found")
+    is_admin = user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    if req.requested_by_id not in (user.id, None) and not is_admin:
+        raise HTTPException(403, "Only the author who requested the review can accept it")
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized")
+    if not req.suggested_text:
+        raise HTTPException(400, "This review has no suggested revision to accept")
+
+    applied = False
+    if req.excerpt:
+        new_doc, applied = apply_text_suggestion(draft.document, req.excerpt, req.suggested_text)
+        if applied:
+            draft.document = new_doc
+            draft.rev = (draft.rev or 0) + 1
+    req.resolution = "accepted"
+    req.resolved_at = utcnow()
+    if req.reviewer_id:
+        create_notification(db, req.reviewer_id, "review_accepted",
+                            f"{user.name} accepted your suggestion on “{draft.title}”",
+                            link=f"/authoring/drafts/{draft.id}")
+    log_action(db, "contract_draft", draft.id, "REVIEW_SUGGESTION_ACCEPTED", user_id=user.id,
+               new_value=("applied to document" if applied else "excerpt not found — marked accepted"))
+    db.commit()
+    return {**_review_out(req), "applied_to_document": applied}
+
+
+@router.post("/review-requests/{request_id}/reject")
+def reject_suggestion(request_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(require_author)):
+    """Author rejects the reviewer's suggestion: leave the document unchanged and
+    mark the request resolved as rejected."""
+    from ..models import utcnow
+    from ..services.user_notifications import create_notification
+    req = db.get(DraftReviewRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Review request not found")
+    is_admin = user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    if req.requested_by_id not in (user.id, None) and not is_admin:
+        raise HTTPException(403, "Only the author who requested the review can reject it")
+    req.resolution = "rejected"
+    req.resolved_at = utcnow()
+    draft = db.get(ContractDraft, req.draft_id)
+    if req.reviewer_id:
+        create_notification(db, req.reviewer_id, "review_rejected",
+                            f"{user.name} did not apply your suggestion on “{draft.title if draft else 'a draft'}”",
+                            link=f"/authoring/drafts/{req.draft_id}")
+    log_action(db, "contract_draft", req.draft_id, "REVIEW_SUGGESTION_REJECTED", user_id=user.id)
+    db.commit()
+    return _review_out(req)
 
 
 @router.post("/drafts/{draft_id}/share")

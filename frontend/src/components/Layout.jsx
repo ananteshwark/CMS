@@ -224,6 +224,7 @@ export default function Layout({ children }) {
           {show('contracts') && <NavLink to="/contracts">Contracts</NavLink>}
           {show('authoring', canAuthor) && <NavLink to="/authoring/new">✎ Author contract</NavLink>}
           {show('drafts', canAuthor) && <NavLink to="/authoring/drafts">Drafting Queue</NavLink>}
+          {show('reviews', canAuthor) && <NavLink to="/reviews">Reviews</NavLink>}
           {show('templates', canAuthor) && <NavLink to="/authoring/templates">Templates</NavLink>}
           {show('clauses', canAuthor) && <NavLink to="/authoring/clauses">Clause Library</NavLink>}
           {show('redline', canAuthor) && <NavLink to="/authoring/inbox">Redline Inbox</NavLink>}

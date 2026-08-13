@@ -274,6 +274,28 @@ def _block_texts(doc: dict | None) -> list[str]:
     return out
 
 
+def apply_text_suggestion(document: dict | None, find_text: str, replace_text: str) -> tuple[dict, bool]:
+    """Replace the first occurrence of ``find_text`` (a plain-text excerpt) inside a
+    top-level paragraph/heading block with ``replace_text`` — the effect of an
+    author accepting a reviewer's suggested revision. Returns (new_document,
+    applied?). The affected block is rebuilt as plain text (any merge-field chips
+    inside it are flattened, which is acceptable for a prose suggestion)."""
+    import copy
+    doc = copy.deepcopy(document or {"type": "doc", "content": []})
+    needle = (find_text or "").strip()
+    if not needle:
+        return doc, False
+    for block in doc.get("content", []) or []:
+        if block.get("type") not in ("paragraph", "heading"):
+            continue
+        text = _inline_plain(block)
+        if needle in text:
+            new_text = text.replace(needle, replace_text or "", 1)
+            block["content"] = [{"type": "text", "text": new_text}] if new_text else []
+            return doc, True
+    return doc, False
+
+
 def document_block_diff(doc_a: dict | None, doc_b: dict | None) -> list[dict]:
     """Line-aligned block diff between two documents for a side-by-side compare.
     Returns rows of {tag: equal|replace|delete|insert, a, b} where a/b are the
