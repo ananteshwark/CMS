@@ -1404,6 +1404,33 @@ def reject_suggestion(request_id: int, db: Session = Depends(get_db),
     return _review_out(req)
 
 
+@router.post("/drafts/{draft_id}/reviewer-suggest-inline")
+def reviewer_suggest_inline(draft_id: int, payload: dict, db: Session = Depends(get_db),
+                            user: User = Depends(require_author)):
+    """An internal reviewer submits an edited copy of the whole document; the
+    block-level diff against the current draft becomes tracked changes attributed
+    to the reviewer — the same suggesting-mode redline vendors get. The author
+    then accepts (merges) or rejects each change from the normal changes view."""
+    if user.role not in REVIEWER_ROLES:
+        raise HTTPException(403, "Only Legal/Approver/Admin reviewers can suggest edits")
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "Draft has been finalized")
+    edited = payload.get("document")
+    if not isinstance(edited, dict):
+        raise HTTPException(400, "An edited document is required")
+    derived = CO.derive_inline_changes(draft.document, edited)
+    created = [CO.add_reviewer_change(db, draft, user, c) for c in derived]
+    if created and draft.status == DraftStatus.DRAFT:
+        draft.status = DraftStatus.INTERNAL_REVIEW
+    log_action(db, "contract_draft", draft.id, "REVIEWER_INLINE_SUGGEST", user_id=user.id,
+               new_value=f"{len(created)} change(s)")
+    db.commit()
+    return {"created": len(created),
+            "changes": [{"id": c.id, "change_type": c.change_type.value,
+                         "clause_type": c.clause_type} for c in created]}
+
+
 @router.post("/review-requests/{request_id}/messages")
 def add_review_message(request_id: int, payload: dict, db: Session = Depends(get_db),
                        user: User = Depends(require_author)):

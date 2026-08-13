@@ -176,7 +176,12 @@ function ReviewCard({ r, mine, onChange }) {
       {/* Conversation */}
       <Thread r={r} onChange={onChange} />
 
-      {/* Reviewer still to respond */}
+      {/* Reviewer: respond to the section, or edit the whole document */}
+      {mine && open && (
+        <Link className="linklike" to={`/authoring/drafts/${r.draft_id}/review-edit`}>
+          ✎ Suggest edits on the whole document (suggesting mode) →
+        </Link>
+      )}
       {mine && r.status === 'pending' && open && <ReviewerForm r={r} onDone={onChange} />}
 
       {/* Author decisions */}

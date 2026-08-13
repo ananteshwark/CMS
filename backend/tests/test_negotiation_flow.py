@@ -277,3 +277,29 @@ class TestReviewThread:
         # Empty reply is rejected.
         assert client.post(f"/api/authoring/review-requests/{rid}/messages", headers=admin_headers,
                            json={"body": "  "}).status_code == 400
+
+
+class TestReviewerInlineSuggest:
+    def test_reviewer_inline_edit_becomes_change_and_merges(self, client, admin_headers):
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        doc = {"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Payment is due in 60 days."}]}]}
+        client.put(f"/api/authoring/drafts/{d['id']}", headers=admin_headers,
+                   json={"document": doc, "rev": d["rev"]})
+        # Reviewer submits a whole-document edit (net-60 -> net-30).
+        edited = {"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Payment is due in 30 days."}]}]}
+        r = client.post(f"/api/authoring/drafts/{d['id']}/reviewer-suggest-inline", headers=admin_headers,
+                        json={"document": edited})
+        assert r.status_code == 200, r.text
+        assert r.json()["created"] >= 1
+        # It appears in the author's changes list as a tracked change.
+        changes = client.get(f"/api/authoring/drafts/{d['id']}/changes", headers=admin_headers).json()
+        cid = changes[0]["id"]
+        # Author accepts -> merged into the document.
+        dec = client.post(f"/api/authoring/changes/{cid}/decide", headers=admin_headers,
+                          json={"decision": "ACCEPTED"})
+        assert dec.status_code == 200, dec.text
+        after = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
+        assert "30 days" in str(after["document"]) and "60 days" not in str(after["document"])

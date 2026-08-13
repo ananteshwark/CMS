@@ -371,6 +371,35 @@ def add_change(db, draft, link, payload: dict) -> TrackedChange:
     return change
 
 
+def add_reviewer_change(db, draft, user, payload: dict) -> TrackedChange:
+    """Like add_change but for an internal reviewer (no vendor share link): the
+    change is anchored to the draft and attributed to the reviewer's email, then
+    flows into the same author accept/reject ledger as vendor changes."""
+    ctype = payload.get("clause_type") or classify_clause(
+        payload.get("original_text") or payload.get("proposed_text") or ""
+    )
+    change = TrackedChange(
+        draft_id=draft.id, round_id=None, share_link_id=None,
+        change_type=ChangeType(payload.get("change_type", "REPLACE")),
+        block_index=payload.get("block_index"),
+        clause_type=ctype,
+        original_text=payload.get("original_text"),
+        proposed_text=payload.get("proposed_text"),
+        author_email=getattr(user, "email", None),
+        rationale=payload.get("rationale"),
+    )
+    info = {
+        "clause_type": ctype, "change_type": change.change_type.value,
+        "original_text": change.original_text, "proposed_text": change.proposed_text,
+    }
+    note, _sugg = risk_commentary(info)
+    ai_note = _ai_risk_commentary(db, info)
+    change.risk_commentary = ai_note or note
+    db.add(change)
+    db.flush()
+    return change
+
+
 def _make_paras(text: str) -> list[dict]:
     """Plain-text lines → paragraph blocks (a negotiated edit becomes final text)."""
     paras = [{"type": "paragraph", "content": [{"type": "text", "text": line}]}
