@@ -163,11 +163,14 @@ export default function ContractForm({
   return (
     <div>
       <Field contract={contract} field="signing_entity" label="Signing Entity *" threshold={threshold}>
-        <input list="signing-entity-options" value={form.signing_entity || ''} onChange={set('signing_entity')}
-          placeholder="Type to search entities…" autoComplete="off" />
-        <datalist id="signing-entity-options">
-          {signingEntities.map((en) => <option key={en} value={en} />)}
-        </datalist>
+        <select value={form.signing_entity || ''} onChange={set('signing_entity')}>
+          <option value="">— Select internal entity —</option>
+          {signingEntities.map((en) => <option key={en} value={en}>{en}</option>)}
+          {form.signing_entity && !signingEntities.includes(form.signing_entity) && (
+            <option value={form.signing_entity}>{form.signing_entity} (not predefined — pick a valid entity)</option>
+          )}
+        </select>
+        <span className="hint">Only predefined internal entities are accepted. Add new ones in Admin Settings → Internal entities.</span>
       </Field>
 
       <Field contract={contract} field="vendor_name_raw" label="Vendor *" threshold={threshold}>

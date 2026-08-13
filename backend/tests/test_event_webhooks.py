@@ -72,10 +72,13 @@ class TestEmitAndWiring:
                                     "event_webhook_events": ""}})
         # a complete contract that can validate
         from app.database import SessionLocal
-        from app.models import Contract, ContractStatus, Department
+        from app.models import Contract, ContractStatus, Department, InternalEntity
         db = SessionLocal()
         dept = Department(name="HookDept")
-        db.add(dept); db.commit()
+        db.add(dept)
+        if not db.query(InternalEntity).filter(InternalEntity.name == "Us").first():
+            db.add(InternalEntity(name="Us", aliases=[]))  # predefined so validation passes
+        db.commit()
         c = Contract(vendor_name_raw="HookVendor", signing_entity="Us", contract_service="svc",
                      po_number="PO9", department_id=dept.id, start_date=date(2025, 1, 1),
                      end_date=date(2025, 12, 31), contract_value=100,

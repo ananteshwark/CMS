@@ -37,9 +37,13 @@ function InternalEntitiesCard() {
   const [form, setForm] = useState({ name: '', aliases: '' })
   const [edit, setEdit] = useState(null)
   const [err, setErr] = useState(null)
+  const [msg, setMsg] = useState(null)
+  const [selected, setSelected] = useState([])          // ids checked for merge
+  const [mergeTarget, setMergeTarget] = useState(null)  // survivor id while modal open
   const load = () => api.get('/internal-entities').then(setRows).catch(() => {})
   useEffect(() => { load() }, [])
   const parseAliases = (s) => (s || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
+  const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
 
   async function create() {
     if (!form.name.trim()) return
@@ -54,6 +58,16 @@ function InternalEntitiesCard() {
     if (!await confirmDialog('Delete this internal entity?')) return
     try { await api.del(`/internal-entities/${id}`); load() } catch (e) { setErr(e.message) }
   }
+  async function doMerge() {
+    setErr(null); setMsg(null)
+    const sources = selected.filter((id) => id !== mergeTarget)
+    try {
+      const res = await api.post(`/internal-entities/${mergeTarget}/merge`, { source_ids: sources })
+      setMsg(`Merged ${res.absorbed.length} entity(ies) into ${res.target.name}; ${res.contracts_moved} contract(s) re-pointed.`)
+      setSelected([]); setMergeTarget(null); load()
+    } catch (e) { setErr(e.message) }
+  }
+  const selectedEntities = rows.filter((e) => selected.includes(e.id))
 
   return (
     <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
@@ -64,11 +78,19 @@ function InternalEntitiesCard() {
         name (e.g. “IKS”, “Inventurus Knowledge Sol Pvt Ltd” → “Inventurus Knowledge Solutions”).
       </p>
       {err && <div className="error">{err}</div>}
+      {msg && <div className="success">{msg}</div>}
+      {selected.length >= 2 && (
+        <div className="toolbar" style={{ margin: '0 0 8px' }}>
+          <button onClick={() => setMergeTarget(selected[0])}>Merge {selected.length} entities…</button>
+          <button className="secondary" onClick={() => setSelected([])}>Clear selection</button>
+        </div>
+      )}
       <table className="grid">
-        <thead><tr><th>Canonical name</th><th>Aliases / variants</th><th>Actions</th></tr></thead>
+        <thead><tr><th></th><th>Canonical name</th><th>Aliases / variants</th><th>Actions</th></tr></thead>
         <tbody>
           {rows.map((e) => (edit && edit.id === e.id ? (
             <tr key={e.id}>
+              <td></td>
               <td><input value={edit.name} onChange={(ev) => setEdit({ ...edit, name: ev.target.value })} /></td>
               <td><input value={edit.aliases_text} placeholder="IKS, Inventurus, Inventurus Knowledge Sol"
                 onChange={(ev) => setEdit({ ...edit, aliases_text: ev.target.value })} /></td>
@@ -79,6 +101,7 @@ function InternalEntitiesCard() {
             </tr>
           ) : (
             <tr key={e.id}>
+              <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(e.id)} onChange={() => toggle(e.id)} /></td>
               <td>{e.name}</td>
               <td className="hint">{(e.aliases || []).join(', ') || '—'}</td>
               <td><div className="toolbar" style={{ margin: 0 }}>
@@ -87,7 +110,7 @@ function InternalEntitiesCard() {
               </div></td>
             </tr>
           )))}
-          {rows.length === 0 && <tr><td colSpan="3" className="hint">No internal entities yet — add yours below.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan="4" className="hint">No internal entities yet — add yours below.</td></tr>}
         </tbody>
       </table>
       <div className="toolbar" style={{ marginTop: 10 }}>
@@ -97,6 +120,29 @@ function InternalEntitiesCard() {
           onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
         <button disabled={!form.name.trim()} onClick={create}>Add entity</button>
       </div>
+
+      {mergeTarget && (
+        <div className="modal-backdrop">
+          <div className="modal" style={{ maxWidth: 520 }}>
+            <h3>Merge internal entities</h3>
+            <p className="hint">
+              Choose the entity to <b>keep</b>. The others are folded into it: contracts signed
+              under them are re-pointed to the survivor, their names become aliases, and they are archived.
+            </p>
+            <label>Keep (survivor)</label>
+            <select value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
+              {selectedEntities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+            </select>
+            <p style={{ marginTop: 10 }}>
+              Folding in: {selectedEntities.filter((e) => e.id !== mergeTarget).map((e) => e.name).join(', ')}
+            </p>
+            <div className="toolbar" style={{ marginTop: 12 }}>
+              <button onClick={doMerge}>Merge</button>
+              <button className="secondary" onClick={() => setMergeTarget(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -48,6 +48,7 @@ from ..schemas import (
 from ..serializers import contract_completeness as _completeness, contract_out
 from ..services.dates import derive_dates, normalize_tenure, tenure_from_dates
 from ..services.duplicates import ContractFacts, find_duplicates
+from ..services.internal_entities import resolve_signing_entity
 from ..services.vendor_matching import normalize_vendor_name
 
 router = APIRouter(prefix="/contracts", tags=["contracts"])
@@ -591,6 +592,12 @@ def bulk_action(
             if missing:
                 skipped.append({"sr_no": sr_no, "reason": f"missing {', '.join(missing)}"})
                 continue
+            canonical, entity_ok = resolve_signing_entity(db, contract.signing_entity)
+            if not entity_ok:
+                skipped.append({"sr_no": sr_no, "reason": "signing entity is not a predefined internal entity"})
+                continue
+            if canonical and canonical != contract.signing_entity:
+                contract.signing_entity = canonical
             _run_duplicate_detection(db, contract)  # record candidates for later review
             contract.status = ContractStatus.VALIDATED
             contract.validated_by_id = user.id
@@ -1246,6 +1253,18 @@ def validate_contract(
     if missing:
         db.commit()  # keep the edits even when validation is blocked
         raise HTTPException(422, f"Mandatory fields missing: {', '.join(missing)}")
+
+    canonical, entity_ok = resolve_signing_entity(db, contract.signing_entity)
+    if not entity_ok:
+        db.commit()  # keep the edits even when validation is blocked
+        raise HTTPException(
+            422,
+            f"Signing entity '{contract.signing_entity}' is not a recognized internal "
+            "entity. Pick a predefined entity (or add it under Admin Settings → "
+            "Internal entities) before validating.",
+        )
+    if canonical and canonical != contract.signing_entity:
+        contract.signing_entity = canonical  # snap to the master's canonical name
 
     duplicates = _run_duplicate_detection(db, contract)
     if duplicates and not payload.force:

@@ -1,0 +1,75 @@
+"""Predefined-entity enforcement at validation + internal-entity merge."""
+from datetime import date
+
+from app.database import SessionLocal
+from app.models import Contract, ContractStatus, Department, InternalEntity
+
+
+def _pending(signing_entity):
+    db = SessionLocal()
+    dept = db.query(Department).filter_by(name="EntDept").first() or Department(name="EntDept")
+    db.add(dept); db.flush()
+    c = Contract(vendor_name_raw="EntV", signing_entity=signing_entity, contract_service="svc",
+                 po_number="PO1", department_id=dept.id, start_date=date(2025, 1, 1),
+                 end_date=date(2025, 12, 31), contract_value=10,
+                 status=ContractStatus.PENDING_VALIDATION, raw_extracted={}, confidence={})
+    db.add(c); db.commit(); sr = c.sr_no; db.close()
+    return sr
+
+
+def _entity(name, aliases=None):
+    db = SessionLocal()
+    if not db.query(InternalEntity).filter(InternalEntity.name == name).first():
+        db.add(InternalEntity(name=name, aliases=aliases or []))
+        db.commit()
+    db.close()
+
+
+def test_validate_blocks_unknown_entity(client, admin_headers):
+    sr = _pending("Definitely Not A Real Entity Inc")
+    r = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+    assert r.status_code == 422
+    assert "not a recognized internal entity" in r.json()["detail"]
+
+
+def test_validate_snaps_alias_to_canonical(client, admin_headers):
+    _entity("Globex Corporation", aliases=["Globex", "GBX"])
+    sr = _pending("GBX")  # an alias
+    r = client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={"force": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["contract"]["signing_entity"] == "Globex Corporation"  # snapped
+
+
+def test_bulk_validate_skips_unknown_entity(client, admin_headers):
+    sr = _pending("Unknown Bulk Entity XYZ")
+    r = client.post("/api/contracts/bulk", headers=admin_headers,
+                    json={"sr_nos": [sr], "action": "validate"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["updated_count"] == 0
+    assert "predefined internal entity" in body["skipped"][0]["reason"]
+
+
+def test_merge_entities_repoints_and_absorbs(client, admin_headers):
+    _entity("Acme Global", aliases=[])
+    _entity("Acme Regional", aliases=["ACR"])
+    db = SessionLocal()
+    tgt = db.query(InternalEntity).filter_by(name="Acme Global").first().id
+    src = db.query(InternalEntity).filter_by(name="Acme Regional").first().id
+    # A validated contract signed under the source entity.
+    c = Contract(vendor_name_raw="MV", signing_entity="Acme Regional", contract_service="svc",
+                 status=ContractStatus.VALIDATED, raw_extracted={}, confidence={})
+    db.add(c); db.commit(); csr = c.sr_no; db.close()
+
+    r = client.post(f"/api/internal-entities/{tgt}/merge", headers=admin_headers,
+                    json={"source_ids": [src]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["contracts_moved"] == 1
+    assert "Acme Regional" in body["absorbed"]
+
+    db = SessionLocal()
+    assert db.get(Contract, csr).signing_entity == "Acme Global"   # re-pointed
+    assert db.get(InternalEntity, src).deleted_at is not None       # source archived
+    assert "Acme Regional" in (db.get(InternalEntity, tgt).aliases or [])  # absorbed as alias
+    db.close()

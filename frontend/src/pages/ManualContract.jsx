@@ -19,7 +19,7 @@ export default function ManualContract() {
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
-    api.get('/contracts/signing-entities').then((r) => setSigningEntities(r.entities || [])).catch(() => {})
+    api.get('/internal-entities').then((r) => setSigningEntities((r || []).map((e) => e.name))).catch(() => {})
     api.get('/settings/master-lists').then((r) => {
       setCurrencies(r.currencies || [])
       setBusinessUnits(r.business_units || [])

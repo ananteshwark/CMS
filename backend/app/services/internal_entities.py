@@ -88,6 +88,36 @@ def canonicalize_signing_entity(db, data: dict, legacy_raw: str | None = None) -
     return data, False
 
 
+def has_entities(db, legacy_raw: str | None = None) -> bool:
+    """True if any predefined internal entity exists (master table or legacy
+    setting). Enforcement is only meaningful once at least one is defined."""
+    return bool(entity_variants(db, legacy_raw))
+
+
+def resolve_signing_entity(
+    db, name: str | None, legacy_raw: str | None = None
+) -> tuple[str | None, bool]:
+    """Resolve a signing-entity name against the predefined master.
+
+    Returns ``(canonical_or_original, ok)``:
+      * empty name           -> (None, True)   — emptiness is handled elsewhere
+      * no entities defined   -> (name, True)   — nothing to enforce against yet
+      * matches an entity     -> (canonical, True)
+      * set but no match      -> (name, False)  — caller should reject/hold
+
+    This is the single gate behind "contracts accept only predefined entities":
+    a matched value is snapped to its canonical form; an unmatched value fails.
+    """
+    if not (name or "").strip():
+        return None, True
+    if not has_entities(db, legacy_raw):
+        return name, True
+    canonical = match_canonical(db, name, legacy_raw)
+    if canonical:
+        return canonical, True
+    return name, False
+
+
 def prompt_guidance(db, legacy_raw: str | None = None) -> str:
     """Human‑readable canonical/alias guidance injected into the extraction prompt."""
     parts = []

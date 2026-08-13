@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from ..audit import log_action
 from ..auth import require_admin, require_viewer
 from ..database import get_db
-from ..models import InternalEntity, User
+from ..models import Contract, InternalEntity, User
+from ..services.vendor_matching import normalize_vendor_name
 
 router = APIRouter(prefix="/internal-entities", tags=["internal-entities"])
 
@@ -21,6 +22,10 @@ router = APIRouter(prefix="/internal-entities", tags=["internal-entities"])
 class EntityIn(BaseModel):
     name: str
     aliases: list[str] = []
+
+
+class EntityMerge(BaseModel):
+    source_ids: list[int]
 
 
 def _clean_aliases(aliases: list[str]) -> list[str]:
@@ -84,6 +89,68 @@ def update_entity(entity_id: int, payload: EntityIn, db: Session = Depends(get_d
     log_action(db, "internal_entity", e.id, "UPDATE", user_id=user.id, new_value=name)
     db.commit()
     return _out(e)
+
+
+@router.post("/{target_id}/merge")
+def merge_entities(
+    target_id: int, payload: EntityMerge, db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    """Fold one or more source entities into the target: re-point every contract
+    whose signing entity matches a source (by canonical name or alias) to the
+    target's canonical name, absorb the sources' names/aliases as target aliases,
+    then soft-delete the sources."""
+    target = db.get(InternalEntity, target_id)
+    if target is None or target.deleted_at is not None:
+        raise HTTPException(404, "Target entity not found")
+
+    existing_aliases = {normalize_vendor_name(a) for a in (target.aliases or [])}
+    existing_aliases.add(normalize_vendor_name(target.name))
+    absorbed: list[str] = []
+    moved = 0
+
+    for source_id in payload.source_ids:
+        if source_id == target_id:
+            continue
+        source = db.get(InternalEntity, source_id)
+        if source is None or source.deleted_at is not None:
+            continue
+
+        # Every string that could appear as this source's signing entity.
+        variants = [source.name] + list(source.aliases or [])
+        variant_norms = {normalize_vendor_name(v) for v in variants if v}
+        for contract in (
+            db.query(Contract)
+            .filter(Contract.signing_entity.isnot(None), Contract.deleted_at.is_(None))
+            .all()
+        ):
+            if normalize_vendor_name(contract.signing_entity) in variant_norms:
+                old = contract.signing_entity
+                contract.signing_entity = target.name
+                moved += 1
+                log_action(db, "contract", contract.sr_no, "ENTITY_MERGE_REPOINT",
+                           user_id=user.id, field="signing_entity",
+                           old_value=old, new_value=target.name)
+
+        # The source name + its aliases become aliases of the survivor.
+        new_aliases = list(target.aliases or [])
+        for v in variants:
+            nv = normalize_vendor_name(v)
+            if v and nv and nv not in existing_aliases:
+                new_aliases.append(v)
+                existing_aliases.add(nv)
+        target.aliases = new_aliases
+
+        from datetime import datetime, timezone
+        source.deleted_at = datetime.now(timezone.utc)
+        absorbed.append(source.name)
+        log_action(db, "internal_entity", source.id, "MERGE_INTO", user_id=user.id,
+                   new_value=f"Merged into #{target_id} ({target.name})")
+        log_action(db, "internal_entity", target_id, "MERGE_FROM", user_id=user.id,
+                   new_value=f"Absorbed #{source.id} ({source.name})")
+
+    db.commit()
+    return {"target": _out(target), "absorbed": absorbed, "contracts_moved": moved}
 
 
 @router.delete("/{entity_id}")
