@@ -3,6 +3,7 @@ and finalize-into-the-register. Everything a draft produces flows into the same
 Contract record / vendor history / duplicate detection / reminder engine.
 """
 import difflib
+import logging
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -31,6 +32,7 @@ from ..schemas import DraftCreate, DraftUpdate, PromoteToTemplate, TemplateIn
 from ..services import authoring
 
 router = APIRouter(prefix="/authoring", tags=["authoring"])
+log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -1125,6 +1127,21 @@ def set_internal_review(draft_id: int, reviewed: bool = True,
 REVIEWER_ROLES = (UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.LEGAL, UserRole.APPROVER)
 
 
+def _email(to: list[str], subject: str, html: str) -> None:
+    """Best-effort email via the configured SMTP channel (same path as test mail);
+    never lets a mail failure break the request."""
+    to = [e for e in (to or []) if e and "@" in e]
+    if not to:
+        return
+    try:
+        from ..services.notifications import get_channel
+        channel = get_channel("email")
+        if channel is not None:
+            channel.send(to, subject, html)
+    except Exception:
+        log.warning("Review email to %s failed", to, exc_info=True)
+
+
 @router.get("/reviewers")
 def list_reviewers(db: Session = Depends(get_db), _: User = Depends(require_author)):
     """Users eligible to be internal reviewers (Legal / Approver / Admin)."""
@@ -1191,6 +1208,19 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
     if draft.status == DraftStatus.DRAFT:
         draft.status = DraftStatus.INTERNAL_REVIEW
     db.flush()
+    from ..config import settings
+    url = f"{settings.APP_BASE_URL}/authoring/drafts/{draft.id}"
+    section_html = (
+        f"<p><b>Section under review:</b></p><blockquote>{excerpt}</blockquote>"
+        if excerpt else "<p>The whole draft is under review.</p>"
+    )
+    note_html = f"<p><b>Note from {user.name}:</b> {note}</p>" if note else ""
+    body = (
+        f"<p>Hi,</p><p><b>{user.name}</b> has asked you to review the contract "
+        f"draft <b>“{draft.title}”</b>.</p>{section_html}{note_html}"
+        f"<p><a href=\"{url}\">Open the draft to review</a></p>"
+        f"<p style=\"color:#888;font-size:12px\">Contract Management System</p>"
+    )
     for reviewer in created:
         create_notification(
             db, reviewer.id, "review_request",
@@ -1198,6 +1228,7 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
             + (f" — “{excerpt[:60]}…”" if excerpt else ""),
             link=f"/authoring/drafts/{draft.id}",
         )
+        _email([reviewer.email], f"Review requested: {draft.title}", body)
     log_action(db, "contract_draft", draft.id, "REVIEW_REQUESTED", user_id=user.id,
                new_value=f"{len(created)} reviewer(s)")
     db.commit()
@@ -1224,13 +1255,24 @@ def complete_review_request(request_id: int, payload: dict, db: Session = Depend
     req.reviewer_comment = (payload.get("comment") or "").strip() or None
     req.reviewed_at = utcnow()
     draft = db.get(ContractDraft, req.draft_id)
+    verb = "approved" if outcome == "approved" else "requested changes on"
     if req.requested_by_id:
         create_notification(
             db, req.requested_by_id, "review_done",
-            f"{user.name} {'approved' if outcome == 'approved' else 'requested changes on'} "
-            f"a section of “{draft.title if draft else 'a draft'}”",
+            f"{user.name} {verb} a section of “{draft.title if draft else 'a draft'}”",
             link=f"/authoring/drafts/{req.draft_id}",
         )
+        requester = db.get(User, req.requested_by_id)
+        if requester is not None:
+            from ..config import settings
+            url = f"{settings.APP_BASE_URL}/authoring/drafts/{req.draft_id}"
+            comment_html = f"<p><b>Comment:</b> {req.reviewer_comment}</p>" if req.reviewer_comment else ""
+            body = (
+                f"<p><b>{user.name}</b> {verb} a section of the draft "
+                f"<b>“{draft.title if draft else ''}”</b>.</p>{comment_html}"
+                f"<p><a href=\"{url}\">Open the draft</a></p>"
+            )
+            _email([requester.email], f"Review {outcome.replace('_', ' ')}: {draft.title if draft else 'draft'}", body)
     log_action(db, "contract_draft", req.draft_id, "REVIEW_COMPLETED", user_id=user.id,
                new_value=outcome)
     db.commit()

@@ -167,6 +167,28 @@ class TestInternalReviewGate:
         after = client.get(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers).json()
         assert after["summary"]["pending"] == 0 and after["summary"]["reviewed"] == 1
 
+    def test_review_request_emails_reviewer(self, client, admin_headers, monkeypatch):
+        """Requesting a review sends the reviewer an email (same SMTP path as the
+        working test mail), not just an in-app notification."""
+        sent = []
+        from app.services import notifications as N
+
+        class _Cap:
+            def send(self, to, subject, body, cc=None):
+                sent.append((to, subject))
+        monkeypatch.setitem(N.CHANNELS, "email", _Cap())
+
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        r = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                        json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Indemnity"})
+        assert r.status_code == 200, r.text
+        assert sent, "no review email was sent"
+        to, subject = sent[0]
+        assert reviewers[0]["email"] in to
+        assert "Review requested" in subject
+
 
 class TestVersionCompare:
     def test_compare_version_to_current(self, client, admin_headers):
