@@ -44,14 +44,17 @@ export function AuthProvider({ children }) {
   }, [user])
 
   const role = user?.role
-  const isSuperAdmin = role === 'SUPER_ADMIN'
+  // A user may hold several roles; capabilities are the union across all of them.
+  const roles = user?.roles && user.roles.length ? user.roles : (role ? [role] : [])
+  const has = (...allowed) => roles.some((r) => allowed.includes(r))
+  const isSuperAdmin = has('SUPER_ADMIN')
   // SUPER_ADMIN supersedes every role gate (mirrors the backend require_roles bypass).
-  const isAdmin = role === 'ADMIN' || isSuperAdmin
-  const canValidate = ['ADMIN', 'VALIDATOR'].includes(role) || isSuperAdmin
+  const isAdmin = has('ADMIN') || isSuperAdmin
+  const canValidate = has('ADMIN', 'VALIDATOR') || isSuperAdmin
   // Authoring-module permissions (mirror the backend require_* rules)
-  const canAuthor = ['ADMIN', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER'].includes(role) || isSuperAdmin
-  const isLegal = ['ADMIN', 'LEGAL'].includes(role) || isSuperAdmin
-  const isApprover = ['ADMIN', 'APPROVER'].includes(role) || isSuperAdmin
+  const canAuthor = has('ADMIN', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER') || isSuperAdmin
+  const isLegal = has('ADMIN', 'LEGAL') || isSuperAdmin
+  const isApprover = has('ADMIN', 'APPROVER') || isSuperAdmin
 
   // Page-level gate for the navigation. SUPER_ADMIN sees everything; until the
   // config loads we optimistically allow (the API is still the security boundary).
@@ -59,7 +62,7 @@ export function AuthProvider({ children }) {
     if (isSuperAdmin) return true
     if (!pageAccess) return true
     const allowed = pageAccess[key]
-    return !allowed || allowed.includes(role)
+    return !allowed || roles.some((r) => allowed.includes(r))
   }
 
   return (

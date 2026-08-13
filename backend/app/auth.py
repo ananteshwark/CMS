@@ -62,12 +62,25 @@ def get_current_user(
     return user
 
 
+def user_roles(user: User) -> set[UserRole]:
+    """All roles a user holds — the primary `role` plus any `extra_roles`. A user
+    can be granted several roles (e.g. VALIDATOR + LEGAL)."""
+    roles = {user.role}
+    for name in (getattr(user, "extra_roles", None) or []):
+        try:
+            roles.add(UserRole(name))
+        except ValueError:
+            continue
+    return roles
+
+
 def require_roles(*roles: UserRole):
     def checker(user: User = Depends(get_current_user)) -> User:
+        held = user_roles(user)
         # SUPER_ADMIN supersedes every role gate.
-        if user.role == UserRole.SUPER_ADMIN:
+        if UserRole.SUPER_ADMIN in held:
             return user
-        if user.role not in roles:
+        if held.isdisjoint(roles):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
         return user
 

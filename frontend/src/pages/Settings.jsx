@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
+import MultiSelect from '../components/MultiSelect'
+
+const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER']
 
 // Suggested models per provider, roughly most→least capable. Larger models give
 // better extraction accuracy; "Custom…" allows any other model id.
@@ -243,7 +246,7 @@ export default function SettingsPage() {
   const [emailTemplates, setEmailTemplates] = useState([])
   const [users, setUsers] = useState([])
   const [departments, setDepartments] = useState([])
-  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'VALIDATOR' })
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', roles: ['VALIDATOR'] })
   const [newDept, setNewDept] = useState({ name: '', default_recipient_email: '' })
   const [editDept, setEditDept] = useState(null)
   const [resetFor, setResetFor] = useState(null)   // user object being password-reset
@@ -359,7 +362,7 @@ export default function SettingsPage() {
   async function createUser() {
     try {
       await api.post('/auth/users', newUser)
-      setNewUser({ email: '', name: '', password: '', role: 'VALIDATOR' })
+      setNewUser({ email: '', name: '', password: '', roles: ['VALIDATOR'] })
       load()
     } catch (e) { setError(e.message) }
   }
@@ -1295,9 +1298,9 @@ export default function SettingsPage() {
                   <td>{u.name}</td>
                   <td>{u.email}</td>
                   <td>
-                    <select value={u.role} onChange={(e) => updateUser(u.id, { role: e.target.value })}>
-                      <option>SUPER_ADMIN</option><option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
-                    </select>
+                    <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+                      value={u.roles && u.roles.length ? u.roles : [u.role]}
+                      onChange={(next) => { if (next.length) updateUser(u.id, { roles: next }) }} />
                   </td>
                   <td>
                     <span className={`badge ${u.is_active ? 'VALIDATED' : 'REJECTED'}`}>
@@ -1324,10 +1327,9 @@ export default function SettingsPage() {
             </div>
             <div className="toolbar">
               <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
-              <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                <option>SUPER_ADMIN</option><option>ADMIN</option><option>VALIDATOR</option><option>VIEWER</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
-              </select>
-              <button disabled={!newUser.email || newUser.password.length < 8} onClick={createUser}>Add user</button>
+              <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+                value={newUser.roles} onChange={(next) => setNewUser({ ...newUser, roles: next })} />
+              <button disabled={!newUser.email || newUser.password.length < 8 || newUser.roles.length === 0} onClick={createUser}>Add user</button>
             </div>
           </div>
         </div>

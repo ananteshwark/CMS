@@ -38,11 +38,13 @@ class UserCreate(BaseModel):
     name: str
     password: str = Field(min_length=8)
     role: str = "VIEWER"
+    roles: list[str] | None = None  # optional multi-role; first becomes primary
 
 
 class UserUpdate(BaseModel):
     name: str | None = None
     role: str | None = None
+    roles: list[str] | None = None  # optional multi-role; replaces the role set
     is_active: bool | None = None
 
 

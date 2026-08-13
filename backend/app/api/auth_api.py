@@ -139,19 +139,35 @@ def assignable_users(db: Session = Depends(get_db), _: User = Depends(require_va
     return [{"id": u.id, "name": u.name, "email": u.email, "role": u.role.value} for u in rows]
 
 
+def _parse_roles(role_value: str, roles: list[str] | None) -> tuple[UserRole, list[str]]:
+    """Resolve a (primary_role, extra_role_names) pair from either a single `role`
+    or a multi-role `roles` list. The first entry is the primary role."""
+    names = roles if roles else [role_value]
+    names = [n for n in dict.fromkeys(names) if n]  # de-dupe, keep order
+    if not names:
+        names = ["VIEWER"]
+    parsed: list[UserRole] = []
+    for n in names:
+        try:
+            parsed.append(UserRole(n))
+        except ValueError:
+            raise HTTPException(400, f"Invalid role: {n}")
+    primary = parsed[0]
+    extras = [r.value for r in parsed[1:]]
+    return primary, extras
+
+
 @router.post("/users")
 def create_user(payload: UserCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(400, "Email already registered")
-    try:
-        role = UserRole(payload.role)
-    except ValueError:
-        raise HTTPException(400, f"Invalid role: {payload.role}")
+    role, extras = _parse_roles(payload.role, payload.roles)
     user = User(
         email=payload.email,
         name=payload.name,
         hashed_password=hash_password(payload.password),
         role=role,
+        extra_roles=extras,
     )
     db.add(user)
     db.flush()
@@ -181,23 +197,31 @@ def update_user(
     user_id: int, payload: UserUpdate, db: Session = Depends(get_db), admin: User = Depends(require_admin)
 ):
     user = _get_user(db, user_id)
-    # Guard against removing the last admin (by demotion or deactivation)
-    demoting = payload.role is not None and payload.role != UserRole.ADMIN.value
+    # Resolve the requested role set (multi-role `roles` wins over single `role`).
+    new_role, new_extras = None, None
+    if payload.roles is not None or payload.role is not None:
+        new_role, new_extras = _parse_roles(payload.role or user.role.value, payload.roles)
+
+    # Guard against removing the last admin (by demotion or deactivation). ADMIN
+    # anywhere in the new role set counts as "still an admin".
+    admin_after = new_role is not None and (
+        new_role == UserRole.ADMIN or UserRole.ADMIN.value in (new_extras or [])
+    )
+    demoting = new_role is not None and not admin_after
     deactivating = payload.is_active is False
     if user.role == UserRole.ADMIN and (demoting or deactivating) and _other_active_admins(db, user.id) == 0:
         raise HTTPException(400, "Cannot demote or deactivate the last active administrator")
 
     if payload.name is not None:
         user.name = payload.name
-    if payload.role is not None:
-        try:
-            new_role = UserRole(payload.role)
-        except ValueError:
-            raise HTTPException(400, f"Invalid role: {payload.role}")
-        if new_role != user.role:
+    if new_role is not None:
+        old = [user.role.value] + list(user.extra_roles or [])
+        new = [new_role.value] + new_extras
+        if old != new:
             log_action(db, "user", user.id, "ROLE_CHANGE", user_id=admin.id,
-                       field="role", old_value=user.role.value, new_value=new_role.value)
+                       field="role", old_value=", ".join(old), new_value=", ".join(new))
             user.role = new_role
+            user.extra_roles = new_extras
     if payload.is_active is not None and payload.is_active != user.is_active:
         log_action(db, "user", user.id, "ACTIVATE" if payload.is_active else "DEACTIVATE", user_id=admin.id,
                    field="is_active", old_value=user.is_active, new_value=payload.is_active)

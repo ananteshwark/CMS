@@ -18,11 +18,15 @@ def contract_completeness(c: Contract) -> float:
 
 
 def user_out(u: User) -> dict:
+    # `roles` is the full set the user holds (primary + extras), de-duplicated with
+    # the primary first; `role` stays for backward compatibility.
+    extras = [r for r in (u.extra_roles or []) if r and r != u.role.value]
     return {
         "id": u.id,
         "email": u.email,
         "name": u.name,
         "role": u.role.value,
+        "roles": [u.role.value] + extras,
         "is_active": u.is_active,
         "created_at": u.created_at.isoformat() if u.created_at else None,
     }

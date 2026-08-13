@@ -50,6 +50,7 @@ _ADD_COLUMNS = [
     ("draft_review_requests", "suggested_text", "TEXT"),
     ("draft_review_requests", "resolution", "VARCHAR(20)"),
     ("draft_review_requests", "resolved_at", "TIMESTAMP"),
+    ("users", "extra_roles", "JSON"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

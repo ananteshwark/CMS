@@ -91,6 +91,9 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(255))
     hashed_password: Mapped[str] = mapped_column(String(512))
     role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.VIEWER)
+    # Additional roles beyond the primary `role`, so one person can hold several
+    # (e.g. VALIDATOR + LEGAL). Stored as a list of role-name strings.
+    extra_roles: Mapped[list | None] = mapped_column(JSON, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

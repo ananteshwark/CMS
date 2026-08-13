@@ -459,9 +459,34 @@ def restore_deleted_draft(draft_id: int, db: Session = Depends(get_db),
     return _draft_out(draft, detail=True)
 
 
+def _draft_is_signed(db: Session, d: ContractDraft) -> bool:
+    """True once the document is signed: executed via e-signature, a completed
+    e-sign envelope exists, or a signed document has been attached."""
+    if d.status == DraftStatus.EXECUTED or d.contract_id is not None:
+        return True
+    from ..models import ESignEnvelope, EnvelopeStatus
+    env = (
+        db.query(ESignEnvelope)
+        .filter(ESignEnvelope.draft_id == d.id, ESignEnvelope.status == EnvelopeStatus.COMPLETED)
+        .first()
+    )
+    if env is not None:
+        return True
+    signed = (
+        db.query(DraftAttachment)
+        .filter(DraftAttachment.draft_id == d.id, DraftAttachment.kind == "signed",
+                DraftAttachment.deleted_at.is_(None))
+        .first()
+    )
+    return signed is not None
+
+
 @router.get("/drafts/{draft_id}")
 def get_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    return _draft_out(_get_draft(db, draft_id), detail=True)
+    d = _get_draft(db, draft_id)
+    out = _draft_out(d, detail=True)
+    out["signed"] = _draft_is_signed(db, d)
+    return out
 
 
 @router.put("/drafts/{draft_id}")

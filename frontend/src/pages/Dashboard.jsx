@@ -161,10 +161,18 @@ export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [window, setWindow] = useState('30')
+  const [includePending, setIncludePending] = useState(
+    () => localStorage.getItem('cms_dash_include_pending') === 'true')
 
   useEffect(() => {
-    api.get('/dashboard').then(setData).catch((e) => setError(e.message))
-  }, [])
+    setData(null)
+    api.get(`/dashboard${includePending ? '?include_pending=true' : ''}`).then(setData).catch((e) => setError(e.message))
+  }, [includePending])
+
+  function togglePending(v) {
+    setIncludePending(v)
+    localStorage.setItem('cms_dash_include_pending', v ? 'true' : 'false')
+  }
 
   if (error) return <div className="error">{error}</div>
   if (!data) {
@@ -190,7 +198,16 @@ export default function Dashboard() {
   const expiring = data.expiring[window]
   return (
     <div>
-      <h2>Dashboard</h2>
+      <div className="toolbar" style={{ alignItems: 'center' }}>
+        <h2 style={{ margin: 0 }}>Dashboard</h2>
+        <span className="spacer" />
+        <label className="toolbar" style={{ margin: 0, gap: 6, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={includePending}
+            onChange={(e) => togglePending(e.target.checked)} />
+          Include Pending Validation
+        </label>
+      </div>
+      {includePending && <p className="hint">Figures include contracts still pending validation.</p>}
       <SavedViews />
       <Workload />
       <UpcomingMilestones />

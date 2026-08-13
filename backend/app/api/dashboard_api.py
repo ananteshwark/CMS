@@ -98,11 +98,17 @@ def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
 
 
 @router.get("")
-def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
+             _: User = Depends(require_viewer)):
     today = date.today()
+    # By default the dashboard reflects VALIDATED contracts; the toggle widens it
+    # to also include those still PENDING_VALIDATION.
+    statuses = [ContractStatus.VALIDATED]
+    if include_pending:
+        statuses.append(ContractStatus.PENDING_VALIDATION)
     active = (
         db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED)
+        .filter(Contract.status.in_(statuses))
         .filter(Contract.deleted_at.is_(None))
         .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
     )
@@ -139,7 +145,7 @@ def dashboard(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
             Contract,
             (Contract.department_id == Department.id)
             & Contract.deleted_at.is_(None)
-            & (Contract.status == ContractStatus.VALIDATED)
+            & (Contract.status.in_(statuses))
             & (Contract.end_date.is_(None) | (Contract.end_date >= today)),
         )
         .filter(Department.deleted_at.is_(None))

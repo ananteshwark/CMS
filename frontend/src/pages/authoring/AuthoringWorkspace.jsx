@@ -830,7 +830,10 @@ export default function AuthoringWorkspace() {
         {draft.vendor_accepted_at && <span className="badge VALIDATED" title="The vendor accepted this version">✔ Vendor accepted</span>}
         <button className="secondary" onClick={openSign} disabled={finalized}>Send for signature</button>
         <button className="danger" onClick={cancelDraft} disabled={finalized} title="Discard this draft">Cancel</button>
-        <button onClick={finalize} disabled={finalized}>{finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}</button>
+        <button onClick={finalize} disabled={finalized || !draft.signed}
+          title={draft.signed ? 'Create the register contract' : 'Available once the document is signed (e-signed, a completed e-signature envelope, or a signed document attached)'}>
+          {finalized ? `→ contract #${draft.contract_id}` : 'Finalize to register'}
+        </button>
       </div>
       {error && <div className="error">{error}</div>}
       {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
@@ -1296,9 +1299,12 @@ export default function AuthoringWorkspace() {
             ))}
             {comments.length === 0 && <p className="hint">No comments yet.</p>}
             {!finalized && (
-              <div className="toolbar" style={{ marginTop: 10 }}>
-                <input placeholder="Add an internal note…" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
-                <button onClick={addComment} disabled={!newComment.trim()}>Add</button>
+              <div style={{ marginTop: 10 }}>
+                <textarea rows={4} placeholder="Add an internal note…" value={newComment}
+                  onChange={(e) => setNewComment(e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
+                <div className="toolbar" style={{ marginTop: 6 }}>
+                  <button onClick={addComment} disabled={!newComment.trim()}>Add</button>
+                </div>
               </div>
             )}
             <div className="toolbar" style={{ marginTop: 8 }}><button className="secondary" onClick={() => setCommentsOpen(false)}>Close</button></div>
