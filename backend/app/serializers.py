@@ -73,6 +73,8 @@ def vendor_out(v: Vendor, contract_count: int | None = None) -> dict:
         "addresses": v.addresses or [],
         "contacts": v.contacts or [],
         "aliases": [a.alias for a in v.aliases],
+        "risk_rating": v.risk_rating,
+        "risk_notes": v.risk_notes,
     }
     if contract_count is not None:
         out["contract_count"] = contract_count

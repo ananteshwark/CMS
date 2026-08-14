@@ -68,6 +68,8 @@ _ADD_COLUMNS = [
     ("contracts", "legal_hold_reason", "TEXT"),
     ("contracts", "legal_hold_by_id", "INTEGER"),
     ("contracts", "legal_hold_at", "TIMESTAMP"),
+    ("vendors", "risk_rating", "VARCHAR(20)"),
+    ("vendors", "risk_notes", "TEXT"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

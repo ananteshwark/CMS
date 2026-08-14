@@ -2,6 +2,92 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
 
+const DOC_TYPES = ['insurance', 'w9', 'nda', 'dpa', 'certification', 'license', 'other']
+const STATUS_BADGE = { valid: 'VALIDATED', expiring: 'warn', expired: 'REJECTED', none: '' }
+
+function ComplianceVault({ vendorId, vendor }) {
+  const [docs, setDocs] = useState([])
+  const [form, setForm] = useState({ doc_type: 'insurance', name: '', reference: '', issued_date: '', expiry_date: '' })
+  const [risk, setRisk] = useState({ risk_rating: vendor.risk_rating || '', risk_notes: vendor.risk_notes || '' })
+  const [error, setError] = useState(null)
+
+  const load = () => api.get(`/compliance?vendor_id=${vendorId}`).then((r) => setDocs(r.documents)).catch(() => {})
+  useEffect(() => { load() }, [vendorId])
+
+  async function add() {
+    if (!form.name.trim()) return
+    setError(null)
+    try {
+      await api.post('/compliance', {
+        vendor_id: Number(vendorId), doc_type: form.doc_type, name: form.name.trim(),
+        reference: form.reference || null, issued_date: form.issued_date || null, expiry_date: form.expiry_date || null,
+      })
+      setForm({ doc_type: 'insurance', name: '', reference: '', issued_date: '', expiry_date: '' }); load()
+    } catch (e) { setError(e.message) }
+  }
+  async function remove(id) {
+    try { await api.del(`/compliance/${id}`); load() } catch (e) { setError(e.message) }
+  }
+  async function upload(id, fileInput) {
+    const file = fileInput.files[0]; if (!file) return
+    try { const fd = new FormData(); fd.append('file', file); await api.post(`/compliance/${id}/file`, fd); load() }
+    catch (e) { setError(e.message) } finally { fileInput.value = '' }
+  }
+  async function saveRisk() {
+    try { await api.put(`/compliance/vendors/${vendorId}/risk`, { risk_rating: risk.risk_rating || null, risk_notes: risk.risk_notes || null }) }
+    catch (e) { setError(e.message) }
+  }
+
+  return (
+    <div className="card">
+      <h3>Compliance vault <span className="hint">— documents, expiry &amp; risk profile</span></h3>
+      {error && <div className="error">{error}</div>}
+
+      <div className="toolbar" style={{ margin: '0 0 10px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <label style={{ margin: 0 }}>Risk rating:</label>
+        <select value={risk.risk_rating} onChange={(e) => setRisk({ ...risk, risk_rating: e.target.value })}>
+          <option value="">— not set —</option><option value="low">Low</option>
+          <option value="medium">Medium</option><option value="high">High</option>
+        </select>
+        <input placeholder="Risk notes" value={risk.risk_notes} onChange={(e) => setRisk({ ...risk, risk_notes: e.target.value })} style={{ flex: 1, minWidth: 160 }} />
+        <button className="secondary" onClick={saveRisk}>Save risk</button>
+      </div>
+
+      {docs.length > 0 && (
+        <table className="grid">
+          <thead><tr><th>Type</th><th>Name</th><th>Reference</th><th>Expiry</th><th>Status</th><th>File</th><th></th></tr></thead>
+          <tbody>
+            {docs.map((d) => (
+              <tr key={d.id}>
+                <td>{d.doc_type}</td>
+                <td>{d.name}</td>
+                <td className="hint">{d.reference || '—'}</td>
+                <td>{d.expiry_date || '—'}</td>
+                <td><span className={`badge ${STATUS_BADGE[d.status] || ''}`}>{d.status}</span></td>
+                <td>
+                  {d.has_file
+                    ? <button className="secondary" onClick={() => api.download(`/compliance/${d.id}/file`, d.filename)}>{d.filename}</button>
+                    : <label className="linklike" style={{ cursor: 'pointer' }}>upload<input type="file" style={{ display: 'none' }} onChange={(e) => upload(d.id, e.target)} /></label>}
+                </td>
+                <td><button className="danger" onClick={() => remove(d.id)}>×</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+        <select value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })}>
+          {DOC_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <input placeholder="Document name…" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <input placeholder="Reference" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} style={{ maxWidth: 120 }} />
+        <input type="date" value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} title="Expiry date" />
+        <button disabled={!form.name.trim()} onClick={add}>Add document</button>
+      </div>
+    </div>
+  )
+}
+
 export default function VendorHistory() {
   const { vendorId } = useParams()
   const [data, setData] = useState(null)
@@ -30,7 +116,9 @@ export default function VendorHistory() {
 
   return (
     <div>
-      <h2>{vendor.name}</h2>
+      <h2>{vendor.name}
+        {vendor.risk_rating && <span className={`badge ${vendor.risk_rating === 'high' ? 'REJECTED' : vendor.risk_rating === 'medium' ? 'warn' : 'VALIDATED'}`} style={{ marginLeft: 8 }} title={vendor.risk_notes || ''}>risk: {vendor.risk_rating}</span>}
+      </h2>
       <div className="toolbar">
         <span className="hint">Aliases: {vendor.aliases.join(', ') || '—'} · Addresses: {(vendor.addresses || []).join('; ') || '—'}</span>
         <span className="spacer" />
@@ -38,6 +126,8 @@ export default function VendorHistory() {
           Export to Excel (register format)
         </button>
       </div>
+
+      <ComplianceVault vendorId={vendorId} vendor={vendor} />
 
       {insights && insights.total_changes > 0 && (
         <div className="card">

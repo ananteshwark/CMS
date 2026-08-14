@@ -19,6 +19,7 @@ from .api import (
     authoring_api,
     api_tokens_api,
     clauses_api,
+    compliance_api,
     contracts_api,
     custom_fields_api,
     dashboard_api,
@@ -217,6 +218,7 @@ for router in (
     report_builder_api.router,
     public_api.router,
     api_tokens_api.router,
+    compliance_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

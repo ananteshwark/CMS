@@ -144,11 +144,37 @@ class Vendor(Base):
     normalized_name: Mapped[str] = mapped_column(String(500), index=True)
     addresses: Mapped[list | None] = mapped_column(JSON, default=list)
     contacts: Mapped[list | None] = mapped_column(JSON, default=list)
+    # Counterparty risk profile (G14): coarse rating + notes.
+    risk_rating: Mapped[str | None] = mapped_column(String(20), nullable=True)  # low/medium/high
+    risk_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     aliases: Mapped[list["VendorAlias"]] = relationship(back_populates="vendor")
     contracts: Mapped[list["Contract"]] = relationship(back_populates="vendor")
+    compliance_docs: Mapped[list["ComplianceDocument"]] = relationship(back_populates="vendor")
+
+
+class ComplianceDocument(Base):
+    """A counterparty compliance artefact (insurance certificate, W-9, DPA,
+    certification…) with issue/expiry tracking and an optional stored file (G14)."""
+    __tablename__ = "compliance_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    doc_type: Mapped[str] = mapped_column(String(40), default="other")  # insurance/w9/nda/dpa/certification/other
+    name: Mapped[str] = mapped_column(String(255))
+    reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    issued_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    expiry_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
+    filename: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    vendor: Mapped["Vendor"] = relationship(back_populates="compliance_docs")
 
 
 class VendorAlias(Base):
