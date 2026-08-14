@@ -523,9 +523,14 @@ def update_draft(draft_id: int, payload: DraftUpdate, db: Session = Depends(get_
         draft.renews_contract_id = payload.renews_contract_id or None
     if payload.status is not None:
         try:
-            draft.status = DraftStatus(payload.status)
+            new_status = DraftStatus(payload.status)
         except ValueError:
             raise HTTPException(400, f"Invalid status: {payload.status}")
+        if new_status != draft.status:
+            # Record the transition so cycle-time analytics can measure time-in-stage.
+            log_action(db, "contract_draft", draft.id, "STATUS_CHANGE", user_id=user.id,
+                       field="status", old_value=draft.status.value, new_value=new_status.value)
+            draft.status = new_status
     if payload.fields is not None:
         # Field-level permissions: only Legal/Admin may change restricted fields.
         restricted = _restricted_fields(db)
