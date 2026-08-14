@@ -101,6 +101,72 @@ def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)):
     return {"token": create_token(user), "user": user_out(user)}
 
 
+# ---------------------------------------------------------------------------
+# On-prem SSO via generic OIDC (G11). Local login always remains available.
+# ---------------------------------------------------------------------------
+
+@router.get("/oidc/config")
+def oidc_config(db: Session = Depends(get_db)):
+    """Public: whether to show the SSO button, and its label."""
+    from ..services import oidc
+    return {"oidc_enabled": oidc.is_enabled(db),
+            "button_label": get_setting(db, "oidc_button_label") or "Sign in with SSO"}
+
+
+@router.get("/oidc/login")
+def oidc_login(db: Session = Depends(get_db)):
+    """Return the IdP authorization URL (with a signed state) for the SPA to
+    redirect the browser to."""
+    from ..services import oidc
+    if not oidc.is_enabled(db):
+        raise HTTPException(403, "SSO is not enabled")
+    state = oidc.make_state()
+    return {"authorization_url": oidc.authorization_url(db, state)}
+
+
+@router.get("/oidc/callback")
+def oidc_callback(code: str, state: str, db: Session = Depends(get_db)):
+    """IdP redirect target: verify state, exchange the code, provision/authorize
+    the user, and hand back an app token. The SPA reads the token from the JSON
+    (or is redirected here and forwards it)."""
+    from fastapi.responses import RedirectResponse
+    from ..services import oidc
+    if not oidc.is_enabled(db):
+        raise HTTPException(403, "SSO is not enabled")
+    if not oidc.verify_state(state):
+        raise HTTPException(400, "Invalid or expired SSO state")
+    try:
+        access_token = oidc.exchange_code(db, code)
+        info = oidc.fetch_userinfo(db, access_token)
+    except oidc.OidcError as exc:
+        raise HTTPException(401, str(exc))
+
+    email = info["email"]
+    user = db.query(User).filter(User.email == email, User.deleted_at.is_(None)).first()
+    decision, reason = oidc.decide_access(db, email, user is not None)
+    if decision == "deny":
+        raise HTTPException(403, reason)
+    if decision == "provision":
+        try:
+            role = UserRole(get_setting(db, "oidc_default_role") or "VIEWER")
+        except ValueError:
+            role = UserRole.VIEWER
+        user = User(email=email, name=info.get("name") or email,
+                    hashed_password=hash_password(secrets.token_urlsafe(32)), role=role)
+        db.add(user)
+        db.flush()
+        log_action(db, "user", user.id, "OIDC_PROVISION", user_id=user.id, new_value=email)
+        db.commit()
+    if not user.is_active:
+        raise HTTPException(401, "User is inactive")
+    log_action(db, "user", user.id, "OIDC_LOGIN", user_id=user.id)
+    db.commit()
+    token = create_token(user)
+    # Redirect the browser back to the SPA login page with the token in the URL,
+    # which the frontend consumes and then cleans out of the address bar.
+    return RedirectResponse(url=f"/login?sso_token={token}", status_code=302)
+
+
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
     return user_out(user)

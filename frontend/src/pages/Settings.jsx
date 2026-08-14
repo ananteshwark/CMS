@@ -692,6 +692,68 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>On-prem SSO (OIDC)</h3>
+        <p className="hint">Sign in against an internal identity provider (Keycloak, ADFS, Entra internal) via OpenID Connect. Local password login always remains available.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label>SSO enabled</label>
+            <select value={values.oidc_enabled} onChange={set('oidc_enabled')}>
+              <option value="false">Off</option><option value="true">On</option>
+            </select>
+          </div>
+          <div>
+            <label>Button label</label>
+            <input value={values.oidc_button_label || ''} onChange={set('oidc_button_label')} placeholder="Sign in with SSO" />
+          </div>
+          <div>
+            <label>Client ID</label>
+            <input value={values.oidc_client_id || ''} onChange={set('oidc_client_id')} />
+          </div>
+          <div>
+            <label>Client secret</label>
+            <input type="password" value={values.oidc_client_secret || ''} onChange={set('oidc_client_secret')} autoComplete="new-password" />
+          </div>
+          <div>
+            <label>Authorization endpoint</label>
+            <input value={values.oidc_authorization_endpoint || ''} onChange={set('oidc_authorization_endpoint')} placeholder="https://idp.internal/authorize" />
+          </div>
+          <div>
+            <label>Token endpoint</label>
+            <input value={values.oidc_token_endpoint || ''} onChange={set('oidc_token_endpoint')} placeholder="https://idp.internal/token" />
+          </div>
+          <div>
+            <label>Userinfo endpoint</label>
+            <input value={values.oidc_userinfo_endpoint || ''} onChange={set('oidc_userinfo_endpoint')} placeholder="https://idp.internal/userinfo" />
+          </div>
+          <div>
+            <label>Redirect URI</label>
+            <input value={values.oidc_redirect_uri || ''} onChange={set('oidc_redirect_uri')} placeholder="https://cms.internal/api/auth/oidc/callback" />
+          </div>
+          <div>
+            <label>Scopes</label>
+            <input value={values.oidc_scopes || ''} onChange={set('oidc_scopes')} placeholder="openid email profile" />
+          </div>
+          <div>
+            <label>Allowed email domain <span className="hint">(optional)</span></label>
+            <input value={values.oidc_allowed_domain || ''} onChange={set('oidc_allowed_domain')} placeholder="example.com" />
+          </div>
+          <div>
+            <label>Auto-provision unknown users</label>
+            <select value={values.oidc_auto_provision} onChange={set('oidc_auto_provision')}>
+              <option value="false">Off</option><option value="true">On</option>
+            </select>
+          </div>
+          <div>
+            <label>Default role for new users</label>
+            <select value={values.oidc_default_role} onChange={set('oidc_default_role')}>
+              {['VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </div>
+        </div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save SSO settings</button></div>
+      </div>
+
+      <div className="card">
         <h3>Google Drive monitoring</h3>
         <p className="hint">
           Monitors Drive folder(s) with a Google service account (read-only). New

@@ -27,6 +27,14 @@ export function AuthProvider({ children }) {
     persist(await api.post('/auth/google', { credential }))
   }
 
+  // SSO (OIDC) redirect returns only a token in the URL; store it, then fetch
+  // the user so the session looks identical to a password login.
+  async function loginWithToken(token) {
+    localStorage.setItem('cms_token', token)
+    const me = await api.get('/auth/me')
+    persist({ token, user: me })
+  }
+
   function logout() {
     localStorage.removeItem('cms_token')
     localStorage.removeItem('cms_user')
@@ -66,7 +74,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, login, loginWithGoogle, logout, isAdmin, isSuperAdmin, canValidate, canAuthor, isLegal, isApprover, canSeePage }}>
+    <AuthContext.Provider value={{ user, login, loginWithGoogle, loginWithToken, logout, isAdmin, isSuperAdmin, canValidate, canAuthor, isLegal, isApprover, canSeePage }}>
       {children}
     </AuthContext.Provider>
   )

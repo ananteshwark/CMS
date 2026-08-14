@@ -16,6 +16,7 @@ SECRET_KEYS = {
     "slack_webhook_url", "teams_webhook_url",
     "event_webhook_url", "event_webhook_secret",
     "docusign_private_key", "docusign_webhook_secret",
+    "oidc_client_secret",
 }
 
 # Internal runtime state stored in AppSetting but NOT admin-editable — kept out
@@ -159,6 +160,20 @@ DEFAULTS = {
     # Base currency for portfolio-value normalization (G15). FX rates are entered
     # by an admin (offline); each rate says how many base units one unit is worth.
     "base_currency": "INR",
+    # On-prem SSO via generic OIDC (G11). Points at an internal IdP (Keycloak/
+    # ADFS/Entra internal). Local password login always remains available.
+    "oidc_enabled": "false",
+    "oidc_button_label": "Sign in with SSO",
+    "oidc_client_id": "",
+    "oidc_client_secret": "",             # write-only secret (masked on read)
+    "oidc_authorization_endpoint": "",
+    "oidc_token_endpoint": "",
+    "oidc_userinfo_endpoint": "",
+    "oidc_redirect_uri": "",
+    "oidc_scopes": "openid email profile",
+    "oidc_allowed_domain": "",           # optional email-domain allowlist
+    "oidc_auto_provision": "false",      # create unknown users on first login
+    "oidc_default_role": "VIEWER",
 }
 
 
