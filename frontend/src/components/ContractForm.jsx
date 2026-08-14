@@ -1,6 +1,64 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 
+// ---- Live date <-> tenure math (mirrors backend app/services/dates.py) ----
+// End dates are inclusive: 1 year from 2025-01-01 ends 2025-12-31 (start + n - 1 day).
+function _parseISO(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '')
+  return m ? { y: +m[1], mo: +m[2], d: +m[3] } : null
+}
+function _iso({ y, mo, d }) {
+  return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+function _daysInMonth(y, mo) { return new Date(Date.UTC(y, mo, 0)).getUTCDate() }
+function _addDays(dt, n) {
+  const j = new Date(Date.UTC(dt.y, dt.mo - 1, dt.d) + n * 86400000)
+  return { y: j.getUTCFullYear(), mo: j.getUTCMonth() + 1, d: j.getUTCDate() }
+}
+function _addMonths(dt, months) {
+  const total = dt.y * 12 + (dt.mo - 1) + months
+  const y = Math.floor(total / 12)
+  const mo = (total % 12) + 1
+  return { y, mo, d: Math.min(dt.d, _daysInMonth(y, mo)) }
+}
+function _tenureToMonths(numStr, unit) {
+  const n = parseFloat(numStr)
+  if (!n || n <= 0) return null
+  return unit === 'Years' ? Math.round(n * 12) : Math.round(n)
+}
+function _monthsFromTenureStr(s) {
+  const m = /(\d+(?:\.\d+)?)\s*(year|month)/i.exec(s || '')
+  if (!m) return null
+  return _tenureToMonths(m[1], /year/i.test(m[2]) ? 'Years' : 'Months')
+}
+function _formatMonths(total) {
+  if (!total || total <= 0) return null
+  if (total % 12 === 0) { const y = total / 12; return `${y} Year${y !== 1 ? 's' : ''}` }
+  return `${total} Month${total !== 1 ? 's' : ''}`
+}
+// End date from start + N months (inclusive), as an ISO string.
+function endFromStartMonths(startISO, months) {
+  const s = _parseISO(startISO)
+  if (!s || !months) return null
+  return _iso(_addDays(_addMonths(s, months), -1))
+}
+// Whole-month/year tenure label from two dates (inclusive end).
+function tenureFromDates(startISO, endISO) {
+  const s = _parseISO(startISO), e = _parseISO(endISO)
+  if (!s || !e) return null
+  const ep = _addDays(e, 1)  // inclusive end
+  if (Date.UTC(ep.y, ep.mo - 1, ep.d) <= Date.UTC(s.y, s.mo - 1, s.d)) return null
+  let y = ep.y - s.y, mo = ep.mo - s.mo, d = ep.d - s.d
+  if (d < 0) {
+    mo -= 1
+    let by = ep.y, bm = ep.mo - 1
+    if (bm < 1) { bm = 12; by -= 1 }
+    d += _daysInMonth(by, bm)
+  }
+  if (mo < 0) { y -= 1; mo += 12 }
+  return _formatMonths(y * 12 + mo + (d >= 15 ? 1 : 0))
+}
+
 const CONFIDENCE_KEY = {
   signing_entity: 'signing_entity',
   vendor_name_raw: 'vendor',
@@ -157,8 +215,42 @@ export default function ContractForm({
   const tenureMatch = /(\d+(?:\.\d+)?)\s*(year|month)/i.exec(form.contract_tenure || '')
   const tenureNum = tenureMatch ? tenureMatch[1] : ''
   const tenureUnit = tenureMatch && /year/i.test(tenureMatch[2]) ? 'Years' : 'Months'
-  const setTenure = (num, unit) =>
-    setForm({ ...form, contract_tenure: num === '' || num == null ? null : `${num} ${unit}` })
+
+  // Live recalculation: editing a date recomputes tenure (or fills the end date
+  // from the tenure); editing the tenure recomputes the end date. Dates win when
+  // both a date and the tenure are present.
+  const onStartChange = (e) => {
+    const start = e.target.value || null
+    setForm((f) => {
+      const next = { ...f, start_date: start }
+      if (start && f.end_date) {
+        const t = tenureFromDates(start, f.end_date); if (t) next.contract_tenure = t
+      } else if (start && f.contract_tenure) {
+        const end = endFromStartMonths(start, _monthsFromTenureStr(f.contract_tenure)); if (end) next.end_date = end
+      }
+      return next
+    })
+  }
+  const onEndChange = (e) => {
+    const end = e.target.value || null
+    setForm((f) => {
+      const next = { ...f, end_date: end }
+      if (end && f.start_date) {
+        const t = tenureFromDates(f.start_date, end); if (t) next.contract_tenure = t
+      }
+      return next
+    })
+  }
+  const setTenure = (num, unit) => {
+    setForm((f) => {
+      const next = { ...f, contract_tenure: num === '' || num == null ? null : `${num} ${unit}` }
+      const months = _tenureToMonths(num, unit)
+      if (months && f.start_date) {
+        const end = endFromStartMonths(f.start_date, months); if (end) next.end_date = end
+      }
+      return next
+    })
+  }
 
   return (
     <div>
@@ -188,10 +280,10 @@ export default function ContractForm({
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
         <Field contract={contract} field="start_date" label="Start Date *" threshold={threshold}>
-          <input type="date" value={form.start_date || ''} onChange={set('start_date')} />
+          <input type="date" value={form.start_date || ''} onChange={onStartChange} />
         </Field>
         <Field contract={contract} field="end_date" label="End Date *" threshold={threshold}>
-          <input type="date" value={form.end_date || ''} onChange={set('end_date')} />
+          <input type="date" value={form.end_date || ''} onChange={onEndChange} />
         </Field>
         <Field contract={contract} field="contract_tenure" label="Contract Tenure" threshold={threshold}>
           <div className="toolbar" style={{ margin: 0 }}>
@@ -204,7 +296,7 @@ export default function ContractForm({
           </div>
         </Field>
       </div>
-      <p className="hint">Tenure is recorded in months or years, and is recalculated from the start and end dates when both are set.</p>
+      <p className="hint">Dates and tenure update each other live: set start + end and the tenure fills in; set start + tenure and the end date fills in.</p>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div className={(contract.learned_fields || []).includes('department_id') ? 'field-derived' : ''}>
