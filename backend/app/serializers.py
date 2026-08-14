@@ -118,6 +118,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "group_id": c.group_id,
         "assignee_id": c.assignee_id,
         "assignee_name": c.assignee.name if c.assignee else None,
+        "legal_hold": bool(c.legal_hold),
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
     if detail:
@@ -127,6 +128,8 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
             "ai_indexed_at": c.ai_indexed_at.isoformat() if c.ai_indexed_at else None,
             "savings_amount": float(c.savings_amount) if c.savings_amount is not None else None,
             "custom_fields": c.custom_fields or {},
+            "legal_hold_reason": c.legal_hold_reason,
+            "legal_hold_at": c.legal_hold_at.isoformat() if c.legal_hold_at else None,
             "line_items": c.line_items or [],
             "raw_extracted": c.raw_extracted,
             "extraction_model": c.extraction_model,

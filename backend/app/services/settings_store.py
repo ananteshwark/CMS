@@ -153,6 +153,9 @@ DEFAULTS = {
     # Authoring register fields that only Legal/Admin may edit (comma-separated
     # field keys, e.g. "contract_value,payment_term"). Blank = no restriction.
     "restricted_authoring_fields": "",
+    # Contract register fields that only Legal/Admin may edit (comma-separated
+    # field keys, e.g. "contract_value,savings_amount"). Blank = no restriction (G16).
+    "restricted_contract_fields": "",
 }
 
 

@@ -106,7 +106,7 @@ function ContractDocument({ srNo, contractLink }) {
 export default function ContractDetail() {
   const { srNo } = useParams()
   const navigate = useNavigate()
-  const { canValidate, user, isAdmin, isSuperAdmin } = useAuth()
+  const { canValidate, user, isAdmin, isSuperAdmin, isLegal } = useAuth()
   const [c, setC] = useState(null)
   const [audit, setAudit] = useState([])
   const [reminderLog, setReminderLog] = useState([])
@@ -345,6 +345,19 @@ export default function ContractDetail() {
     } catch (e) { setError(e.message) }
   }
 
+  async function placeLegalHold() {
+    const reason = window.prompt('Reason for legal hold (optional):', '')
+    if (reason === null) return
+    setError(null)
+    try { await api.post(`/contracts/${srNo}/legal-hold`, { reason: reason || null }); load() }
+    catch (e) { setError(e.message) }
+  }
+  async function releaseLegalHold() {
+    if (!await confirmDialog('Release the legal hold on this contract? Editing and deletion will be re-enabled.')) return
+    setError(null)
+    try { await api.del(`/contracts/${srNo}/legal-hold`); load() } catch (e) { setError(e.message) }
+  }
+
   async function linkDocument() {
     const other = parseInt(linkSr, 10)
     if (!other) return
@@ -401,6 +414,9 @@ export default function ContractDetail() {
       <div className="toolbar" style={{ marginTop: 0 }}>
         <button className="secondary" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/contracts'))}>← Back</button>
         <span className="spacer" />
+        {(isAdmin || isLegal) && (c.legal_hold
+          ? <button className="secondary" onClick={releaseLegalHold} title="Release the legal hold">🔓 Release hold</button>
+          : <button className="secondary" onClick={placeLegalHold} title="Lock this record from edit/deletion for legal preservation">🔒 Legal hold</button>)}
         {isSuperAdmin && (
           <button className="danger" onClick={deleteContract} title="Delete this contract (super admin only)">Delete contract</button>
         )}
@@ -409,7 +425,9 @@ export default function ContractDetail() {
         Contract #{c.sr_no}{' '}
         <span className={`badge ${c.status}`}>{c.status}</span>{' '}
         <span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span>
+        {c.legal_hold && <span className="badge REJECTED" title={c.legal_hold_reason || 'Under legal hold'} style={{ marginLeft: 6 }}>🔒 Legal hold</span>}
       </h2>
+      {c.legal_hold && <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>Under legal hold{c.legal_hold_reason ? `: ${c.legal_hold_reason}` : ''}. Editing and deletion are locked until released.</div>}
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 

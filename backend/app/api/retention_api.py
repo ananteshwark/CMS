@@ -100,6 +100,8 @@ def purge(payload: RetentionAction, db: Session = Depends(get_db), user: User = 
     row = _get_deleted(db, et, eid)
 
     if et == "contract":
+        if getattr(row, "legal_hold", False):
+            raise HTTPException(423, "Contract is under legal hold and cannot be purged. Release the hold first.")
         db.execute(contract_tags.delete().where(contract_tags.c.contract_id == eid))
         db.query(ContractAttachment).filter(ContractAttachment.contract_id == eid).delete()
         db.query(ContractNote).filter(ContractNote.contract_id == eid).delete()

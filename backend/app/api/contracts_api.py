@@ -153,6 +153,18 @@ def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user
         log_action(db, "vendor", vendor.id, "CREATE", user_id=user.id, new_value=vendor.name)
         data["vendor_id"] = vendor.id
 
+    # Field-level permissions (G16): some register fields may be edited only by
+    # Legal/Admin. Reject an attempt by anyone else to change one of them.
+    from ..auth import user_roles
+    from ..services.settings_store import get_setting
+    raw = get_setting(db, "restricted_contract_fields") or ""
+    restricted = {f.strip() for f in raw.replace("\n", ",").split(",") if f.strip()}
+    if restricted and not ({UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.LEGAL} & user_roles(user)):
+        blocked = [k for k, v in data.items()
+                   if k in restricted and getattr(contract, k, None) != v]
+        if blocked:
+            raise HTTPException(403, f"These fields are restricted to Legal/Admin: {', '.join(sorted(blocked))}")
+
     for field, value in data.items():
         setattr(contract, field, value)
 
@@ -832,6 +844,8 @@ def delete_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depe
     """Soft-delete a contract record (super admin only). Recoverable from Data
     Retention until purged."""
     contract = _get_contract(db, sr_no)
+    if contract.legal_hold:
+        raise HTTPException(423, "Contract is under legal hold and cannot be deleted. Release the hold first.")
     contract.deleted_at = datetime.now(timezone.utc)
     log_action(db, "contract", sr_no, "DELETE", user_id=user.id,
                old_value=contract.vendor_name_raw or (contract.vendor.name if contract.vendor else ""))
@@ -1184,11 +1198,54 @@ def update_contract(
     user: User = Depends(require_validator),
 ):
     contract = _get_contract(db, sr_no)
+    if contract.legal_hold:
+        raise HTTPException(423, "Contract is under legal hold and cannot be edited. Release the hold first.")
     _apply_update(db, contract, payload, user)
     db.commit()
     out = contract_out(contract, detail=True)
     out["completeness"] = _completeness(contract)
     return out
+
+
+class LegalHoldRequest(__import__("pydantic").BaseModel):
+    reason: str | None = None
+
+
+def _can_legal_hold(user: User) -> bool:
+    from ..auth import user_roles
+    return bool({UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.LEGAL} & user_roles(user))
+
+
+@router.post("/{sr_no}/legal-hold")
+def place_legal_hold(sr_no: int, payload: LegalHoldRequest, db: Session = Depends(get_db),
+                     user: User = Depends(require_validator)):
+    """Place a legal hold (Legal/Admin): locks the record from edit and exempts
+    it from deletion/purge until released."""
+    if not _can_legal_hold(user):
+        raise HTTPException(403, "Only Legal or an admin can place a legal hold")
+    contract = _get_contract(db, sr_no)
+    contract.legal_hold = True
+    contract.legal_hold_reason = (payload.reason or "").strip() or None
+    contract.legal_hold_by_id = user.id
+    contract.legal_hold_at = datetime.now(timezone.utc)
+    log_action(db, "contract", sr_no, "LEGAL_HOLD", user_id=user.id, new_value=contract.legal_hold_reason or "")
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
+@router.delete("/{sr_no}/legal-hold")
+def release_legal_hold(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Release a legal hold (Legal/Admin)."""
+    if not _can_legal_hold(user):
+        raise HTTPException(403, "Only Legal or an admin can release a legal hold")
+    contract = _get_contract(db, sr_no)
+    contract.legal_hold = False
+    contract.legal_hold_reason = None
+    contract.legal_hold_by_id = None
+    contract.legal_hold_at = None
+    log_action(db, "contract", sr_no, "LEGAL_HOLD_RELEASE", user_id=user.id)
+    db.commit()
+    return contract_out(contract, detail=True)
 
 
 @router.get("/{sr_no}/field-suggestions")

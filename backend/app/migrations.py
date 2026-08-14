@@ -64,6 +64,10 @@ _ADD_COLUMNS = [
     ("contract_milestones", "owner_user_id", "INTEGER"),
     ("contracts", "savings_amount", "NUMERIC(18,2)"),
     ("contracts", "custom_fields", "JSON"),
+    ("contracts", "legal_hold", "BOOLEAN DEFAULT FALSE"),
+    ("contracts", "legal_hold_reason", "TEXT"),
+    ("contracts", "legal_hold_by_id", "INTEGER"),
+    ("contracts", "legal_hold_at", "TIMESTAMP"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

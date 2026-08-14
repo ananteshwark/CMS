@@ -292,6 +292,12 @@ class Contract(Base):
     savings_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     # Admin-defined custom field values, keyed by CustomFieldDef.key (G7).
     custom_fields: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Legal hold (G16): when set, the record is locked from edit and exempt from
+    # deletion / purge until released by Legal or an admin.
+    legal_hold: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    legal_hold_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    legal_hold_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    legal_hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Validation
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

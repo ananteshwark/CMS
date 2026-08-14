@@ -971,6 +971,10 @@ export default function SettingsPage() {
             <label>Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
             <input value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />
           </div>
+          <div style={{ marginTop: 10 }}>
+            <label>Restricted contract register fields <span className="hint">(only Legal/Admin may edit on the contract/validation screen — comma-separated, e.g. contract_value,savings_amount)</span></label>
+            <input value={values.restricted_contract_fields || ''} onChange={set('restricted_contract_fields')} placeholder="e.g. contract_value, savings_amount" />
+          </div>
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save approval settings</button></div>
         </div>
       </div>
