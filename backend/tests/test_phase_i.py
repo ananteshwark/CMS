@@ -154,11 +154,27 @@ class TestI4Abstention:
         from app.services.ai_audit import should_abstain
         assert should_abstain([]) is True
         assert should_abstain([0.01, 0.05]) is True
-        assert should_abstain([0.5]) is False
+        # A bare score with no question to judge it by has to clear the
+        # off-domain floor on its own.
+        assert should_abstain([0.5]) is True
+        assert should_abstain([0.62]) is False
 
-    def test_abstains_when_nothing_stands_out(self):
-        """A flat spread of mediocre scores means nothing actually matched, no
-        matter how many documents came back."""
+    def test_a_domain_question_is_answered_on_a_moderate_match(self):
+        """Scores alone cannot separate off-domain questions from real ones —
+        measured on a 482-contract corpus the ranges overlap (off-domain reached
+        0.467, genuine ran down to 0.247). Whether the question speaks the
+        domain's language does separate them."""
         from app.services.ai_audit import should_abstain
-        assert should_abstain([0.30, 0.29, 0.28, 0.28, 0.27]) is True
-        assert should_abstain([0.62, 0.28, 0.27, 0.26]) is False
+        assert should_abstain([0.44], query="what insurance must the vendor maintain") is False
+        assert should_abstain([0.467], query="the airline industry earnings in brazil") is True
+
+    def test_an_identifier_lookup_answers_whatever_the_score(self):
+        """Asking for one contract by reference is a lookup, not a semantic
+        search — there is no reason for it to score well, and a low score is not
+        a reason to withhold the contract that was named."""
+        from app.services.ai_audit import should_abstain
+        assert should_abstain([0.08], query="tell me about ZZ4192", keyword_hit=True) is False
+
+    def test_nothing_answers_below_the_absolute_floor(self):
+        from app.services.ai_audit import should_abstain
+        assert should_abstain([0.29], query="what is the liability cap") is True

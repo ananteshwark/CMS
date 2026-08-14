@@ -139,6 +139,39 @@ def _keyword_ids(db: Session, query: str, cap: int = 60) -> list[int]:
     return [sr for _, _, sr in scored[:cap]]
 
 
+def _names_specific_contract(db: Session, query: str, max_docs: int = 3) -> bool:
+    """Whether the question names a particular contract by identifier.
+
+    Finding a contract someone asked for by reference is evidence in its own
+    right, whatever the vector thinks of the sentence around it. Two conditions,
+    and both are needed:
+
+    * the term is shaped like an identifier — it carries a digit, or is written
+      in caps. Rarity alone is not enough: an unusual ordinary word ("gibberish")
+      can appear in one or two contracts and is not a reference to them; that
+      alone let a nonsense question through.
+    * it actually narrows the repository, matching at most a handful of
+      contracts. A term matching a large slice is vocabulary, not a name.
+    """
+    import re
+    from sqlalchemy import or_
+    candidates = []
+    for raw in re.findall(r"[\w%-]+", query or ""):
+        low = raw.lower()
+        if len(raw) < 3 or low in _QUERY_STOP:
+            continue
+        if any(ch.isdigit() for ch in raw) or (raw.isupper() and len(raw) >= 4):
+            candidates.append(low)
+    for t in candidates[:8]:
+        like = f"%{t}%"
+        n = (_validated(db)
+             .filter(or_(*[getattr(Contract, f).ilike(like) for f in _KEYWORD_FIELDS]))
+             .limit(max_docs + 1).count())
+        if 1 <= n <= max_docs:
+            return True
+    return False
+
+
 @router.get("/search")
 def semantic_search(q: str, limit: int = 10, db: Session = Depends(get_db),
                     _: User = Depends(require_viewer)):
@@ -200,7 +233,8 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
     # letting a model narrate confidently from unrelated documents.
     from ..services.ai_audit import record, should_abstain
     vec_scores = [h.get("vector_score") or 0.0 for h in hits]
-    if should_abstain(vec_scores):
+    if should_abstain(vec_scores, query=question,
+                      keyword_hit=_names_specific_contract(db, question)):
         return {"answer": "Nothing in the repository looks close enough to this question "
                           "to answer from. Try different wording, or check that the "
                           "relevant contracts are indexed.",

@@ -5,7 +5,9 @@ missing features. Every claim below was reproduced before being fixed and
 re-measured afterwards; each fix carries a regression test that fails on the
 old code.
 
-Suite: **642 passing** (was 636 before this review; +6 new regression tests).
+Suite: **644 passing** (was 636 before this review; +8 new regression tests),
+verified over six consecutive full runs — single runs twice reported the wrong
+thing here.
 `pyflakes` clean.
 
 ---
@@ -131,7 +133,50 @@ query terms a row matches, then by how often, over a deterministic
 over-fetched candidate set. `hybrid_search` preserves caller order and still
 accepts a set for compatibility.
 
-### 1.6 Q&A could never be rated
+### 1.6 The abstention thresholds were left behind by 1.3 — **found by a flaky test**
+
+Changing the vector space (1.3) silently invalidated every number calibrated
+against the old one. `ABSTAIN_BELOW = 0.22` had been measured when unrelated
+text topped out around 0.17; in the new space unrelated text reaches 0.467, so
+the floor sat well below the noise and the system would answer confidently from
+documents that matched nothing.
+
+This surfaced as one test failing in roughly one run in six. It would have been
+easy to dismiss as flake — the first fix attempt (raise the floor) and the
+second (treat any keyword match as evidence) both looked right and both were
+wrong, the second one deterministically so.
+
+Re-measured over a 482-contract corpus with 25 questions, 10 off-domain and 15
+about contracts:
+
+| | min | median | max |
+|---|---|---|---|
+| off-domain questions | 0.135 | 0.216 | **0.467** |
+| contract questions | **0.247** | 0.509 | 0.779 |
+
+The ranges **overlap**, so no absolute floor separates them — the earlier
+four-query sample that suggested a clean gap was simply too small. What does
+separate them is not the score: **0 of the 10 off-domain questions produced a
+single concept token**, including the two highest scorers that would slip past
+any floor set low enough to answer real questions.
+
+The `STANDOUT_RATIO` rule turned out to be worse than useless. It required the
+top hit to beat the median of the rest by 1.35×; measured, genuine questions
+ran 1.00–1.33 and off-domain ones 1.04–1.10. It could not separate them, and it
+fired hardest on questions the repository *could* answer — a homogeneous
+contract set should return many similar scores when asked about indemnity.
+Refusing to answer looks identical to having no data, so that failure mode
+would never have been reported.
+
+**Fix.** Abstention now asks three questions in order: does the question name a
+specific contract by identifier (a term shaped like a reference *and* narrowing
+the repository to a handful of rows — rarity alone is not enough, since an
+unusual ordinary word like "gibberish" can appear in one or two contracts); does
+anything clear the absolute floor; and does the question speak the domain's
+language at all, with a much higher bar if it does not. The standout rule is
+gone.
+
+### 1.7 Q&A could never be rated
 
 `ask_contracts` read `run_id = run.get("id")` **inside** the `with record(...)`
 block, but `record()` stamps `run["id"]` in its `finally` — after the body
@@ -140,18 +185,18 @@ accept/reject verdict to an answer. The acceptance statistics that the AI
 governance work exists to produce were structurally unreachable for this
 feature.
 
-### 1.7 Obligation reminders over-reported
+### 1.8 Obligation reminders over-reported
 
 `run_obligation_reminders` incremented `notified` for obligations with no owner
 and no assignee — nobody was contacted, but the run reported a notification.
 Now skipped and logged.
 
-### 1.8 Bulk delete without a synchronize strategy
+### 1.9 Bulk delete without a synchronize strategy
 
 `issue_token`'s `query(...).delete()` ran without `synchronize_session=False`,
 leaving the session's identity map to guess. Made explicit.
 
-### 1.9 Dead imports
+### 1.10 Dead imports
 
 20 unused imports across 12 modules, and a redundant `from datetime import ...`
 inside a loop body in `internal_entities_api`. Removed; `pyflakes` is clean.

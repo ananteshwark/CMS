@@ -21,14 +21,20 @@ from ..models import AiRun
 log = logging.getLogger(__name__)
 
 # Retrieval below this similarity is too weak to answer from — say so instead of
-# guessing (I4). Calibrated against measured behaviour of the concept embedding:
-# unrelated text tops out around 0.17, genuine matches run 0.29 and above.
-ABSTAIN_BELOW = 0.22
+# guessing (I4). Re-measured against the two-channel concept embedding over a
+# 482-contract corpus: 25 questions, 10 off-domain and 15 contract questions.
+ABSTAIN_BELOW = 0.30
 
-# An absolute floor alone is not enough: the more documents in the corpus, the
-# more chances one scores highly by luck. So the best hit must also stand out
-# from the rest of the retrieved set, not merely clear the floor.
-STANDOUT_RATIO = 1.35
+# A single absolute floor cannot do this job, because the two distributions
+# overlap: off-domain questions reached 0.467 while real contract questions ran
+# as low as 0.247. What separates them cleanly is not the score but whether the
+# question speaks the domain's language at all — 0 of the 10 off-domain
+# questions produced a single concept token, including the two that scored
+# highest and would have slipped past any floor set low enough to answer real
+# questions. So a question carrying no contract concept has to clear a much
+# higher bar, met in practice by an exact identifier match rather than by
+# semantic drift.
+OFF_DOMAIN_FLOOR = 0.55
 
 
 def input_hash(*parts: object) -> str:
@@ -97,18 +103,35 @@ def set_outcome(db: Session, run_id: int, outcome: str, user_id: int | None,
     return entry
 
 
-def should_abstain(scores: list[float]) -> bool:
+def should_abstain(scores: list[float], *, query: str | None = None,
+                   keyword_hit: bool = False) -> bool:
     """Whether retrieval is too weak to answer from (I4).
-
-    Two conditions, because either alone is fooled:
-      * the best match must clear the noise floor; and
-      * with several candidates, the best must stand clear of the pack — a flat
-        spread of mediocre scores means nothing actually matched, however many
-        documents came back.
 
     Better to say "I don't have this" than to narrate confidently from unrelated
     documents, which is exactly what a plausible-sounding wrong answer looks like.
+
+    Three checks, in order of how much they tell you:
+
+    * The question named something that identifies specific contracts — a
+      reference number, a counterparty. Finding it is evidence in itself, and a
+      lookup by identifier has no reason to score well semantically, so this
+      answers regardless of the score.
+    * Nothing clears ``ABSTAIN_BELOW`` — no candidate is worth answering from.
+    * The question carries no contract concept. Then this is either off-domain
+      or wording the lexicon does not know, and semantic proximity alone is not
+      enough — it has to clear ``OFF_DOMAIN_FLOOR``.
+
+    The predecessor also required the top hit to stand out from the median of
+    the rest, on the theory that a flat spread means nothing matched. Measured
+    on a real corpus that rule was backwards: genuine questions had ratios of
+    1.00–1.33 and off-domain ones 1.04–1.10, so it could not separate them and
+    fired hardest on questions the repository could genuinely answer — a
+    homogeneous contract set *should* return many similar scores when asked
+    about indemnity. Refusing to answer looks identical to having no data, so
+    that failure would have been invisible.
     """
+    if keyword_hit:
+        return False
     if not scores:
         return True
     ranked = sorted((s for s in scores if s is not None), reverse=True)
@@ -117,12 +140,11 @@ def should_abstain(scores: list[float]) -> bool:
     best = ranked[0]
     if best < ABSTAIN_BELOW:
         return True
-    if len(ranked) >= 3:
-        rest = ranked[1:]
-        median = sorted(rest)[len(rest) // 2]
-        if median > 0 and best < median * STANDOUT_RATIO:
-            return True
-    return False
+    if query is not None:
+        from .legal_lexicon import concepts_in
+        if concepts_in(query):
+            return False
+    return best < OFF_DOMAIN_FLOOR
 
 
 def acceptance_stats(db: Session, feature: str | None = None) -> dict:
