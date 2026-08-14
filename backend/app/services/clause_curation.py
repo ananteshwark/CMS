@@ -12,7 +12,7 @@ import re
 
 from sqlalchemy.orm import Session
 
-from ..models import ClauseLibraryEntry, ClauseVersion
+from ..models import ClauseLibraryEntry
 
 TOP_N = 5
 

@@ -26,6 +26,29 @@ def test_state_signing_roundtrip():
     assert oidc.verify_state("garbage") is False
 
 
+def test_state_verifies_when_the_signature_contains_the_separator():
+    """The signature is raw bytes and contains "." about 6% of the time, so
+    splitting on the last "." rejected roughly one valid login in sixteen. This
+    pins the case down deterministically instead of leaving it to the clock."""
+    import base64
+    import hashlib
+    import hmac
+    import time
+
+    from app.services import oidc
+
+    now = int(time.time())
+    for offset in range(oidc._STATE_TTL):
+        payload = str(now - offset).encode()
+        sig = hmac.new(oidc._secret(), payload, hashlib.sha256).digest()[:oidc._SIG_LEN]
+        if b"." in sig:
+            state = base64.urlsafe_b64encode(payload + b"." + sig).decode()
+            assert oidc.verify_state(state) is True, (
+                "a valid state whose signature contains the separator was rejected")
+            return
+    raise AssertionError("no colliding signature found in the TTL window")
+
+
 def test_oidc_config_and_login_url(client, admin_headers):
     assert client.get("/api/auth/oidc/config").json()["oidc_enabled"] is False
     _enable_oidc(client, admin_headers)

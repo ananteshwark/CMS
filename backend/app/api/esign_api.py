@@ -6,7 +6,7 @@ on completion the signed PDF is attached and the record is pushed into the
 register (validated → duplicate detection → reminders), exactly like an
 ingested contract.
 """
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request

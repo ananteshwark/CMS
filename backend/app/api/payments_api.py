@@ -55,10 +55,14 @@ def _out(p: PaymentScheduleItem) -> dict:
     }
 
 
-def _contract(db: Session, sr_no: int) -> Contract:
+def _contract(db: Session, sr_no: int, *, for_write: bool = False) -> Contract:
     c = db.get(Contract, sr_no)
     if c is None or c.deleted_at is not None:
         raise HTTPException(404, "Contract not found")
+    # A held contract's financial record is part of what the hold preserves.
+    if for_write and c.legal_hold:
+        raise HTTPException(423, "Contract is under legal hold and cannot be modified. "
+                                 "Release the hold first.")
     return c
 
 
@@ -75,7 +79,7 @@ def list_payments(contract_id: int, db: Session = Depends(get_db), _: User = Dep
 
 @router.post("")
 def create_payment(payload: PaymentIn, db: Session = Depends(get_db), user: User = Depends(require_validator)):
-    c = _contract(db, payload.contract_id)
+    c = _contract(db, payload.contract_id, for_write=True)
     status = PaymentStatus(payload.status) if payload.status else PaymentStatus.SCHEDULED
     p = PaymentScheduleItem(
         contract_id=c.sr_no, description=(payload.description or None), due_date=payload.due_date,
@@ -96,6 +100,7 @@ def update_payment(payment_id: int, payload: PaymentUpdate, db: Session = Depend
     p = db.get(PaymentScheduleItem, payment_id)
     if p is None or p.deleted_at is not None:
         raise HTTPException(404, "Payment not found")
+    _contract(db, p.contract_id, for_write=True)
     for f in ("description", "due_date", "amount", "currency", "po_reference", "invoice_reference", "paid_date"):
         v = getattr(payload, f)
         if v is not None:
@@ -114,6 +119,7 @@ def delete_payment(payment_id: int, db: Session = Depends(get_db), user: User = 
     p = db.get(PaymentScheduleItem, payment_id)
     if p is None or p.deleted_at is not None:
         raise HTTPException(404, "Payment not found")
+    _contract(db, p.contract_id, for_write=True)
     p.deleted_at = datetime.now(timezone.utc)
     log_action(db, "contract", p.contract_id, "DELETE_PAYMENT", user_id=user.id)
     db.commit()

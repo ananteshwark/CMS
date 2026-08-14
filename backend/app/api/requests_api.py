@@ -22,7 +22,6 @@ from ..models import (
     RequestStatus,
     User,
     UserRole,
-    utcnow,
 )
 from ..services import authoring
 from ..services.user_notifications import create_notification

@@ -164,12 +164,16 @@ def semantic_search(db, query: str, limit: int = 10, candidates=None) -> list[di
 
 
 def hybrid_search(db, query: str, limit: int = 10, candidates=None,
-                  keyword_ids: set[int] | None = None) -> list[dict]:
+                  keyword_ids=None) -> list[dict]:
     """Fuse vector and keyword rankings by reciprocal rank (G3).
 
     The two signals fail differently: the vector misses exact identifiers and
     rare proper nouns, keyword misses paraphrase. RRF combines rankings rather
     than raw scores, so neither scale has to be calibrated against the other.
+
+    ``keyword_ids`` must be ordered best-first — RRF reads position as
+    relevance. A set is accepted for compatibility and sorted for determinism,
+    but it carries no ranking, so callers should pass a ranked sequence.
     """
     from .settings_store import get_setting
     try:
@@ -190,7 +194,9 @@ def hybrid_search(db, query: str, limit: int = 10, candidates=None,
         ranks[c.sr_no] = ranks.get(c.sr_no, 0.0) + w / (k + i + 1)
         detail[c.sr_no] = {"vector_score": hit["score"], "vector_rank": i + 1, "keyword_hit": False}
 
-    for i, sr in enumerate(sorted(keyword_ids or [])):
+    kw = keyword_ids or []
+    kw = sorted(kw) if isinstance(kw, (set, frozenset)) else list(dict.fromkeys(kw))
+    for i, sr in enumerate(kw):
         ranks[sr] = ranks.get(sr, 0.0) + (1.0 - w) / (k + i + 1)
         d = detail.setdefault(sr, {"vector_score": None, "vector_rank": None})
         d["keyword_hit"] = True

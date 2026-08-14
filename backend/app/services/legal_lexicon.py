@@ -148,7 +148,34 @@ _GAPPY: list[tuple[str, str]] = [
     (r"renew\w*\s+(?:\w+\s+){0,6}term", "concept_renewal"),
 ]
 
+# Contract text inflects freely — "indemnifies", "terminated", "warrants",
+# "subcontracts", "payable" — but the surface table above lists citation forms
+# only. Measured: "who indemnifies whom for third party claims" emitted no
+# concept at all and fell back to lexical matching, scoring 0.12 against a
+# corpus where "shall indemnify" scored 0.59. These stems close that gap for the
+# families where the prefix is unambiguous in contract language; the rest stay
+# phrase-matched, because a broad stem is how a lexicon starts mislabelling.
+_STEMS: list[tuple[str, str]] = [
+    (r"indemnif|indemnit", "concept_indemnity"),
+    (r"liabilit|liable", "concept_liability_cap"),
+    (r"confidential|nondisclos", "concept_confidentiality"),
+    (r"terminat|cancel", "concept_termination"),
+    (r"payment|payable|invoic|remitt?", "concept_payment"),
+    (r"notic|notif", "concept_notice"),
+    (r"arbitrat|mediat|conciliat", "concept_dispute_resolution"),
+    (r"warrant", "concept_warranty"),
+    (r"insur", "concept_insurance"),
+    (r"audit", "concept_audit"),
+    (r"assignment|assignab|novat", "concept_assignment"),
+    (r"solicit|poach", "concept_non_solicitation"),
+    (r"subcontract|sub-contract|outsourc", "concept_subcontracting"),
+    (r"complian|complie|comply", "concept_compliance"),
+    (r"renew", "concept_renewal"),
+    (r"availabilit|uptime", "concept_service_levels"),
+]
+
 _GAPPY_COMPILED: list[tuple[object, str]] | None = None
+_STEMS_COMPILED: list[tuple[object, str]] | None = None
 _PHRASES: list[tuple[str, str]] | None = None
 
 
@@ -157,6 +184,13 @@ def _gappy_table() -> list[tuple[object, str]]:
     if _GAPPY_COMPILED is None:
         _GAPPY_COMPILED = [(re.compile(p), t) for p, t in _GAPPY]
     return _GAPPY_COMPILED
+
+
+def _stem_table() -> list[tuple[object, str]]:
+    global _STEMS_COMPILED
+    if _STEMS_COMPILED is None:
+        _STEMS_COMPILED = [(re.compile(rf"\b(?:{p})\w*\b"), t) for p, t in _STEMS]
+    return _STEMS_COMPILED
 
 
 def _phrase_table() -> list[tuple[str, str]]:
@@ -216,6 +250,11 @@ def expand(text: str) -> list[str]:
 
     # Split phrases ("hold the Company harmless") that the contiguous pass misses.
     for pattern, token in _gappy_table():
+        if pattern.search(norm):
+            concepts.add(token)
+
+    # Inflected forms ("indemnifies", "terminated") the citation-form table misses.
+    for pattern, token in _stem_table():
         if pattern.search(norm):
             concepts.add(token)
 

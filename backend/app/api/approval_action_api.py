@@ -31,7 +31,7 @@ def issue_token(db: Session, draft_id: int, stage_key: str, user: User) -> str:
     (db.query(ApprovalToken)
        .filter(ApprovalToken.draft_id == draft_id, ApprovalToken.stage_key == stage_key,
                ApprovalToken.approver_user_id == user.id, ApprovalToken.used_at.is_(None))
-       .delete())
+       .delete(synchronize_session=False))
     tok = ApprovalToken(
         token=secrets.token_urlsafe(32), draft_id=draft_id, stage_key=stage_key,
         approver_user_id=user.id, approver_email=user.email,

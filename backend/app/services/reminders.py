@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import (
     Contract,
-    ContractRecipient,
     ContractStatus,
     Department,
     EmailTemplate,

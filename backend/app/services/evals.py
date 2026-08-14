@@ -27,6 +27,12 @@ RETRIEVAL_PAIRS: list[tuple[str, str, bool]] = [
      "both parties must treat proprietary data as confidential", True),
     ("the provider guarantees 99.9% uptime",
      "supplier commits to service availability of 99.9 percent", True),
+    # Inflected phrasing: the lexicon lists citation forms, so these scored as
+    # noise until the stem pass was added.
+    ("who indemnifies the customer for third party claims",
+     "the supplier shall hold the customer harmless", True),
+    ("the agreement was terminated for convenience",
+     "either party may cancel this agreement on notice", True),
     ("teleradiology imaging interpretation services",
      "cafeteria catering and food services", False),
     ("the vendor shall indemnify the company",

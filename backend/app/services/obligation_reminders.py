@@ -93,6 +93,11 @@ def run_obligation_reminders(db: Session, today: date | None = None) -> dict:
             continue
 
         user_id, email = _owner_email(db, m)
+        if not user_id and not email:
+            # Nobody to chase — an unassigned obligation on an unassigned
+            # contract. Counting this as "notified" overstated the run.
+            log.debug("Obligation %s is due but has no owner to notify", m.id)
+            continue
         body = _message(m, days)
         link = f"/contracts/{m.contract_id}"
 

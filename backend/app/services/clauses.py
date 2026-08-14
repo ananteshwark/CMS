@@ -10,7 +10,6 @@ the < 1s library search and the batch job work on the air-gapped server.
 from __future__ import annotations
 
 import re
-from datetime import date
 from difflib import SequenceMatcher
 
 from ..models import (

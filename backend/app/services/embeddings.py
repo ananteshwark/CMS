@@ -22,13 +22,38 @@ import hashlib
 import logging
 import math
 import re
+from collections import Counter
 
 log = logging.getLogger(__name__)
 
-DIM = 256
+# The concept provider splits the vector into two independently normalized
+# channels — see embed_concept. The total stays 256 so an existing pgvector
+# column keeps its declared width.
+CONCEPT_DIM = 192
+GRAM_DIM = 64
+DIM = CONCEPT_DIM + GRAM_DIM
+
+# Squares sum to 1, so a concatenated unit vector stays unit length and the
+# cosine reads as 0.76 * semantic + 0.24 * lexical.
+SEMANTIC_W = 0.87
+LEXICAL_W = math.sqrt(1.0 - SEMANTIC_W ** 2)
+
+# How much a concept token outweighs an ordinary word of the same frequency.
+CONCEPT_BOOST = 2.0
+
+# Function words carry no retrieval signal but appear in every contract, so in
+# the semantic channel they only add a similarity floor between unrelated
+# documents. "shall" is here because normalize() folds will/must onto it.
+_STOP = frozenset("""
+a an the and or of to in for on by with as at from into upon under
+is are was were be been being this that these those it its such which who whom
+any all each other same herein hereof hereto thereof therein
+shall may not no nor if then than there so but do does done
+""".split())
 
 # Bump when a provider's output space changes so stale vectors are re-indexed.
-EMBEDDING_VERSIONS = {"hashing": 1, "concept": 2, "sentence_transformers": 3}
+# concept: 2 = single hashed bag, 4 = two-channel (see embed_concept).
+EMBEDDING_VERSIONS = {"hashing": 1, "concept": 4, "sentence_transformers": 3}
 
 _st_model = None
 _st_failed = False
@@ -41,36 +66,69 @@ def _tokens_hashing(text: str) -> list[str]:
     return words + grams
 
 
-def _hash_tokens(tokens: list[str], dim: int = DIM) -> list[float]:
+def _hash_weighted(weights: dict[str, float], dim: int) -> list[float]:
+    """Signed feature hashing of weighted tokens, L2-normalized. The sign bit
+    makes collisions cancel in expectation instead of always adding, which keeps
+    an unrelated document from inheriting similarity by accident."""
     vec = [0.0] * dim
-    for tok in tokens:
+    for tok, w in weights.items():
         h = int(hashlib.md5(tok.encode("utf-8")).hexdigest(), 16)
-        idx = h % dim
         sign = 1.0 if (h >> 8) & 1 else -1.0
-        vec[idx] += sign
+        vec[h % dim] += sign * w
     norm = math.sqrt(sum(v * v for v in vec))
     if norm == 0:
         return vec
     return [v / norm for v in vec]
 
 
+def _hash_tokens(tokens: list[str], dim: int = DIM) -> list[float]:
+    counts = Counter(tokens)
+    return _hash_weighted({t: float(n) for t, n in counts.items()}, dim)
+
+
 def embed_hashing(text: str) -> list[float]:
     return _hash_tokens(_tokens_hashing(text))
 
 
+def _sublinear(counts: Counter) -> dict[str, float]:
+    """1 + log(tf): a term repeated fifty times is worth about five mentions,
+    not fifty. Without this a boilerplate word repeated through a long contract
+    dominates the vector."""
+    return {t: 1.0 + math.log(n) for t, n in counts.items()}
+
+
 def embed_concept(text: str) -> list[float]:
     """Concept-expanded embedding: domain phrases become shared tokens, so
-    "shall indemnify" and "will hold harmless" land close together."""
-    from .legal_lexicon import expand
+    "shall indemnify" and "will hold harmless" land close together.
+
+    The vector is two channels, each normalized on its own and then weighted:
+
+    * semantic — normalized words plus boosted ``concept_*`` tokens;
+    * lexical — character trigrams, so near-identical wording still wins.
+
+    They are kept apart because hashing both into one bag let length decide the
+    outcome: a clause carries ~6 concept tokens against ~100 trigrams, so after
+    a shared normalization the trigrams set the score. Measured on a paraphrase
+    ("hold the Customer harmless") against unrelated text for the query
+    "indemnity obligations", the single-bag form scored 0.135 vs 0.130 — inside
+    the noise, and the unrelated document won outright 13% of the time on the
+    hash draw alone. Split, the same pair scores about 0.30 vs 0.02.
+    """
+    from .legal_lexicon import expand, normalize
     tokens = expand(text)
     if not tokens:
         return [0.0] * DIM
-    # Character trigrams of the normalized text keep some lexical signal so
-    # near-identical wording still scores highest of all.
-    from .legal_lexicon import normalize
+
+    semantic = _sublinear(Counter(t for t in tokens if t not in _STOP))
+    for tok in semantic:
+        if tok.startswith("concept_"):
+            semantic[tok] *= CONCEPT_BOOST
+
     norm = normalize(text)
-    grams = [norm[i:i + 3] for i in range(max(0, len(norm) - 2))]
-    return _hash_tokens(tokens + grams)
+    lexical = _sublinear(Counter(norm[i:i + 3] for i in range(max(0, len(norm) - 2))))
+
+    return ([SEMANTIC_W * v for v in _hash_weighted(semantic, CONCEPT_DIM)]
+            + [LEXICAL_W * v for v in _hash_weighted(lexical, GRAM_DIM)])
 
 
 def _load_sentence_transformer(model_name: str):

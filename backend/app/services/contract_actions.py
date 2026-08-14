@@ -74,7 +74,7 @@ def auto_draft_due_renewals(db: Session, today: date, lead_days: int = 60) -> in
     """Create renewal drafts for validated, active contracts expiring within
     `lead_days`, unless one is already queued or the contract was already
     renewed. Returns how many new drafts were created."""
-    from ..models import ContractStatus, LifecycleStatus
+    from ..models import ContractStatus
 
     horizon = today + timedelta(days=lead_days)
     rows = (

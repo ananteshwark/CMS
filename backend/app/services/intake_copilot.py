@@ -12,7 +12,7 @@ when one is configured.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date
 
 from .legal_lexicon import normalize
 

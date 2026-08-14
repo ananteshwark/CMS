@@ -275,7 +275,6 @@ def merge_entities(
                 existing_aliases.add(nv)
         target.aliases = new_aliases
 
-        from datetime import datetime, timezone
         source.deleted_at = datetime.now(timezone.utc)
         absorbed.append(source.name)
         log_action(db, "internal_entity", source.id, "MERGE_INTO", user_id=user.id,

@@ -9,7 +9,6 @@ from ..audit import log_action
 from ..auth import require_admin, require_validator, require_viewer
 from ..database import get_db
 from ..models import Contract, ContractStatus, User
-from ..serializers import contract_out
 
 router = APIRouter(prefix="/repo-ai", tags=["repo-ai"])
 
@@ -90,33 +89,54 @@ _QUERY_STOP = {
 }
 
 
-def _keyword_ids(db: Session, query: str, cap: int = 60) -> set[int]:
-    """Contracts matching any significant term in the query.
+_KEYWORD_FIELDS = ("extracted_text", "ai_summary", "contract_service",
+                   "signing_entity", "po_number", "vendor_name_raw")
+
+
+def _keyword_ids(db: Session, query: str, cap: int = 60) -> list[int]:
+    """Contracts matching the query's significant terms, best match first.
 
     Matching the whole query as one substring only ever works for single-word
     searches — a question like "which contract mentions X?" matches nothing —
     so the query is split and each meaningful term searched on its own.
+
+    The result is ordered, not a set: it feeds a reciprocal-rank fusion, which
+    reads position as relevance. Returning an unordered set meant the fusion
+    ranked keyword matches by primary key — the oldest contract mentioning any
+    one term outranked a recent one mentioning all of them. Rows are scored on
+    how many distinct terms they match (then on how often), which is the signal
+    the fusion was always assuming it had.
     """
     import re
     terms = [t for t in re.findall(r"[\w%-]+", (query or "").lower())
              if len(t) > 2 and t not in _QUERY_STOP]
     if not terms:
-        terms = [(query or "").strip()]
+        terms = [t for t in [(query or "").strip().lower()] if t]
     terms = terms[:8]  # bound the OR fan-out
+    if not terms:
+        return []
 
+    from sqlalchemy import or_
     clauses = []
     for t in terms:
         like = f"%{t}%"
-        clauses.extend([
-            Contract.extracted_text.ilike(like), Contract.ai_summary.ilike(like),
-            Contract.contract_service.ilike(like), Contract.signing_entity.ilike(like),
-            Contract.po_number.ilike(like), Contract.vendor_name_raw.ilike(like),
-        ])
-    if not clauses:
-        return set()
-    from sqlalchemy import or_
-    rows = _validated(db).filter(or_(*clauses)).limit(cap).all()
-    return {c.sr_no for c in rows}
+        clauses.extend([getattr(Contract, f).ilike(like) for f in _KEYWORD_FIELDS])
+    # Over-fetch so the ranking has something to choose between, then cut to cap.
+    rows = (_validated(db)
+            .filter(or_(*clauses))
+            .order_by(Contract.sr_no.desc())
+            .limit(cap * 3)
+            .all())
+
+    scored = []
+    for c in rows:
+        hay = " ".join(str(getattr(c, f) or "") for f in _KEYWORD_FIELDS).lower()
+        counts = [hay.count(t) for t in terms]
+        distinct = sum(1 for n in counts if n)
+        if distinct:
+            scored.append((distinct, sum(counts), c.sr_no))
+    scored.sort(key=lambda s: (-s[0], -s[1], -s[2]))
+    return [sr for _, _, sr in scored[:cap]]
 
 
 @router.get("/search")
@@ -206,7 +226,10 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
                 run["output"] = answer
                 run["verified"] = report["verified"]
                 run["confidence"] = max(vec_scores) if vec_scores else None
-                run_id = run.get("id")
+            # `record` stamps the row id on exit, so read it after the block —
+            # reading inside always yielded None and the UI could never attach a
+            # verdict to an answer.
+            run_id = run.get("id")
             log_action(db, "contract", 0, "AI_ASK", user_id=user.id, new_value=question[:200])
             db.commit()
             return {"answer": annotate(answer, report), "citations": citations, "ai": True,

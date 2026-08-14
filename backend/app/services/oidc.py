@@ -17,6 +17,7 @@ from ..config import settings
 from .settings_store import get_setting
 
 _STATE_TTL = 600  # seconds
+_SIG_LEN = 16     # bytes of HMAC kept in the state token
 
 
 class OidcError(Exception):
@@ -36,15 +37,27 @@ def _secret() -> bytes:
 
 def make_state() -> str:
     payload = str(int(time.time())).encode()
-    sig = hmac.new(_secret(), payload, hashlib.sha256).digest()[:16]
+    sig = hmac.new(_secret(), payload, hashlib.sha256).digest()[:_SIG_LEN]
     return base64.urlsafe_b64encode(payload + b"." + sig).decode()
 
 
 def verify_state(state: str) -> bool:
+    """Check a state token minted by make_state.
+
+    The signature is raw bytes, so it contains the separator ".' about 6% of the
+    time (1 - (255/256)**16). Splitting on the last "." therefore cut in the
+    wrong place on roughly one login in sixteen, and the user was bounced back
+    to the sign-in page with an invalid-state error for no reason they could
+    see. The signature is a fixed width, so the split is taken by offset — which
+    also reads every token the current code already emits, including the ones it
+    could not read itself.
+    """
     try:
         raw = base64.urlsafe_b64decode(state.encode())
-        payload, sig = raw.rsplit(b".", 1)
-        expected = hmac.new(_secret(), payload, hashlib.sha256).digest()[:16]
+        if len(raw) < _SIG_LEN + 2 or raw[-_SIG_LEN - 1:-_SIG_LEN] != b".":
+            return False
+        payload, sig = raw[:-_SIG_LEN - 1], raw[-_SIG_LEN:]
+        expected = hmac.new(_secret(), payload, hashlib.sha256).digest()[:_SIG_LEN]
         if not hmac.compare_digest(sig, expected):
             return False
         ts = int(payload.decode())

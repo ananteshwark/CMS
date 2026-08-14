@@ -49,6 +49,62 @@ def test_legal_hold_locks_edit_and_delete(client, admin_headers, super_admin_hea
                       json={"notice_period": "45 days"}).status_code == 200
 
 
+def test_legal_hold_covers_every_write_path(client, admin_headers):
+    """A hold preserves the record, so it has to cover more than edit + delete.
+
+    Validation in particular writes fields through the same path as an edit and
+    previously slipped straight past the guard.
+    """
+    from app.database import SessionLocal
+    from app.models import Contract, ContractStatus
+    db = SessionLocal()
+    c = Contract(vendor_name_raw=f"H-{uuid.uuid4().hex[:5]}", contract_type="MSA",
+                 status=ContractStatus.PENDING_VALIDATION, notice_period="30 days",
+                 raw_extracted={}, confidence={}, extracted_text="x")
+    db.add(c); db.commit(); sr = c.sr_no; db.close()
+    client.post(f"/api/contracts/{sr}/legal-hold", headers=admin_headers, json={"reason": "litigation"})
+
+    ent = f"Ent {uuid.uuid4().hex[:5]} Limited"
+    client.post("/api/internal-entities", headers=admin_headers, json={"name": ent})
+    dept = client.post("/api/departments", headers=admin_headers,
+                       json={"name": f"D{uuid.uuid4().hex[:4]}"}).json()
+
+    blocked = {
+        "validate": client.post(f"/api/contracts/{sr}/validate", headers=admin_headers, json={
+            "signing_entity": ent, "department_id": dept["id"], "contract_service": "S",
+            "po_number": f"PO{uuid.uuid4().hex[:4]}", "notice_period": "SHOULD NOT STICK",
+            "start_date": "2026-01-01", "end_date": "2026-12-31", "force": True}),
+        "milestone": client.post(f"/api/contracts/{sr}/milestones", headers=admin_headers,
+                                 json={"title": "should not stick"}),
+        "assignee": client.put(f"/api/contracts/{sr}/assignee", headers=admin_headers,
+                               json={"assignee_id": None}),
+        "tags": client.put(f"/api/contracts/{sr}/tags", headers=admin_headers, json={"tag_ids": []}),
+        "note": client.post(f"/api/contracts/{sr}/notes", headers=admin_headers,
+                            json={"body": "should not stick"}),
+        "payment": client.post("/api/payments", headers=admin_headers,
+                               json={"contract_id": sr, "amount": 1}),
+    }
+    for name, resp in blocked.items():
+        assert resp.status_code == 423, f"{name} bypassed the legal hold ({resp.status_code})"
+
+    detail = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+    assert detail["notice_period"] == "30 days", "the held record was modified"
+
+    # Releasing the hold restores normal behaviour.
+    client.delete(f"/api/contracts/{sr}/legal-hold", headers=admin_headers)
+    assert client.post(f"/api/contracts/{sr}/milestones", headers=admin_headers,
+                       json={"title": "now allowed"}).status_code == 200
+
+
+def test_legal_hold_still_allows_reading_and_release(client, admin_headers):
+    """The hold must not lock people out of the record it is preserving."""
+    sr = _seed()
+    client.post(f"/api/contracts/{sr}/legal-hold", headers=admin_headers, json={"reason": "audit"})
+    assert client.get(f"/api/contracts/{sr}", headers=admin_headers).status_code == 200
+    assert client.get(f"/api/contracts/{sr}/milestones", headers=admin_headers).status_code == 200
+    assert client.delete(f"/api/contracts/{sr}/legal-hold", headers=admin_headers).status_code == 200
+
+
 def test_legal_hold_requires_privilege(client, validator_headers):
     sr = _seed()
     assert client.post(f"/api/contracts/{sr}/legal-hold", headers=validator_headers,

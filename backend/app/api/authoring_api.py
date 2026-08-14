@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_author, require_validator, require_viewer
+from ..auth import require_author, require_viewer
 from ..database import get_db
 from ..models import (
     Contract,
@@ -18,7 +18,6 @@ from ..models import (
     ContractDraft,
     ContractStatus,
     ContractTemplate,
-    Department,
     DraftAttachment,
     DraftReviewMessage,
     DraftReviewRequest,
@@ -27,7 +26,6 @@ from ..models import (
     Tag,
     User,
     UserRole,
-    Vendor,
 )
 from ..schemas import DraftCreate, DraftUpdate, PromoteToTemplate, TemplateIn
 from ..services import authoring
@@ -1866,7 +1864,6 @@ def ledger_xlsx(draft_id: int, clause_type: str | None = None, disposition: str 
     import io
     from fastapi.responses import Response
     from openpyxl import Workbook
-    from ..models import NegotiationRound
     _get_draft(db, draft_id)
     rounds, _by, changes = _ledger_data(db, draft_id, clause_type, disposition, vendor)
     round_no = {r.id: r.round_no for r in rounds}

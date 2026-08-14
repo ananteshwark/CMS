@@ -201,7 +201,6 @@ def suggest_department(db, contract: Contract) -> dict | None:
         }
 
     # 2) Broaden to all validated contracts, scored by similarity.
-    from ..models import Department  # local import to avoid cycles at module load
 
     validated = (
         db.query(Contract)

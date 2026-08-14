@@ -101,6 +101,27 @@ def _get_contract(db: Session, sr_no: int) -> Contract:
     return contract
 
 
+# Actions that are *about* the hold, or that don't alter the preserved record,
+# stay available while a contract is held: reading, scoring, releasing the hold.
+def _assert_writable(contract: Contract) -> Contract:
+    """Reject a write to a contract under legal hold.
+
+    A hold means the record is preserved as-is for litigation or audit, so it
+    has to cover every path that mutates it — not only the obvious edit and
+    delete. Validation, milestones, tags, assignee, notes and attachments all
+    change what the record says or how it is filed.
+    """
+    if contract.legal_hold:
+        raise HTTPException(
+            423, "Contract is under legal hold and cannot be modified. "
+                 "Release the hold first.")
+    return contract
+
+
+def _get_contract_for_write(db: Session, sr_no: int) -> Contract:
+    return _assert_writable(_get_contract(db, sr_no))
+
+
 def _expire_due(db: Session) -> bool:
     """Flip any contract past its end date to EXPIRED. Returns True if any changed."""
     from ..services.lifecycle import sweep_expired
@@ -139,6 +160,9 @@ def _snapshot(c: Contract) -> dict:
 
 
 def _apply_update(db: Session, contract: Contract, payload: ContractUpdate, user: User) -> None:
+    # Every field write funnels through here, including validation — so the
+    # legal-hold guard belongs here rather than on individual endpoints.
+    _assert_writable(contract)
     old = _snapshot(contract)
 
     data = payload.model_dump(exclude_unset=True, exclude={"force", "new_vendor_name"})
@@ -550,7 +574,7 @@ def upload_document(
 ):
     """Attach a scanned/soft-copy document to a manually-created contract."""
     from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     dest_dir = Path(settings.MANUAL_UPLOAD_DIR)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
@@ -909,7 +933,7 @@ def add_attachment(
     user: User = Depends(require_validator),
 ):
     from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     dest_dir = Path(settings.ATTACHMENTS_DIR) / str(sr_no)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
@@ -932,6 +956,7 @@ def add_attachment(
 def download_attachment(
     sr_no: int, attachment_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)
 ):
+    _get_contract_for_write(db, sr_no)
     attachment = db.get(ContractAttachment, attachment_id)
     if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
         raise HTTPException(404, "Attachment not found")
@@ -944,6 +969,7 @@ def download_attachment(
 def delete_attachment(
     sr_no: int, attachment_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
+    _get_contract_for_write(db, sr_no)
     attachment = db.get(ContractAttachment, attachment_id)
     if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
         raise HTTPException(404, "Attachment not found")
@@ -976,7 +1002,7 @@ def list_notes(sr_no: int, db: Session = Depends(get_db), _: User = Depends(requ
 def add_note(
     sr_no: int, payload: NoteIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract(db, sr_no)
+    _get_contract_for_write(db, sr_no)
     note = ContractNote(contract_id=sr_no, author_id=user.id, body=payload.body.strip())
     db.add(note)
     db.flush()
@@ -990,6 +1016,7 @@ def add_note(
 def delete_note(
     sr_no: int, note_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
+    _get_contract_for_write(db, sr_no)
     note = db.get(ContractNote, note_id)
     if note is None or note.deleted_at is not None or note.contract_id != sr_no:
         raise HTTPException(404, "Note not found")
@@ -1113,7 +1140,7 @@ def extract_obligations_endpoint(sr_no: int, db: Session = Depends(get_db),
 def add_milestone(
     sr_no: int, payload: MilestoneIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract(db, sr_no)
+    _get_contract_for_write(db, sr_no)
     if not payload.title.strip():
         raise HTTPException(400, "Title is required")
     m = ContractMilestone(contract_id=sr_no, title=payload.title.strip(),
@@ -1132,6 +1159,7 @@ def update_milestone(
     sr_no: int, milestone_id: int, payload: MilestoneUpdate,
     db: Session = Depends(get_db), user: User = Depends(require_validator),
 ):
+    _get_contract_for_write(db, sr_no)
     m = db.get(ContractMilestone, milestone_id)
     if m is None or m.deleted_at is not None or m.contract_id != sr_no:
         raise HTTPException(404, "Milestone not found")
@@ -1172,6 +1200,7 @@ def update_milestone(
 def delete_milestone(
     sr_no: int, milestone_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
+    _get_contract_for_write(db, sr_no)
     m = db.get(ContractMilestone, milestone_id)
     if m is None or m.deleted_at is not None or m.contract_id != sr_no:
         raise HTTPException(404, "Milestone not found")
@@ -1187,7 +1216,7 @@ def set_contract_assignee(
     user: User = Depends(require_validator),
 ):
     """Assign (or unassign, with user_id=null) a validator/admin as the contract owner."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     assignee = _resolve_assignee(db, payload.user_id)
     if contract.assignee_id != (assignee.id if assignee else None):
         old = contract.assignee.name if contract.assignee else None
@@ -1208,7 +1237,7 @@ def set_contract_tags(
     sr_no: int, payload: TagAssign, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
     """Replace a contract's tags with the given set of tag ids."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     ids = list(dict.fromkeys(payload.tag_ids))  # de-dupe, keep order
     tags = db.query(Tag).filter(Tag.id.in_(ids), Tag.deleted_at.is_(None)).all() if ids else []
     found = {t.id for t in tags}
@@ -1580,7 +1609,7 @@ def set_lifecycle(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     try:
         new_status = LifecycleStatus(payload.status)
     except ValueError:
@@ -1639,7 +1668,7 @@ def set_recipients(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     primaries = [r for r in payload.recipients if r.is_primary]
     if payload.recipients and len(primaries) != 1:
         raise HTTPException(400, "Exactly one primary recipient is required")
@@ -1781,7 +1810,7 @@ def link_document(
 ):
     """Link another contract into this contract's group so they're treated as
     documents of the same logical contract."""
-    a = _get_contract(db, sr_no)
+    a = _get_contract_for_write(db, sr_no)
     b = _get_contract(db, payload.sr_no)
     if a.sr_no == b.sr_no:
         raise HTTPException(400, "A contract cannot be linked to itself")
@@ -1811,7 +1840,7 @@ def unlink_document(
     sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
     """Remove this contract from its group (the other members stay linked)."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     contract.group_id = None
     log_action(db, "contract", contract.sr_no, "UNLINK_DOCUMENT", user_id=user.id)
     db.commit()
@@ -1860,7 +1889,7 @@ def set_reminder_override(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no)
     log_field_changes(
         db, "contract", contract.sr_no,
         {

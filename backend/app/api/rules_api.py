@@ -8,7 +8,6 @@ from ..auth import require_admin, require_viewer
 from ..database import get_db
 from ..models import (
     Contract,
-    ContractStatus,
     ReminderLog,
     ReminderRule,
     RuleDepartmentMap,

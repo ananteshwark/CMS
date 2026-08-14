@@ -54,6 +54,36 @@ class TestG1Embeddings:
         assert "termination" in concepts_in("either party may terminate")
         assert concepts_in("the weather is pleasant today") == set()
 
+    def test_lexicon_matches_inflected_forms(self):
+        """The surface table lists citation forms, but contracts inflect freely.
+        "who indemnifies whom" used to emit no concept at all and drop to lexical
+        matching — a query written in the third person quietly lost recall."""
+        from app.services.legal_lexicon import concepts_in
+        for text, concept in [
+            ("who indemnifies whom for third party claims", "indemnity"),
+            ("the parties indemnified each other", "indemnity"),
+            ("vendor terminates the agreement", "termination"),
+            ("the company warrants the deliverables", "warranty"),
+            ("data is processed confidentially", "confidentiality"),
+            ("the supplier subcontracts the work", "subcontracting"),
+            ("amounts are payable monthly", "payment"),
+        ]:
+            assert concept in concepts_in(text), f"{text!r} should yield {concept}"
+        # Stems must not fire on ordinary prose.
+        assert concepts_in("the quick brown fox jumps over the lazy dog") == set()
+
+    def test_concept_signal_survives_a_long_document(self):
+        """Concept tokens and character trigrams live in separate channels, so
+        document length cannot dilute the semantic signal. Hashed into one bag,
+        ~6 concept tokens lost to ~100 trigrams and unrelated text drew level."""
+        from app.services.embeddings import cosine, embed_concept as E
+        filler = ("The parties acknowledge the schedules attached hereto form part "
+                  "of this agreement and the recitals are incorporated by reference. ") * 20
+        query = "indemnity obligations"
+        relevant = filler + "The Supplier shall hold the Customer harmless from all claims."
+        unrelated = filler + "The Supplier provides cafeteria catering to staff on site."
+        assert cosine(E(query), E(relevant)) > cosine(E(query), E(unrelated)) + 0.05
+
     def test_number_words_normalize(self):
         from app.services.legal_lexicon import normalize
         assert "30" in normalize("thirty days notice")
@@ -123,6 +153,22 @@ class TestG3Hybrid:
         res = client.get(f"/api/repo-ai/search?q={token}", headers=admin_headers).json()
         hit = next((r for r in res["results"] if r["sr_no"] == sr), None)
         assert hit is not None and hit["keyword_hit"] is True
+
+    def test_keyword_channel_is_ranked_by_relevance(self, client, admin_headers):
+        """The keyword side of the fusion has to be an actual ranking. It used to
+        be a set, which RRF then ordered by primary key — so the oldest contract
+        matching any one term outranked a newer one matching all of them."""
+        from app.api.repository_ai_api import _keyword_ids
+        from app.database import SessionLocal
+        a, b = uuid.uuid4().hex[:6].upper(), uuid.uuid4().hex[:6].upper()
+        one_term = _seed(f"This schedule refers to {a} only.")           # older, 1 term
+        both_terms = _seed(f"This schedule refers to {a} and to {b}.")   # newer, 2 terms
+        db = SessionLocal()
+        try:
+            ranked = _keyword_ids(db, f"{a} {b}")
+        finally:
+            db.close()
+        assert ranked.index(both_terms) < ranked.index(one_term)
 
 
 class TestG4Citations:
