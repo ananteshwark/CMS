@@ -179,6 +179,29 @@ class TestClauseApi:
         assert ind["position"] == "fallback"
         assert rep["risk_score"] > 0
 
+    def test_clause_map_third_party(self, client, admin_headers):
+        # A library version + playbook tier to map against.
+        std_text = "Each party shall keep all Confidential Information secret and proprietary at all times."
+        v = client.post("/api/clauses/versions", headers=admin_headers,
+                        json={"clause_type": "Confidentiality", "text": std_text}).json()
+        client.post(f"/api/clauses/versions/{v['id']}/playbook-tier", headers=admin_headers, json={"tier": "standard"})
+
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "NDA"}).json()
+        client.put(f"/api/authoring/drafts/{d['id']}", headers=admin_headers, json={"document": {
+            "type": "doc", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": std_text}]},
+                {"type": "paragraph", "content": [{"type": "text",
+                 "text": "The kangaroo hops across the meadow under a bright and cloudless sky today."}]},
+            ]}})
+        m = client.get(f"/api/authoring/drafts/{d['id']}/clause-map", headers=admin_headers).json()
+        assert m["has_playbook"] is True
+        conf = next(c for c in m["clauses"] if c["clause_type"] == "Confidentiality")
+        assert conf["matched_version_id"] == v["id"]
+        assert conf["playbook_position"] == "standard"
+        # the nonsense block is unmapped
+        assert m["unmapped"] >= 1
+
     def test_draft_review_and_insert_clause(self, client, admin_headers):
         d = client.post("/api/authoring/drafts", headers=admin_headers,
                         json={"origin": "scratch", "contract_type": "NDA"}).json()

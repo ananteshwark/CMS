@@ -295,10 +295,13 @@ def list_drafts(
 
 @router.post("/drafts/import")
 def import_draft(file: UploadFile = File(...), title: str | None = None,
-                 contract_type: str | None = None,
+                 contract_type: str | None = None, third_party: bool = False,
                  db: Session = Depends(get_db), user: User = Depends(require_author)):
     """Start a draft from an uploaded Word/PDF: extract its text and rebuild an
-    editable document so the author can continue in the workspace (#5)."""
+    editable document so the author can continue in the workspace (#5).
+
+    `third_party=true` marks the draft as counterparty paper so it can be
+    clause-mapped against our library and playbook (G13)."""
     import tempfile
     from pathlib import Path
 
@@ -326,17 +329,30 @@ def import_draft(file: UploadFile = File(...), title: str | None = None,
     document = authoring.document_from_text(text)
     fields = {"currency": "INR", "contract_type": contract_type}
     authoring.recompute_fields(fields)
+    origin = "third_party" if third_party else "import"
     draft = ContractDraft(
         title=title or Path(name).stem or "Imported contract",
         contract_type=contract_type, status=DraftStatus.DRAFT,
-        fields=fields, document=document, origin="import", created_by_id=user.id,
+        fields=fields, document=document, origin=origin, created_by_id=user.id,
     )
     db.add(draft)
     db.flush()
-    _snapshot(db, draft, user.id, note="imported from document")
-    log_action(db, "contract_draft", draft.id, "CREATE", user_id=user.id, new_value=f"import: {name}")
+    _snapshot(db, draft, user.id,
+              note="imported counterparty paper" if third_party else "imported from document")
+    log_action(db, "contract_draft", draft.id, "CREATE", user_id=user.id,
+               new_value=f"{'third-party ' if third_party else ''}import: {name}")
     db.commit()
     return _draft_out(draft, detail=True)
+
+
+@router.get("/drafts/{draft_id}/clause-map")
+def draft_clause_map(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Map a draft's clauses onto the clause library and playbook (G13). Built
+    for reviewing third-party paper: each block is classified, matched to the
+    closest approved library version, and given its playbook position."""
+    from ..services.playbook import map_clauses
+    draft = _get_draft(db, draft_id)
+    return map_clauses(db, draft)
 
 
 @router.post("/drafts")

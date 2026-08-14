@@ -18,6 +18,7 @@ export default function NewContract() {
   const [deleted, setDeleted] = useState([])
   // Import
   const [importType, setImportType] = useState('')
+  const [importThirdParty, setImportThirdParty] = useState(false)
   const [importing, setImporting] = useState(false)
 
   const loadDeleted = () => api.get('/authoring/drafts/deleted').then(setDeleted).catch(() => {})
@@ -56,7 +57,10 @@ export default function NewContract() {
     try {
       const fd = new FormData()
       fd.append('file', file)
-      const qs = importType ? `?contract_type=${encodeURIComponent(importType)}` : ''
+      const p = new URLSearchParams()
+      if (importType) p.set('contract_type', importType)
+      if (importThirdParty) p.set('third_party', 'true')
+      const qs = p.toString() ? `?${p}` : ''
       const d = await api.post(`/authoring/drafts/import${qs}`, fd)
       navigate(`/authoring/drafts/${d.id}`)
     } catch (e) { setError(e.message); setImporting(false) }
@@ -138,11 +142,15 @@ export default function NewContract() {
 
       <div className="card">
         <h3>④ Import a Word or PDF document</h3>
-        <p className="hint">Upload an existing contract (.docx or .pdf). We extract its text into an editable draft so you can continue authoring in the workspace.</p>
-        <div className="toolbar" style={{ margin: 0 }}>
+        <p className="hint">Upload an existing contract (.docx or .pdf). We extract its text into an editable draft so you can continue authoring in the workspace. Tick “counterparty paper” to review it against the clause library and playbook.</p>
+        <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
           <label style={{ margin: 0 }}>Contract type (optional):</label>
           <input list="new-types" value={importType} onChange={(e) => setImportType(e.target.value)}
             placeholder="MSA, SOW, NDA…" style={{ maxWidth: 200 }} />
+          <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
+            <input type="checkbox" style={{ width: 'auto' }} checked={importThirdParty}
+              onChange={(e) => setImportThirdParty(e.target.checked)} /> counterparty paper
+          </label>
           <label className="btn" style={{ cursor: importing ? 'wait' : 'pointer', margin: 0 }}>
             {importing ? 'Importing…' : '⬆ Choose Word/PDF…'}
             <input type="file" accept=".pdf,.docx" style={{ display: 'none' }} disabled={importing}

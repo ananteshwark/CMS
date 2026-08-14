@@ -9,7 +9,7 @@ the same engine the clause library uses for version matching.
 from __future__ import annotations
 
 from ..models import ClauseLibraryEntry, ClauseVersion
-from .clauses import normalize_clause, segment_and_classify, similarity
+from .clauses import classify_clause, normalize_clause, segment_and_classify, segment_text, similarity
 
 # Below this text-similarity a draft clause is considered NOT to match a tier.
 _TIER_MATCH = 0.55
@@ -159,4 +159,80 @@ def analyze_deviations(db, draft) -> dict:
         "playbook_types": sorted(playbook.keys()),
         "missing": missing,
         "deviations": deviations,
+    }
+
+
+def _library_by_type(db) -> dict[str, ClauseLibraryEntry]:
+    entries = (
+        db.query(ClauseLibraryEntry)
+        .filter(ClauseLibraryEntry.deleted_at.is_(None))
+        .all()
+    )
+    return {e.clause_type: e for e in entries}
+
+
+def _best_library_match(norm: str, entry: ClauseLibraryEntry) -> tuple[float, ClauseVersion | None]:
+    best, best_v = 0.0, None
+    for v in (entry.versions if entry else []):
+        if v.deleted_at is not None:
+            continue
+        r = similarity(norm, v.normalized or normalize_clause(v.text or ""))
+        if r > best:
+            best, best_v = r, v
+    return best, best_v
+
+
+def map_clauses(db, draft) -> dict:
+    """Map each clause block of (typically third-party) paper onto the clause
+    library (G13). For every recognisable block it reports the classified clause
+    type, the closest approved library version, and — where a playbook exists —
+    the negotiation position that block sits at. Unrecognised blocks are flagged
+    so counsel can review the non-standard language a counterparty introduced.
+    """
+    from .authoring import render_text
+
+    text = render_text(draft.document, draft.fields or {})
+    library = _library_by_type(db)
+    playbook = _playbook_entries(db)
+
+    mapped: list[dict] = []
+    unmapped = 0
+    recognised = 0
+    for i, block in enumerate(segment_text(text)):
+        preview = block[:240] + ("…" if len(block) > 240 else "")
+        ctype = classify_clause(block)
+        if not ctype:
+            unmapped += 1
+            mapped.append({"index": i, "clause_type": None, "preview": preview,
+                           "matched_version_id": None, "risk_posture": None,
+                           "similarity": None, "playbook_position": None,
+                           "note": "Unrecognised language — not matched to any clause type."})
+            continue
+        recognised += 1
+        norm = normalize_clause(block)
+        ratio, ver = _best_library_match(norm, library.get(ctype))
+        entry = {
+            "index": i, "clause_type": ctype, "preview": preview,
+            "matched_version_id": ver.id if ver else None,
+            "matched_label": ver.label if ver else None,
+            "risk_posture": ver.risk_posture.value if ver else None,
+            "legal_approved": bool(ver.legal_approved) if ver else False,
+            "library_similarity": round(ratio, 3) if ver else None,
+            "playbook_position": None,
+        }
+        if ctype in playbook:
+            pos = _classify_block(norm, playbook[ctype])
+            entry["playbook_position"] = pos["position"]
+            entry["playbook_similarity"] = pos["similarity"]
+            meta = _POSITION.get(pos["position"], {})
+            entry["playbook_level"] = meta.get("level")
+            entry["playbook_label"] = meta.get("label")
+        mapped.append(entry)
+
+    return {
+        "clauses": mapped,
+        "recognised": recognised,
+        "unmapped": unmapped,
+        "total_blocks": len(mapped),
+        "has_playbook": bool(playbook),
     }

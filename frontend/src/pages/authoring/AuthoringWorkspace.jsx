@@ -91,6 +91,8 @@ export default function AuthoringWorkspace() {
   const [reviewing, setReviewing] = useState(false)
   const [deviations, setDeviations] = useState(null)
   const [checkingPlaybook, setCheckingPlaybook] = useState(false)
+  const [clauseMap, setClauseMap] = useState(null)
+  const [mapping, setMapping] = useState(false)
   const [missing, setMissing] = useState([])   // AI-detected missing clauses (banner)
   const didAutoReview = useRef(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -215,6 +217,7 @@ export default function AuthoringWorkspace() {
       else if (clausePanel) setClausePanel(false)
       else if (review) setReview(null)
       else if (deviations) setDeviations(null)
+      else if (clauseMap) setClauseMap(null)
       else if (showVersions) setShowVersions(false)
       else if (fullscreen) setFullscreen(false)
     }
@@ -522,6 +525,12 @@ export default function AuthoringWorkspace() {
     catch (e) { setError(e.message) }
     finally { setCheckingPlaybook(false) }
   }
+  async function runClauseMap() {
+    setMapping(true); setError(null)
+    try { setClauseMap(await api.get(`/authoring/drafts/${id}/clause-map`)) }
+    catch (e) { setError(e.message) }
+    finally { setMapping(false) }
+  }
   // Silent refresh of the missing-clauses banner (4) — no modal.
   async function autoReview() {
     try { const r = await fetchReview(); if (r) setMissing(r.missing || []) } catch { /* banner only */ }
@@ -826,6 +835,9 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={runPlaybookCheck} disabled={checkingPlaybook}
           title="Check the draft's clauses against Legal's playbook (standard / fallback / walk-away)">
           {checkingPlaybook ? 'Checking…' : 'Playbook check'}</button>
+        <button className={`secondary${draft.origin === 'third_party' ? ' active' : ''}`} onClick={runClauseMap} disabled={mapping}
+          title="Map each clause onto the library & playbook — for reviewing counterparty paper">
+          {mapping ? 'Mapping…' : `Clause map${draft.origin === 'third_party' ? ' (counterparty)' : ''}`}</button>
         <button className="secondary" onClick={openReviewModal} disabled={finalized}
           title="Send the selected section (or whole draft) to internal reviewers">Send for review</button>
         {reviews.summary.total > 0 && (
@@ -1465,6 +1477,42 @@ export default function AuthoringWorkspace() {
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="secondary" onClick={runPlaybookCheck}>Re-check</button>
               <button className="secondary" onClick={() => setDeviations(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {clauseMap && (
+        <div className="modal-backdrop" onClick={() => setClauseMap(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 820 }}>
+            <h3>Clause map <span className="hint">{clauseMap.recognised} recognised · {clauseMap.unmapped} unrecognised of {clauseMap.total_blocks} block(s)</span></h3>
+            <p className="hint">Each block classified and matched to the closest approved library version{clauseMap.has_playbook ? ', with its playbook position' : ''}. Unrecognised blocks may be non-standard language a counterparty introduced — review them.</p>
+            <table className="grid">
+              <thead><tr><th>#</th><th>Clause</th><th>Library match</th>{clauseMap.has_playbook && <th>Playbook</th>}<th>Text</th></tr></thead>
+              <tbody>
+                {clauseMap.clauses.map((c) => (
+                  <tr key={c.index} style={!c.clause_type ? { background: 'var(--warn-bg, #fff6e5)' } : undefined}>
+                    <td>{c.index + 1}</td>
+                    <td>{c.clause_type || <span className="hint">unrecognised</span>}</td>
+                    <td className="hint">
+                      {c.matched_version_id
+                        ? <>{c.matched_label} · {c.risk_posture?.replace('_', ' ').toLowerCase()}{c.legal_approved ? ' ✓' : ''} <span>({Math.round((c.library_similarity || 0) * 100)}%)</span></>
+                        : (c.clause_type ? 'no library version' : '—')}
+                    </td>
+                    {clauseMap.has_playbook && (
+                      <td>{c.playbook_position
+                        ? <span className={`badge ${c.playbook_level === 'high' ? 'REJECTED' : c.playbook_level === 'watch' ? 'warn' : 'VALIDATED'}`}>{c.playbook_label}</span>
+                        : <span className="hint">—</span>}</td>
+                    )}
+                    <td className="hint" style={{ maxWidth: 320 }}>{c.preview}</td>
+                  </tr>
+                ))}
+                {clauseMap.clauses.length === 0 && <tr><td colSpan={clauseMap.has_playbook ? 5 : 4} className="hint">No clause blocks detected.</td></tr>}
+              </tbody>
+            </table>
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={runClauseMap}>Re-map</button>
+              <button className="secondary" onClick={() => setClauseMap(null)}>Close</button>
             </div>
           </div>
         </div>
