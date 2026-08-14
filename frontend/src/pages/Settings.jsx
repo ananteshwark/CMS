@@ -1445,6 +1445,7 @@ export default function SettingsPage() {
       </>)}
 
       <CustomFieldsAdmin />
+      <ApiTokensAdmin />
 
       {resetFor && (
         <div className="modal-backdrop">
@@ -1532,6 +1533,89 @@ function CustomFieldsAdmin() {
         </label>
         <button disabled={!form.label.trim()} onClick={create}>Add field</button>
       </div>
+    </div>
+  )
+}
+
+function ApiTokensAdmin() {
+  const [tokens, setTokens] = useState([])
+  const [name, setName] = useState('')
+  const [expires, setExpires] = useState('')
+  const [newToken, setNewToken] = useState(null)   // raw token shown once
+  const [catalog, setCatalog] = useState(null)
+  const [error, setError] = useState(null)
+
+  const load = () => api.get('/api-tokens').then(setTokens).catch(() => {})
+  useEffect(() => { load() }, [])
+
+  async function create() {
+    if (!name.trim()) return
+    setError(null)
+    try {
+      const t = await api.post('/api-tokens', { name: name.trim(), expires_on: expires || null })
+      setNewToken(t.token); setName(''); setExpires(''); load()
+    } catch (e) { setError(e.message) }
+  }
+  async function revoke(id) {
+    try { await api.post(`/api-tokens/${id}/revoke`); load() } catch (e) { setError(e.message) }
+  }
+  async function remove(id) {
+    try { await api.del(`/api-tokens/${id}`); load() } catch (e) { setError(e.message) }
+  }
+  async function showCatalog() {
+    // Catalog requires an API token; if the admin has none, explain.
+    if (tokens.length === 0) { setCatalog('need-token'); return }
+    setCatalog('The event catalog is available at GET /api/v1/events/catalog using an X-API-Key header.')
+  }
+
+  return (
+    <div className="card">
+      <h3>API tokens <span className="hint">— read-only REST API (G17)</span></h3>
+      {error && <div className="error">{error}</div>}
+      <p className="hint">
+        Tokens authenticate the documented read-only API under <code>/api/v1</code> (contracts, obligations, event catalog).
+        Send the token in an <code>X-API-Key</code> header. The token is shown once at creation.
+      </p>
+      {newToken && (
+        <div className="success" style={{ wordBreak: 'break-all' }}>
+          New token (copy it now — it won’t be shown again): <code>{newToken}</code>
+          <div><button className="secondary" style={{ marginTop: 6 }} onClick={() => setNewToken(null)}>Dismiss</button></div>
+        </div>
+      )}
+      {tokens.length > 0 && (
+        <table className="grid">
+          <thead><tr><th>Name</th><th>Prefix</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {tokens.map((t) => (
+              <tr key={t.id}>
+                <td>{t.name}</td>
+                <td className="hint">{t.prefix}…</td>
+                <td className="hint">{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</td>
+                <td className="hint">{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : '—'}</td>
+                <td>{t.active ? <span className="badge VALIDATED">active</span> : <span className="badge REJECTED">revoked</span>}</td>
+                <td>
+                  <div className="toolbar" style={{ margin: 0 }}>
+                    {t.active && <button className="secondary" onClick={() => revoke(t.id)}>Revoke</button>}
+                    <button className="danger" onClick={() => remove(t.id)}>×</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+        <input placeholder="Token name (e.g. BI tool)" value={name} onChange={(e) => setName(e.target.value)} />
+        <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} title="Optional expiry" />
+        <button disabled={!name.trim()} onClick={create}>Create token</button>
+        <span className="spacer" />
+        <button className="secondary" onClick={showCatalog}>Event catalog</button>
+      </div>
+      {catalog && (
+        <p className="hint" style={{ marginTop: 6 }}>
+          {catalog === 'need-token' ? 'Create a token first, then call GET /api/v1/events/catalog with the X-API-Key header.' : catalog}
+        </p>
+      )}
     </div>
   )
 }

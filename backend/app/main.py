@@ -17,6 +17,7 @@ from .api import (
     audit_api,
     auth_api,
     authoring_api,
+    api_tokens_api,
     clauses_api,
     contracts_api,
     custom_fields_api,
@@ -29,6 +30,7 @@ from .api import (
     notifications_api,
     obligations_api,
     payments_api,
+    public_api,
     report_builder_api,
     reports_api,
     repository_ai_api,
@@ -213,6 +215,8 @@ for router in (
     payments_api.router,
     custom_fields_api.router,
     report_builder_api.router,
+    public_api.router,
+    api_tokens_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 
