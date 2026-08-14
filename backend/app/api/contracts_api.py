@@ -1002,6 +1002,8 @@ def _milestone_out(m: ContractMilestone) -> dict:
         "overdue": bool(m.status == MilestoneStatus.PENDING and m.due_date and m.due_date < date.today()),
         "obligation_type": m.obligation_type,
         "owner_party": m.owner_party,
+        "owner_user_id": m.owner_user_id,
+        "owner_user_name": m.owner_user.name if m.owner_user_id and getattr(m, "owner_user", None) else None,
         "frequency": m.frequency,
         "source_text": m.source_text,
         "ai_generated": bool(m.ai_generated),
@@ -1042,7 +1044,9 @@ def add_milestone(
     if not payload.title.strip():
         raise HTTPException(400, "Title is required")
     m = ContractMilestone(contract_id=sr_no, title=payload.title.strip(),
-                          description=payload.description, due_date=payload.due_date)
+                          description=payload.description, due_date=payload.due_date,
+                          obligation_type=payload.obligation_type, owner_party=payload.owner_party,
+                          owner_user_id=payload.owner_user_id, frequency=payload.frequency)
     db.add(m)
     db.flush()
     log_action(db, "contract", sr_no, "ADD_MILESTONE", user_id=user.id, new_value=m.title)
@@ -1064,6 +1068,14 @@ def update_milestone(
         m.description = payload.description
     if payload.due_date is not None:
         m.due_date = payload.due_date
+    if payload.obligation_type is not None:
+        m.obligation_type = payload.obligation_type or None
+    if payload.owner_party is not None:
+        m.owner_party = payload.owner_party or None
+    if payload.owner_user_id is not None:
+        m.owner_user_id = payload.owner_user_id or None
+    if payload.frequency is not None:
+        m.frequency = payload.frequency or None
     if payload.status is not None:
         try:
             new_status = MilestoneStatus(payload.status)

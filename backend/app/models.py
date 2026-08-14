@@ -406,11 +406,15 @@ class ContractMilestone(Base):
     # recurs, the clause text it was drawn from, and whether AI extracted it.
     obligation_type: Mapped[str | None] = mapped_column(String(60), nullable=True)   # payment/report/renewal/sla/notice/other
     owner_party: Mapped[str | None] = mapped_column(String(20), nullable=True)       # us/counterparty/both
+    owner_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     frequency: Mapped[str | None] = mapped_column(String(40), nullable=True)         # one_time/monthly/quarterly/annual…
     source_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     ai_generated: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    owner_user: Mapped["User | None"] = relationship("User", foreign_keys=[owner_user_id])
+    contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
 
 
 class ContractRecipient(Base):

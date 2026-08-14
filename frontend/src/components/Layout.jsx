@@ -225,6 +225,7 @@ export default function Layout({ children }) {
           {show('duplicates') && <NavLink to="/duplicates">Duplicate Review</NavLink>}
           {show('contracts') && <NavLink to="/contracts">Contracts</NavLink>}
           {show('repository_ai') && <NavLink to="/repository-ai">🔎 Repository AI</NavLink>}
+          {show('obligations') && <NavLink to="/obligations">Obligations</NavLink>}
           {show('authoring', canAuthor) && <NavLink to="/authoring/new">✎ Author contract</NavLink>}
           {show('drafts', canAuthor) && <NavLink to="/authoring/drafts">Drafting Queue</NavLink>}
           {show('reviews', canAuthor) && <NavLink to="/reviews">Reviews</NavLink>}

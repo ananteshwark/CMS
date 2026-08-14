@@ -61,6 +61,7 @@ _ADD_COLUMNS = [
     ("contract_milestones", "frequency", "VARCHAR(40)"),
     ("contract_milestones", "source_text", "TEXT"),
     ("contract_milestones", "ai_generated", "BOOLEAN DEFAULT FALSE"),
+    ("contract_milestones", "owner_user_id", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

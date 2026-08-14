@@ -612,7 +612,19 @@ export default function ContractDetail() {
                         {m.source_text && <div className="hint" title={m.source_text}>{m.source_text.slice(0, 120)}{m.source_text.length > 120 ? '…' : ''}</div>}
                       </td>
                       <td>{m.obligation_type ? <span className="badge">{m.obligation_type}</span> : '—'}</td>
-                      <td className="hint">{m.owner_party === 'us' ? 'Us' : m.owner_party === 'counterparty' ? 'Vendor' : m.owner_party === 'both' ? 'Both' : '—'}{m.frequency ? ` · ${m.frequency}` : ''}</td>
+                      <td className="hint">
+                        {canValidate ? (
+                          <select value={m.owner_user_id || ''} style={{ padding: '2px 4px', minWidth: 110 }}
+                            onChange={async (e) => {
+                              try { await api.patch(`/contracts/${srNo}/milestones/${m.id}`, { owner_user_id: e.target.value ? Number(e.target.value) : 0 }); api.get(`/contracts/${srNo}/milestones`).then(setMilestones) }
+                              catch (err) { setError(err.message) }
+                            }}>
+                            <option value="">{m.owner_party === 'us' ? 'Us' : m.owner_party === 'counterparty' ? 'Vendor' : m.owner_party === 'both' ? 'Both' : 'Unassigned'}</option>
+                            {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                          </select>
+                        ) : (m.owner_user_name || (m.owner_party === 'us' ? 'Us' : m.owner_party === 'counterparty' ? 'Vendor' : m.owner_party === 'both' ? 'Both' : '—'))}
+                        {m.frequency ? ` · ${m.frequency}` : ''}
+                      </td>
                       <td>{m.due_date || '—'} {m.overdue && <span className="badge REJECTED">overdue</span>}</td>
                       <td>{canValidate && <button className="danger" onClick={() => deleteMilestone(m.id)}>×</button>}</td>
                     </tr>

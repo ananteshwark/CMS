@@ -148,6 +148,10 @@ class MilestoneIn(BaseModel):
     title: str
     description: str | None = None
     due_date: date | None = None
+    obligation_type: str | None = None
+    owner_party: str | None = None
+    owner_user_id: int | None = None
+    frequency: str | None = None
 
 
 class MilestoneUpdate(BaseModel):
@@ -155,6 +159,10 @@ class MilestoneUpdate(BaseModel):
     description: str | None = None
     due_date: date | None = None
     status: str | None = None  # PENDING | DONE
+    obligation_type: str | None = None
+    owner_party: str | None = None
+    owner_user_id: int | None = None
+    frequency: str | None = None
 
 
 class ValidateRequest(ContractUpdate):
