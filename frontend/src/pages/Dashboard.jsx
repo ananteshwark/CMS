@@ -105,6 +105,31 @@ function SavedViews() {
   )
 }
 
+function MyTasks() {
+  const [tasks, setTasks] = useState([])
+  useEffect(() => { api.get('/tasks?mine=true&status=open').then((r) => setTasks(r.tasks)).catch(() => {}) }, [])
+  if (tasks.length === 0) return null
+  const today = new Date().toISOString().slice(0, 10)
+  return (
+    <div className="card">
+      <h3>My open tasks <span className="badge warn">{tasks.length}</span></h3>
+      <table className="grid">
+        <thead><tr><th>Task</th><th>Due</th><th>Priority</th></tr></thead>
+        <tbody>
+          {tasks.slice(0, 6).map((t) => (
+            <tr key={t.id}>
+              <td>{t.title}</td>
+              <td>{t.due_date ? (t.due_date < today ? <span className="badge REJECTED">{t.due_date}</span> : t.due_date) : '—'}</td>
+              <td>{t.priority === 'high' ? <span className="badge warn">high</span> : t.priority}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Link className="btn secondary" to="/tasks" style={{ marginTop: 8 }}>All tasks →</Link>
+    </div>
+  )
+}
+
 function Workload() {
   const [wl, setWl] = useState(null)
   useEffect(() => { api.get('/dashboard/workload').then(setWl).catch(() => {}) }, [])
@@ -209,6 +234,7 @@ export default function Dashboard() {
       </div>
       {includePending && <p className="hint">Figures include contracts still pending validation.</p>}
       <SavedViews />
+      <MyTasks />
       <Workload />
       <UpcomingMilestones />
       <ContractSearch />

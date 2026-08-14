@@ -219,6 +219,7 @@ export default function Layout({ children }) {
         <nav onClick={() => setNavOpen(false)}>
           {show('dashboard') && <NavLink to="/" end>Dashboard</NavLink>}
           {show('requests') && <NavLink to="/requests">Contract Requests</NavLink>}
+          {show('tasks') && <NavLink to="/tasks">My Tasks</NavLink>}
           {show('ingestion') && <NavLink to="/ingestion">Ingestion Log</NavLink>}
           {show('validation') && <NavLink to="/validation">Validation Queue</NavLink>}
           {show('duplicates') && <NavLink to="/duplicates">Duplicate Review</NavLink>}

@@ -75,7 +75,7 @@ function Thread({ r, onChange }) {
       ))}
       {!r.draft_finalized && (
         <div className="toolbar" style={{ margin: '6px 0 0' }}>
-          <input placeholder="Reply…" value={body} onChange={(e) => setBody(e.target.value)}
+          <input placeholder="Reply… (@name to notify someone)" value={body} onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') send() }} style={{ flex: 1 }} />
           <button className="secondary" disabled={busy || !body.trim()} onClick={send}>Reply</button>
         </div>

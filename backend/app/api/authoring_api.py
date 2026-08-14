@@ -1481,6 +1481,9 @@ def add_review_message(request_id: int, payload: dict, db: Session = Depends(get
     msg = DraftReviewMessage(review_request_id=req.id, user_id=user.id, body=body, created_at=utcnow())
     db.add(msg)
     draft = db.get(ContractDraft, req.draft_id)
+    # @mentions in the reply notify the named users.
+    from ..services.user_notifications import notify_mentions
+    notify_mentions(db, body, user, f"a review of “{draft.title if draft else 'a draft'}”", link="/reviews")
     # Notify the other participant.
     other = req.requested_by_id if user.id == req.reviewer_id else req.reviewer_id
     if other and other != user.id:

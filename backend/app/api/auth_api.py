@@ -122,6 +122,19 @@ def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return [user_out(u) for u in db.query(User).filter(User.deleted_at.is_(None)).all()]
 
 
+@router.get("/users-lite")
+def users_lite(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Active users (id + name only) for task-owner / @mention pickers. Available
+    to any signed-in user."""
+    rows = (
+        db.query(User)
+        .filter(User.is_active.is_(True), User.deleted_at.is_(None))
+        .order_by(User.name)
+        .all()
+    )
+    return [{"id": u.id, "name": u.name, "email": u.email} for u in rows]
+
+
 @router.get("/assignable-users")
 def assignable_users(db: Session = Depends(get_db), _: User = Depends(require_validator)):
     """Active users who can own/validate contracts (for the assignee picker).

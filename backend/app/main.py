@@ -32,6 +32,7 @@ from .api import (
     rules_api,
     saved_filters_api,
     settings_api,
+    tasks_api,
     tags_api,
     contract_action_api,
     vendor_api,
@@ -201,6 +202,7 @@ for router in (
     esign_api.router,
     internal_entities_api.router,
     requests_api.router,
+    tasks_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

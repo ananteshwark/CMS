@@ -461,6 +461,28 @@ class ContractRequest(Base):
     assigned_to: Mapped["User | None"] = relationship(foreign_keys=[assigned_to_id])
 
 
+class Task(Base):
+    """A lightweight to-do assigned to a user, optionally anchored to a contract or
+    draft — for cross-team coordination (Google-Docs-style task list)."""
+    __tablename__ = "tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(400))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    priority: Mapped[str] = mapped_column(String(10), default="normal")  # low|normal|high
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)  # open|done
+    entity_type: Mapped[str | None] = mapped_column(String(30), nullable=True)  # contract|contract_draft
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    owner: Mapped["User | None"] = relationship(foreign_keys=[owner_id])
+    created_by: Mapped["User | None"] = relationship(foreign_keys=[created_by_id])
+
+
 class SavedFilter(Base):
     """A named, per-user set of Contracts-list filter values, so users can
     save and re-apply their common views (e.g. "Legal expiring this quarter")."""
