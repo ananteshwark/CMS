@@ -79,25 +79,80 @@ def _get_draft(db, draft_id) -> ContractDraft:
 # Approval gates (Module F)
 # ---------------------------------------------------------------------------
 
-def required_gates(db, draft: ContractDraft) -> list[str]:
-    """Approval gates required before sending this draft for signature.
+def _stage_role(name: str):
+    """Map an approver-role name to a UserRole; default to APPROVER."""
+    from ..models import UserRole
+    try:
+        return UserRole(name)
+    except (ValueError, TypeError):
+        return UserRole.APPROVER
 
-    Per-department config overrides the global defaults: a department may force
-    the legal gate and/or set its own finance value threshold. NULL on the
-    department falls back to the global `approval_require_legal` /
-    `approval_value_threshold` settings.
+
+def _condition_applies(cond: dict, draft: ContractDraft) -> bool:
+    """Does this stage's condition apply to the draft?"""
+    ctype = (cond or {}).get("type", "always")
+    val = (cond or {}).get("value")
+    if ctype == "always":
+        return True
+    if ctype == "value_gte":
+        try:
+            return float((draft.fields or {}).get("contract_value") or 0) >= float(val or 0)
+        except (TypeError, ValueError):
+            return False
+    if ctype == "contract_type":
+        return (draft.contract_type or (draft.fields or {}).get("contract_type")) == val
+    if ctype == "department":
+        try:
+            return draft.department_id == int(val)
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
+def _policy_stages(db) -> list[dict] | None:
+    """Parse the configurable approval policy setting, or None if unset/invalid."""
+    import json
+    raw = get_setting(db, "approval_policy")
+    if not raw or not raw.strip():
+        return None
+    try:
+        stages = json.loads(raw)
+        return stages if isinstance(stages, list) and stages else None
+    except (ValueError, TypeError):
+        return None
+
+
+def required_stages(db, draft: ContractDraft) -> list[dict]:
+    """The ordered approval stages that apply to this draft.
+
+    Uses the configurable `approval_policy` when set (conditional, ordered,
+    role-based stages); otherwise falls back to the legacy legal/finance gates
+    (with per-department overrides) so existing installs behave unchanged.
     """
+    policy = _policy_stages(db)
+    if policy is not None:
+        stages = []
+        for i, s in enumerate(policy):
+            if not isinstance(s, dict):
+                continue
+            if _condition_applies(s.get("condition") or {"type": "always"}, draft):
+                stages.append({
+                    "key": s.get("key") or f"stage{i+1}",
+                    "name": s.get("name") or (s.get("key") or f"Stage {i+1}"),
+                    "approver_role": (s.get("approver_role") or "APPROVER").upper(),
+                    "order": int(s.get("order", i + 1)),
+                    "sla_days": s.get("sla_days"),
+                })
+        stages.sort(key=lambda s: s["order"])
+        return stages
+
+    # ---- Legacy fallback: legal + finance gates from settings/department ----
     from ..models import Department
-
     dept = db.get(Department, draft.department_id) if draft.department_id else None
-
-    # Legal gate: department override, else global setting.
     if dept is not None and dept.approval_require_legal is not None:
         require_legal = bool(dept.approval_require_legal)
     else:
         require_legal = get_setting(db, "approval_require_legal") == "true"
-
-    # Finance threshold: department override, else global setting.
     if dept is not None and dept.approval_value_threshold is not None:
         threshold = float(dept.approval_value_threshold)
     else:
@@ -105,30 +160,49 @@ def required_gates(db, draft: ContractDraft) -> list[str]:
             threshold = float(get_setting(db, "approval_value_threshold") or 0)
         except ValueError:
             threshold = 0
-
-    gates = []
+    stages = []
     if require_legal:
-        gates.append("legal")
+        stages.append({"key": "legal", "name": "Legal review", "approver_role": "LEGAL", "order": 1, "sla_days": None})
     value = (draft.fields or {}).get("contract_value")
     if threshold and value is not None:
         try:
             if float(value) >= threshold:
-                gates.append("finance")
+                stages.append({"key": "finance", "name": "Finance sign-off", "approver_role": "APPROVER", "order": 2, "sla_days": None})
         except (TypeError, ValueError):
             pass
-    return gates
+    return stages
+
+
+def required_gates(db, draft: ContractDraft) -> list[str]:
+    """Backward-compatible list of gate keys (derived from the stage policy)."""
+    return [s["key"] for s in required_stages(db, draft)]
 
 
 def _approvals_state(db, draft: ContractDraft) -> dict:
-    gates = required_gates(db, draft)
+    stages = required_stages(db, draft)
     rows = db.query(Approval).filter(Approval.draft_id == draft.id).all()
     by_gate = {a.gate: a for a in rows}
     out = []
-    for g in gates:
-        a = by_gate.get(g)
-        out.append({"gate": g, "status": a.status.value if a else "PENDING",
-                    "approval_id": a.id if a else None,
-                    "reason": a.reason if a else None})
+    prior_all_approved = True  # sequential: a stage is active only once lower orders pass
+    last_order = None
+    for s in stages:
+        a = by_gate.get(s["key"])
+        status = a.status.value if a else "PENDING"
+        # New order band starts: recompute whether everything before it is approved.
+        if last_order is not None and s["order"] > last_order:
+            prior_all_approved = all(
+                (by_gate.get(x["key"]).status.value if by_gate.get(x["key"]) else "PENDING") == "APPROVED"
+                for x in stages if x["order"] < s["order"]
+            )
+        last_order = s["order"]
+        out.append({
+            "gate": s["key"], "name": s["name"], "order": s["order"],
+            "approver_role": s["approver_role"], "sla_days": s.get("sla_days"),
+            "status": status, "approval_id": a.id if a else None,
+            "reason": a.reason if a else None,
+            "requested": a is not None,
+            "active": prior_all_approved,  # can be decided now (sequential)
+        })
     satisfied = all(x["status"] == "APPROVED" for x in out)
     return {"required": out, "satisfied": satisfied}
 
@@ -154,13 +228,18 @@ def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
     return {"approval_id": appr.id, "status": "PENDING"}
 
 
-def _notify_approvers(db, draft: ContractDraft, gate: str, requested_by: User) -> None:
-    """In-app + email notify the users who can decide this gate: Legal for the
-    legal gate, Approver for finance/other gates (Admins are always included)."""
+def _notify_approvers(db, draft: ContractDraft, gate: str, requested_by: User,
+                      role_name: str | None = None) -> None:
+    """In-app + email notify the users who can decide this gate. The stage's
+    approver role (or, legacy, Legal for the legal gate / Approver otherwise) plus
+    Admins are notified."""
     from ..models import UserRole
     from ..services.user_notifications import create_notification
 
-    roles = [UserRole.ADMIN, UserRole.LEGAL] if gate == "legal" else [UserRole.ADMIN, UserRole.APPROVER]
+    if role_name:
+        roles = [UserRole.ADMIN, _stage_role(role_name)]
+    else:
+        roles = [UserRole.ADMIN, UserRole.LEGAL] if gate == "legal" else [UserRole.ADMIN, UserRole.APPROVER]
     approvers = (
         db.query(User)
         .filter(User.role.in_(roles), User.is_active.is_(True), User.deleted_at.is_(None))
@@ -193,6 +272,29 @@ def _notify_approvers(db, draft: ContractDraft, gate: str, requested_by: User) -
             pass
 
 
+@router.post("/drafts/{draft_id}/request-approvals")
+def request_all_approvals(draft_id: int, db: Session = Depends(get_db),
+                          user: User = Depends(require_author)):
+    """Kick off every approval stage that applies to this draft (creating the ones
+    that don't exist yet) and notify each stage's approver role."""
+    draft = _get_draft(db, draft_id)
+    stages = required_stages(db, draft)
+    existing = {a.gate for a in db.query(Approval).filter(Approval.draft_id == draft_id).all()}
+    created = 0
+    for s in stages:
+        if s["key"] in existing:
+            continue
+        db.add(Approval(draft_id=draft_id, gate=s["key"], status=ApprovalStatus.PENDING))
+        db.flush()
+        _notify_approvers(db, draft, s["key"], requested_by=user, role_name=s["approver_role"])
+        created += 1
+    if created:
+        log_action(db, "contract_draft", draft_id, "REQUEST_APPROVALS", user_id=user.id,
+                   new_value=f"{created} stage(s)")
+    db.commit()
+    return _approvals_state(db, draft)
+
+
 @router.post("/approvals/{approval_id}/decide")
 def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = Depends(get_db),
                     user: User = Depends(require_author)):
@@ -201,16 +303,19 @@ def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = D
         raise HTTPException(404, "Approval not found")
     if payload.status not in ("APPROVED", "REJECTED"):
         raise HTTPException(400, "status must be APPROVED or REJECTED")
-    # Gate-specific authority: the legal gate is decided by Legal/Admin, the
-    # finance/value/other gates by Approver/Admin.
     from ..models import UserRole
-    if appr.gate == "legal":
-        allowed = (UserRole.ADMIN, UserRole.LEGAL)
-    else:
-        allowed = (UserRole.ADMIN, UserRole.APPROVER)
-    if user.role not in allowed:
-        raise HTTPException(403, f"The {appr.gate} approval gate must be decided by "
-                                 f"{'Legal' if appr.gate == 'legal' else 'an Approver'}.")
+    from ..auth import user_roles
+    draft0 = db.get(ContractDraft, appr.draft_id)
+    # Find this gate's stage in the (policy or legacy) approval workflow to get its
+    # required approver role and whether it's active yet under sequential ordering.
+    stage = next((s for s in _approvals_state(db, draft0)["required"] if s["gate"] == appr.gate), None) if draft0 else None
+    role_name = (stage or {}).get("approver_role", "APPROVER")
+    allowed = {UserRole.ADMIN, UserRole.SUPER_ADMIN, _stage_role(role_name)}
+    if user_roles(user).isdisjoint(allowed):
+        raise HTTPException(403, f"The “{(stage or {}).get('name', appr.gate)}” approval must be "
+                                 f"decided by {role_name.title()} (or an admin).")
+    if payload.status == "APPROVED" and stage is not None and not stage.get("active", True):
+        raise HTTPException(409, "An earlier approval stage is still pending — approve those first.")
     appr.status = ApprovalStatus(payload.status)
     appr.approver_id = user.id
     appr.reason = payload.reason

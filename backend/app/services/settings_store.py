@@ -132,6 +132,11 @@ DEFAULTS = {
     # above a contract-value threshold, before sending for signature.
     "approval_require_legal": "false",
     "approval_value_threshold": "0",      # 0 = no finance gate
+    # Configurable multi-stage approval policy (JSON list of stages). Empty = use
+    # the legacy legal/finance gates above. Each stage:
+    #   {key,name,approver_role,order,condition:{type,value},sla_days}
+    # condition.type ∈ always | value_gte | contract_type | department.
+    "approval_policy": "",
     # Require the approval gates to be satisfied before a draft may be shared
     # externally (not only before signature).
     "require_approval_before_share": "false",

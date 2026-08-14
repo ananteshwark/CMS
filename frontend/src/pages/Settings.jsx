@@ -239,6 +239,67 @@ function ModelSelect({ options, value, onChange }) {
   )
 }
 
+const APPROVER_ROLES = ['LEGAL', 'APPROVER', 'ADMIN', 'VALIDATOR']
+const COND_TYPES = [
+  ['always', 'Always'], ['value_gte', 'Value ≥'], ['contract_type', 'Contract type ='], ['department', 'Department id ='],
+]
+
+// Editor for the configurable multi-stage approval workflow. Serializes to the
+// `approval_policy` JSON setting; empty = legacy legal/finance gates.
+function ApprovalWorkflowEditor({ value, onChange }) {
+  let stages = []
+  try { stages = value ? JSON.parse(value) : [] } catch { stages = [] }
+  if (!Array.isArray(stages)) stages = []
+  const push = (next) => onChange(next.length ? JSON.stringify(next) : '')
+  const update = (i, patch) => push(stages.map((s, j) => (j === i ? { ...s, ...patch } : s)))
+  const add = () => push([...stages, {
+    key: `stage${stages.length + 1}`, name: `Stage ${stages.length + 1}`,
+    approver_role: 'APPROVER', order: stages.length + 1, condition: { type: 'always' }, sla_days: null,
+  }])
+  const remove = (i) => push(stages.filter((_, j) => j !== i))
+
+  return (
+    <div style={{ marginTop: 14, borderTop: '1px solid var(--border, #e6ebf0)', paddingTop: 12 }}>
+      <h4 style={{ margin: '0 0 4px' }}>Approval workflow (multi-stage)</h4>
+      <p className="hint">
+        Ordered, conditional, role-based approval stages required before signature. Same order number = parallel;
+        lower order runs first. Leave empty to use the simple Legal/Finance gates above.
+      </p>
+      {stages.length > 0 && (
+        <table className="grid">
+          <thead><tr><th>Stage name</th><th>Approver role</th><th>Order</th><th>Applies when</th><th>SLA days</th><th></th></tr></thead>
+          <tbody>
+            {stages.map((s, i) => (
+              <tr key={i}>
+                <td><input value={s.name || ''} onChange={(e) => update(i, { name: e.target.value, key: (e.target.value || `stage${i + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '_') })} /></td>
+                <td><select value={s.approver_role || 'APPROVER'} onChange={(e) => update(i, { approver_role: e.target.value })}>
+                  {APPROVER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</select></td>
+                <td><input type="number" min="1" style={{ maxWidth: 70 }} value={s.order ?? i + 1} onChange={(e) => update(i, { order: Number(e.target.value) })} /></td>
+                <td><div className="toolbar" style={{ margin: 0 }}>
+                  <select value={(s.condition || {}).type || 'always'} onChange={(e) => update(i, { condition: { type: e.target.value, value: (s.condition || {}).value } })}>
+                    {COND_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                  {(s.condition || {}).type && (s.condition.type !== 'always') && (
+                    <input style={{ maxWidth: 120 }} value={(s.condition || {}).value ?? ''}
+                      onChange={(e) => update(i, { condition: { type: s.condition.type, value: e.target.value } })}
+                      placeholder={s.condition.type === 'value_gte' ? 'amount' : s.condition.type === 'department' ? 'dept id' : 'e.g. MSA'} />
+                  )}
+                </div></td>
+                <td><input type="number" min="0" style={{ maxWidth: 70 }} value={s.sla_days ?? ''} onChange={(e) => update(i, { sla_days: e.target.value === '' ? null : Number(e.target.value) })} /></td>
+                <td><button className="danger" onClick={() => remove(i)}>×</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="toolbar" style={{ marginTop: 8 }}>
+        <button className="secondary" onClick={add}>+ Add stage</button>
+        <span className="hint">Remember to Save settings below.</span>
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
   const [values, setValues] = useState(null)
   const [prompts, setPrompts] = useState([])
@@ -903,6 +964,9 @@ export default function SettingsPage() {
               </select>
             </div>
           </div>
+          <ApprovalWorkflowEditor value={values.approval_policy || ''}
+            onChange={(v) => setValues({ ...values, approval_policy: v })} />
+          <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save settings</button></div>
           <div style={{ marginTop: 10 }}>
             <label>Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
             <input value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />

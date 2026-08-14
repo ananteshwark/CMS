@@ -695,6 +695,10 @@ export default function AuthoringWorkspace() {
     try { await api.post(`/esign/drafts/${id}/request-approval?gate=${gate}`); api.get(`/esign/drafts/${id}/approvals`).then(setApprovals) }
     catch (e) { setError(e.message) }
   }
+  async function requestAllApprovals() {
+    try { setApprovals(await api.post(`/esign/drafts/${id}/request-approvals`)) }
+    catch (e) { setError(e.message) }
+  }
   async function decideApproval(approvalId, status) {
     let reason = null
     if (status === 'REJECTED') { reason = prompt('Reason:'); if (!reason) return }
@@ -1077,17 +1081,28 @@ export default function AuthoringWorkspace() {
             <h3>Send for signature</h3>
             {approvals && approvals.required.length > 0 && (
               <div className="card" style={{ background: approvals.satisfied ? '#f2f8f2' : '#fff6f4' }}>
-                <strong>Approval gates</strong>
+                <div className="toolbar" style={{ margin: 0 }}>
+                  <strong>Approval workflow</strong>
+                  <span className="spacer" />
+                  {!approvals.required.every((g) => g.requested) && (
+                    <button className="secondary" onClick={requestAllApprovals}>Request all</button>
+                  )}
+                </div>
                 <table className="grid" style={{ marginTop: 6 }}>
                   <tbody>
                     {approvals.required.map((g) => (
                       <tr key={g.gate}>
-                        <td>{g.gate}</td>
+                        <td>
+                          {g.order != null && <span className="hint" style={{ marginRight: 6 }}>#{g.order}</span>}
+                          {g.name || g.gate}
+                          {g.approver_role && <span className="hint"> · {g.approver_role.toLowerCase()}</span>}
+                          {!g.active && g.status === 'PENDING' && <span className="hint"> · waiting on earlier stage</span>}
+                        </td>
                         <td><span className={`badge ${g.status === 'APPROVED' ? 'VALIDATED' : g.status === 'REJECTED' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>{g.status}</span></td>
                         <td>
                           {g.status === 'PENDING' && !g.approval_id && <button className="secondary" onClick={() => requestApproval(g.gate)}>Request</button>}
                           {g.status === 'PENDING' && g.approval_id && <>
-                            <button className="secondary" onClick={() => decideApproval(g.approval_id, 'APPROVED')}>Approve</button>
+                            <button className="secondary" disabled={!g.active} title={g.active ? '' : 'An earlier stage must be approved first'} onClick={() => decideApproval(g.approval_id, 'APPROVED')}>Approve</button>
                             <button className="danger" onClick={() => decideApproval(g.approval_id, 'REJECTED')}>Reject</button>
                           </>}
                         </td>
