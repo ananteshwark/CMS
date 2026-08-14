@@ -346,6 +346,10 @@ export default function ContractForm({
         <Field contract={contract} field="contract_value" label="Contract Value" threshold={threshold}>
           <input type="number" step="0.01" value={form.contract_value ?? ''} onChange={set('contract_value')} />
         </Field>
+        <label>Negotiated savings
+          <input type="number" step="0.01" value={form.savings_amount ?? ''} onChange={set('savings_amount')}
+            placeholder="optional" />
+        </label>
         <Field contract={contract} field="currency" label="Currency" threshold={threshold}>
           <select value={form.currency || 'INR'} onChange={set('currency')}>
             {!currencyOptions.includes('INR') && <option value="INR">INR</option>}

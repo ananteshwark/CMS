@@ -131,6 +131,8 @@ export default function ContractDetail() {
   const [thread, setThread] = useState(null)
   const [milestones, setMilestones] = useState([])
   const [newMs, setNewMs] = useState({ title: '', due_date: '' })
+  const [payments, setPayments] = useState([])
+  const [newPay, setNewPay] = useState({ description: '', amount: '', due_date: '', po_reference: '' })
   const [group, setGroup] = useState(null)
   const [linkSr, setLinkSr] = useState('')
 
@@ -159,7 +161,28 @@ export default function ContractDetail() {
     api.get(`/contracts/${srNo}/thread`).then(setThread).catch(() => {})
     api.get(`/contracts/${srNo}/group`).then(setGroup).catch(() => {})
     api.get(`/contracts/${srNo}/milestones`).then(setMilestones).catch(() => {})
+    api.get(`/payments?contract_id=${srNo}`).then((r) => setPayments(r.payments)).catch(() => {})
   }, [srNo])
+
+  const loadPayments = () => api.get(`/payments?contract_id=${srNo}`).then((r) => setPayments(r.payments)).catch(() => {})
+  async function addPayment() {
+    if (!newPay.amount && !newPay.description.trim()) return
+    setError(null)
+    try {
+      await api.post('/payments', {
+        contract_id: Number(srNo), description: newPay.description.trim() || null,
+        amount: newPay.amount ? Number(newPay.amount) : null,
+        due_date: newPay.due_date || null, po_reference: newPay.po_reference.trim() || null,
+      })
+      setNewPay({ description: '', amount: '', due_date: '', po_reference: '' }); loadPayments()
+    } catch (e) { setError(e.message) }
+  }
+  async function setPaymentStatus(p, status) {
+    try { await api.patch(`/payments/${p.id}`, { status }); loadPayments() } catch (e) { setError(e.message) }
+  }
+  async function deletePayment(id) {
+    try { await api.del(`/payments/${id}`); loadPayments() } catch (e) { setError(e.message) }
+  }
 
   async function addMilestone() {
     if (!newMs.title.trim()) return
@@ -477,6 +500,7 @@ export default function ContractDetail() {
               <F label="Department" value={c.department_name} />
               <F label="PO number" value={c.po_number} />
               <F label="Value" value={c.contract_value != null ? `${c.currency} ${c.contract_value.toLocaleString('en-IN')}` : null} />
+              <F label="Negotiated savings" value={c.savings_amount != null ? `${c.currency} ${c.savings_amount.toLocaleString('en-IN')}` : null} />
               <F label="IKS signing authority" value={c.iks_signing_authority} />
               <F label="Vendor signing authority" value={c.vendor_signing_authority} />
               <F label="Contract service" value={c.contract_service} />
@@ -637,6 +661,45 @@ export default function ContractDetail() {
                 <input placeholder="New obligation / milestone…" value={newMs.title} onChange={(e) => setNewMs({ ...newMs, title: e.target.value })} />
                 <input type="date" value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
                 <button disabled={!newMs.title.trim()} onClick={addMilestone}>Add</button>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>Payment schedule &amp; spend</h3>
+            {payments.length === 0 && <p className="hint">No payment lines yet.</p>}
+            {payments.length > 0 && (
+              <table className="grid">
+                <thead><tr><th>Description</th><th>Amount</th><th>Due</th><th>PO / Invoice</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  {payments.map((p) => (
+                    <tr key={p.id}>
+                      <td>{p.description || '—'}</td>
+                      <td>{p.amount != null ? `${p.currency} ${p.amount.toLocaleString('en-IN')}` : '—'}</td>
+                      <td>{p.overdue ? <span className="badge REJECTED">{p.due_date}</span> : (p.due_date || '—')}</td>
+                      <td className="hint">{p.po_reference || '—'}{p.invoice_reference ? ` / ${p.invoice_reference}` : ''}</td>
+                      <td>
+                        {canValidate ? (
+                          <select value={p.status} style={{ padding: '2px 4px' }} onChange={(e) => setPaymentStatus(p, e.target.value)}>
+                            <option value="SCHEDULED">Scheduled</option>
+                            <option value="INVOICED">Invoiced</option>
+                            <option value="PAID">Paid</option>
+                          </select>
+                        ) : <span className={`badge ${p.status === 'PAID' ? 'VALIDATED' : p.status === 'INVOICED' ? 'warn' : ''}`}>{p.status}</span>}
+                      </td>
+                      <td>{canValidate && <button className="danger" onClick={() => deletePayment(p.id)}>×</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {canValidate && (
+              <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <input placeholder="Description / milestone…" value={newPay.description} onChange={(e) => setNewPay({ ...newPay, description: e.target.value })} style={{ flex: 2, minWidth: 160 }} />
+                <input type="number" placeholder="Amount" value={newPay.amount} onChange={(e) => setNewPay({ ...newPay, amount: e.target.value })} style={{ maxWidth: 120 }} />
+                <input type="date" value={newPay.due_date} onChange={(e) => setNewPay({ ...newPay, due_date: e.target.value })} />
+                <input placeholder="PO ref" value={newPay.po_reference} onChange={(e) => setNewPay({ ...newPay, po_reference: e.target.value })} style={{ maxWidth: 110 }} />
+                <button onClick={addPayment}>Add</button>
               </div>
             )}
           </div>

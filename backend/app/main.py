@@ -27,6 +27,7 @@ from .api import (
     ingestion_api,
     notifications_api,
     obligations_api,
+    payments_api,
     reports_api,
     repository_ai_api,
     retention_api,
@@ -207,6 +208,7 @@ for router in (
     tasks_api.router,
     repository_ai_api.router,
     obligations_api.router,
+    payments_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

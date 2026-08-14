@@ -287,6 +287,9 @@ class Contract(Base):
     ai_key_terms: Mapped[list | None] = mapped_column(JSON, nullable=True)
     ai_indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Negotiated savings captured for this contract (initial vs final), for the
+    # spend-under-management / savings report (G12).
+    savings_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
 
     # Validation
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -414,6 +417,34 @@ class ContractMilestone(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     owner_user: Mapped["User | None"] = relationship("User", foreign_keys=[owner_user_id])
+    contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
+
+
+class PaymentStatus(str, enum.Enum):
+    SCHEDULED = "SCHEDULED"
+    INVOICED = "INVOICED"
+    PAID = "PAID"
+
+
+class PaymentScheduleItem(Base):
+    """A scheduled payment / milestone-billing line for a contract, tracked from
+    scheduled → invoiced → paid with PO and invoice references, for spend and
+    cash-flow reporting (G12)."""
+    __tablename__ = "payment_schedule_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    description: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    due_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
+    amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    po_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    invoice_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    status: Mapped[PaymentStatus] = mapped_column(Enum(PaymentStatus), default=PaymentStatus.SCHEDULED)
+    paid_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
 
 

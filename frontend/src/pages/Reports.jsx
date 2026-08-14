@@ -65,6 +65,32 @@ function CycleTime({ cycle }) {
   )
 }
 
+function SpendSummary({ summary }) {
+  if (!summary || summary.by_currency.length === 0) return null
+  const fmt = (cur, n) => `${cur} ${Number(n).toLocaleString('en-IN')}`
+  return (
+    <div className="card">
+      <h3>Spend under management <span className="hint">— {summary.active_contracts} active contract(s)</span></h3>
+      <table className="grid">
+        <thead><tr><th>Currency</th><th>Under management</th><th>Paid</th><th>Invoiced</th><th>Scheduled</th><th>Outstanding</th><th>Savings</th></tr></thead>
+        <tbody>
+          {summary.by_currency.map((b) => (
+            <tr key={b.currency}>
+              <td><strong>{b.currency}</strong></td>
+              <td>{fmt(b.currency, b.spend_under_management)}</td>
+              <td>{fmt(b.currency, b.paid)}</td>
+              <td>{fmt(b.currency, b.invoiced)}</td>
+              <td>{fmt(b.currency, b.scheduled)}</td>
+              <td>{fmt(b.currency, b.outstanding)}</td>
+              <td className={b.savings > 0 ? 'stat-good' : undefined}>{fmt(b.currency, b.savings)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function Reports() {
   const [departments, setDepartments] = useState([])
   const [spend, setSpend] = useState([])
@@ -75,6 +101,7 @@ export default function Reports() {
   const [q, setQ] = useState('')
   const [search, setSearch] = useState(null)
   const [cycle, setCycle] = useState(null)
+  const [spendSummary, setSpendSummary] = useState(null)
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -83,6 +110,7 @@ export default function Reports() {
     api.get('/reports/value-analytics').then(setAnalytics).catch(() => {})
     api.get('/reports/vendor-concentration').then(setConc).catch(() => {})
     api.get('/reports/cycle-time').then(setCycle).catch(() => {})
+    api.get('/payments/summary').then(setSpendSummary).catch(() => {})
   }, [])
 
   async function doSearch(e) {
@@ -98,6 +126,7 @@ export default function Reports() {
       {error && <div className="error">{error}</div>}
 
       {cycle && <CycleTime cycle={cycle} />}
+      {spendSummary && <SpendSummary summary={spendSummary} />}
 
       <div className="card">
         <h3>Global search</h3>

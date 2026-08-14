@@ -99,6 +99,7 @@ class ContractUpdate(BaseModel):
     department_id: int | None = None
     po_number: str | None = None
     contract_value: float | None = None
+    savings_amount: float | None = None
     currency: str | None = None
     iks_signing_authority: str | None = None
     vendor_signing_authority: str | None = None
