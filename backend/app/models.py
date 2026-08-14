@@ -320,6 +320,11 @@ class Contract(Base):
     custom_fields: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Legal hold (G16): when set, the record is locked from edit and exempt from
     # deletion / purge until released by Legal or an admin.
+    # Playbook risk (F5): scored against Legal's playbook and persisted so it can
+    # be filtered, reported, trended and used as an approval gate.
+    risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    risk_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    risk_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     legal_hold: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     legal_hold_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     legal_hold_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

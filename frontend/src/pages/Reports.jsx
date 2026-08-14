@@ -163,6 +163,41 @@ export default function Reports() {
                 ))}
               </>
             )}
+            {(search.drafts || []).length > 0 && (
+              <>
+                <h4>Drafts ({search.drafts.length})</h4>
+                <ul>{search.drafts.map((d) => (
+                  <li key={d.id}>
+                    <Link to={`/authoring/drafts/${d.id}`}>{d.title || `Draft #${d.id}`}</Link>
+                    <span className="hint"> · {d.contract_type || '—'} · {d.status}</span>
+                  </li>
+                ))}</ul>
+              </>
+            )}
+            {(search.clauses || []).length > 0 && (
+              <>
+                <h4>Clauses ({search.clauses.length})</h4>
+                {search.clauses.map((cl) => (
+                  <div key={cl.id} style={{ marginBottom: 8 }}>
+                    <Link to="/authoring/clauses"><strong>{cl.clause_type}</strong></Link>
+                    <span className="hint"> · {cl.label}</span>
+                    {cl.playbook_tier && <span className="badge" style={{ marginLeft: 4 }}>{cl.playbook_tier}</span>}
+                    <div className="snippet">{cl.snippet}</div>
+                  </div>
+                ))}
+              </>
+            )}
+            {(search.obligations || []).length > 0 && (
+              <>
+                <h4>Obligations ({search.obligations.length})</h4>
+                <ul>{search.obligations.map((o) => (
+                  <li key={o.id}>
+                    <Link to={`/contracts/${o.contract_id}`}>{o.title}</Link>
+                    <span className="hint"> · #{o.contract_id} · {o.obligation_type || '—'} · due {o.due_date || '—'}</span>
+                  </li>
+                ))}</ul>
+              </>
+            )}
           </>
         )}
       </div>

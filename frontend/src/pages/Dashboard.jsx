@@ -182,6 +182,81 @@ function UpcomingMilestones() {
   )
 }
 
+// F3: obligations, playbook risk and spend — four phases of work that were
+// previously invisible from the landing page.
+function PortfolioPanel({ data }) {
+  const ob = data.obligations
+  const risk = data.risk
+  const spend = data.spend
+  if (!ob && !risk && !spend) return null
+  const money = (n) => Number(n || 0).toLocaleString('en-IN')
+
+  return (
+    <div className="split">
+      {ob && (
+        <div className="pane card">
+          <h3>Obligations</h3>
+          <div className="statgrid">
+            <div className="stat">
+              <div className="num"><Link to="/obligations?status=PENDING">{ob.open}</Link></div>
+              <div className="label">Open</div>
+            </div>
+            <div className="stat">
+              <div className="num" style={ob.overdue ? { color: 'var(--danger, #b5361f)' } : undefined}>
+                <Link to="/obligations?overdue=true">{ob.overdue}</Link>
+              </div>
+              <div className="label">Overdue</div>
+            </div>
+            <div className="stat">
+              <div className="num">{ob.due_30}</div>
+              <div className="label">Due in 30 days</div>
+            </div>
+          </div>
+          {(ob.by_type || []).length > 0 && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              {ob.by_type.map((t) => `${t.type} ${t.count}`).join(' · ')}
+            </p>
+          )}
+        </div>
+      )}
+
+      {risk && (
+        <div className="pane card">
+          <h3>Playbook risk</h3>
+          <div className="statgrid">
+            <div className="stat">
+              <div className="num"><Link to="/contracts?risk_level=high">{risk.high}</Link></div>
+              <div className="label">High risk</div>
+            </div>
+            <div className="stat">
+              <div className="num"><Link to="/contracts?risk_level=medium">{risk.medium}</Link></div>
+              <div className="label">Medium</div>
+            </div>
+            <div className="stat">
+              <div className="num"><Link to="/contracts?risk_level=low">{risk.low}</Link></div>
+              <div className="label">Low</div>
+            </div>
+            <div className="stat">
+              <div className="num"><Link to="/contracts?legal_hold=true">{risk.legal_hold}</Link></div>
+              <div className="label">On legal hold</div>
+            </div>
+          </div>
+          {risk.unscored > 0 && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              {risk.unscored} contract(s) not yet scored — run a batch score from a contract page.
+            </p>
+          )}
+          {spend && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              Spend under management: <strong>{spend.base_currency} {money(spend.under_management)}</strong>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -234,6 +309,7 @@ export default function Dashboard() {
       </div>
       {includePending && <p className="hint">Figures include contracts still pending validation.</p>}
       <SavedViews />
+      <PortfolioPanel data={data} />
       <MyTasks />
       <Workload />
       <UpcomingMilestones />

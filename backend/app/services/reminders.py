@@ -310,5 +310,13 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
         if days_remaining < 0 and contract.lifecycle_status == LifecycleStatus.ACTIVE:
             contract.lifecycle_status = LifecycleStatus.EXPIRED
     db.commit()
+
+    # Obligation reminders (F2): the register's due dates chase themselves too.
+    try:
+        from .obligation_reminders import run_obligation_reminders
+        run_obligation_reminders(db, today)
+    except Exception:
+        log.exception("Obligation reminder run failed")
+
     log.info("Daily reminder run for %s: %d contract(s) reminded", today, fired)
     return fired

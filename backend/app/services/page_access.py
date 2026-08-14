@@ -20,8 +20,13 @@ PAGES: list[dict] = [
     {"key": "validation", "label": "Validation Queue"},
     {"key": "duplicates", "label": "Duplicate Review"},
     {"key": "contracts", "label": "Contracts"},
+    {"key": "repository_ai", "label": "Repository AI"},
+    {"key": "obligations", "label": "Obligations"},
+    {"key": "requests", "label": "Contract Requests"},
+    {"key": "tasks", "label": "My Tasks"},
     {"key": "authoring", "label": "Author contract"},
     {"key": "drafts", "label": "Drafting Queue"},
+    {"key": "reviews", "label": "Reviews"},
     {"key": "templates", "label": "Templates"},
     {"key": "clauses", "label": "Clause Library"},
     {"key": "redline", "label": "Redline Inbox"},
@@ -29,6 +34,7 @@ PAGES: list[dict] = [
     {"key": "vendors", "label": "Vendors"},
     {"key": "rules", "label": "Reminder Rules"},
     {"key": "reports", "label": "Reports"},
+    {"key": "report_builder", "label": "Report Builder"},
     {"key": "audit", "label": "Audit Log"},
     {"key": "retention", "label": "Data Retention"},
     {"key": "settings", "label": "Admin Settings"},
@@ -44,8 +50,13 @@ _ADMIN = ["ADMIN"]
 DEFAULT_ACCESS: dict[str, list[str]] = {
     "dashboard": _ALL, "ingestion": _ALL, "validation": _ALL, "duplicates": _ALL,
     "contracts": _ALL, "vendors": _ALL, "rules": _ALL, "reports": _ALL,
+    # Everyone can raise a request, track their own tasks, and search the
+    # repository; obligations are read-only for viewers via the page's own RBAC.
+    "requests": _ALL, "tasks": _ALL, "obligations": _ALL, "repository_ai": _ALL,
     "authoring": _AUTHOR, "drafts": _AUTHOR, "templates": _AUTHOR, "clauses": _AUTHOR,
-    "redline": _AUTHOR, "signatures": _AUTHOR,
+    "redline": _AUTHOR, "signatures": _AUTHOR, "reviews": _AUTHOR,
+    # Report definitions shape what leadership sees — keep authoring of them tighter.
+    "report_builder": ["ADMIN", "VALIDATOR", "LEGAL", "APPROVER"],
     "audit": _ADMIN, "retention": _ADMIN, "settings": _ADMIN,
 }
 

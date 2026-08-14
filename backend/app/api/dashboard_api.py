@@ -214,4 +214,75 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
         "expiry_by_month": expiry_by_month,
         "recent_ingestion": [ingestion_out(f) for f in recent_ingestion],
         "failed_extractions": [ingestion_out(f) for f in failed],
+        # F3: four phases of work were invisible here. Surface the live state of
+        # obligations, playbook risk and spend alongside the ingestion view.
+        "obligations": _obligation_summary(db, today),
+        "risk": _risk_summary(db, statuses),
+        "spend": _spend_summary(db, statuses),
     }
+
+
+def _obligation_summary(db: Session, today: date) -> dict:
+    from ..models import ContractMilestone, MilestoneStatus
+    rows = (
+        db.query(ContractMilestone)
+        .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
+        .filter(ContractMilestone.deleted_at.is_(None), Contract.deleted_at.is_(None))
+        .all()
+    )
+    open_rows = [m for m in rows if m.status == MilestoneStatus.PENDING]
+    overdue = [m for m in open_rows if m.due_date and m.due_date < today]
+    due_30 = [m for m in open_rows
+              if m.due_date and today <= m.due_date <= today + timedelta(days=30)]
+    by_type: dict[str, int] = {}
+    for m in open_rows:
+        by_type[m.obligation_type or "other"] = by_type.get(m.obligation_type or "other", 0) + 1
+    return {
+        "open": len(open_rows), "done": len(rows) - len(open_rows),
+        "overdue": len(overdue), "due_30": len(due_30),
+        "by_type": [{"type": k, "count": v}
+                    for k, v in sorted(by_type.items(), key=lambda x: -x[1])[:6]],
+    }
+
+
+def _risk_summary(db: Session, statuses) -> dict:
+    rows = (
+        db.query(Contract.risk_level, func.count(Contract.sr_no))
+        .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
+                Contract.risk_level.isnot(None))
+        .group_by(Contract.risk_level)
+        .all()
+    )
+    counts = {lvl: n for lvl, n in rows}
+    unscored = (
+        db.query(Contract)
+        .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
+                Contract.risk_scored_at.is_(None))
+        .count()
+    )
+    on_hold = (
+        db.query(Contract)
+        .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
+                Contract.legal_hold.is_(True))
+        .count()
+    )
+    return {"high": counts.get("high", 0), "medium": counts.get("medium", 0),
+            "low": counts.get("low", 0), "unscored": unscored, "legal_hold": on_hold}
+
+
+def _spend_summary(db: Session, statuses) -> dict:
+    from ..services.fx import base_currency, rate_map, to_base
+    rates = rate_map(db)
+    rows = (
+        db.query(Contract.currency, func.coalesce(func.sum(Contract.contract_value), 0))
+        .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
+                Contract.contract_value.isnot(None))
+        .group_by(Contract.currency)
+        .all()
+    )
+    total = 0.0
+    for cur, val in rows:
+        conv = to_base(float(val), cur, rates)
+        if conv is not None:
+            total += conv
+    return {"base_currency": base_currency(db), "under_management": round(total, 2)}

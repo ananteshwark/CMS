@@ -48,6 +48,8 @@ export default function Contracts() {
   const [entity, setEntity] = useState(initArr('signing_entity'))
   const [lifecycle, setLifecycle] = useState(initArr('lifecycle_status'))
   const [phi, setPhi] = useState(init('phi_shared'))   // '' | 'true' | 'false'
+  const [riskLevel, setRiskLevel] = useState(initArr('risk_level'))
+  const [hold, setHold] = useState(init('legal_hold'))  // '' | 'true' | 'false'
   const [q, setQ] = useState(init('q'))
   const [inText, setInText] = useState(searchParams.get('in_text') === 'true')
   const [expiringDays, setExpiringDays] = useState(init('expiring_days'))
@@ -74,14 +76,14 @@ export default function Contracts() {
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return }
     setPage(0)
-  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, sort, order])
+  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, riskLevel, hold, q, inText, expiringDays, sort, order])
 
   // Columns: [label, sortKey]. A null sortKey means the column isn't sortable.
   const COLUMNS = [
     ['#', 'sr_no'], ['Vendor', 'vendor'], ['Service', 'service'], ['Type', 'type'],
     ['Business Unit', 'location'], ['Tags', null], ['Department', 'department'], ['PO', 'po'],
     ['Start', 'start'], ['End', 'end'], ['Value', 'value'], ['Status', 'status'],
-    ['Lifecycle', 'lifecycle'], ['', null],
+    ['Lifecycle', 'lifecycle'], ['Risk', null], ['', null],
   ]
   function toggleSort(key) {
     if (!key) return
@@ -98,6 +100,7 @@ export default function Contracts() {
     return {
       status, department_id: deptId, contract_type: ctype, tag_id: tagId,
       signing_entity: entity, lifecycle_status: lifecycle, phi_shared: phi || '',
+      risk_level: riskLevel, legal_hold: hold || '',
       q: q || '', in_text: inText || false,
       expiring_days: expiringDays || '', sort, order,
     }
@@ -111,6 +114,8 @@ export default function Contracts() {
     setEntity(toArr(p.signing_entity))
     setLifecycle(toArr(p.lifecycle_status))
     setPhi(p.phi_shared != null ? String(p.phi_shared) : '')
+    setRiskLevel(toArr(p.risk_level))
+    setHold(p.legal_hold != null ? String(p.legal_hold) : '')
     setQ(p.q || '')
     setInText(!!p.in_text)
     setExpiringDays(p.expiring_days != null ? String(p.expiring_days) : '')
@@ -121,7 +126,8 @@ export default function Contracts() {
   // Reset every filter to its default and forget the persisted view.
   function clearFilters() {
     setStatus(['VALIDATED']); setDeptId([]); setCtype([]); setTagId([]); setEntity([])
-    setLifecycle([]); setPhi(''); setQ(''); setInText(false); setExpiringDays('')
+    setLifecycle([]); setPhi(''); setRiskLevel([]); setHold('')
+    setQ(''); setInText(false); setExpiringDays('')
     setSort('sr_no'); setOrder('desc'); setPage(0)
     clearPersisted(STORAGE_KEY)
   }
@@ -139,7 +145,9 @@ export default function Contracts() {
     addAll('tag_id', tagId)
     addAll('signing_entity', entity)
     addAll('lifecycle_status', lifecycle)
+    addAll('risk_level', riskLevel)
     if (phi) p.set('phi_shared', phi)
+    if (hold) p.set('legal_hold', hold)
     if (q) p.set('q', q)
     if (inText) p.set('in_text', 'true')
     if (expiringDays) p.set('expiring_days', expiringDays)
@@ -194,7 +202,7 @@ export default function Contracts() {
       api.get(`/contracts?${params}`).then(setData).catch((e) => setError(e.message)).finally(() => setLoading(false))
     }, 250)
     return () => clearTimeout(t)
-  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, page, sort, order])
+  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, riskLevel, hold, q, inText, expiringDays, page, sort, order])
 
   // Mirror the active filters/sort/page into the URL (replacing history, not
   // stacking entries) so leaving the page and returning via Back restores them.
@@ -208,7 +216,7 @@ export default function Contracts() {
     // Persist the full filter set so it's retained on the next visit until cleared.
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(currentParams())) } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, q, inText, expiringDays, sort, order, page])
+  }, [status, deptId, ctype, tagId, entity, lifecycle, phi, riskLevel, hold, q, inText, expiringDays, sort, order, page])
 
   const maxPage = Math.max(0, Math.ceil(data.total / PAGE) - 1)
 
@@ -243,6 +251,13 @@ export default function Contracts() {
           <option value="">PHI: any</option>
           <option value="true">PHI: Yes</option>
           <option value="false">PHI: No</option>
+        </select>
+        <MultiSelect allLabel="Any risk" value={riskLevel} onChange={setRiskLevel}
+          options={[{ value: 'high', label: 'High risk' }, { value: 'medium', label: 'Medium risk' }, { value: 'low', label: 'Low risk' }]} />
+        <select value={hold} onChange={(e) => setHold(e.target.value)} title="Filter by legal hold">
+          <option value="">Hold: any</option>
+          <option value="true">On legal hold</option>
+          <option value="false">Not held</option>
         </select>
         <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
@@ -309,6 +324,13 @@ export default function Contracts() {
               <td>{c.contract_value != null ? c.contract_value.toLocaleString('en-IN') : '—'}</td>
               <td><span className={`badge ${c.status}`}>{c.status}</span></td>
               <td><span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span></td>
+              <td style={{ whiteSpace: 'nowrap' }}>
+                {c.risk_level
+                  ? <span className={`badge ${c.risk_level === 'high' ? 'REJECTED' : c.risk_level === 'medium' ? 'warn' : 'VALIDATED'}`}
+                          title={`Playbook risk score ${c.risk_score}`}>{c.risk_level}</span>
+                  : <span className="hint">—</span>}
+                {c.legal_hold && <span className="badge REJECTED" title="Under legal hold" style={{ marginLeft: 4 }}>🔒</span>}
+              </td>
               <td>
                 <div className="toolbar" style={{ margin: 0 }}>
                   <Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link>

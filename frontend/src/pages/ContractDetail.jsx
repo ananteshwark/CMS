@@ -425,6 +425,21 @@ export default function ContractDetail() {
         Contract #{c.sr_no}{' '}
         <span className={`badge ${c.status}`}>{c.status}</span>{' '}
         <span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span>
+        {c.risk_level && (
+          <span className={`badge ${c.risk_level === 'high' ? 'REJECTED' : c.risk_level === 'medium' ? 'warn' : 'VALIDATED'}`}
+                title={`Playbook risk score ${c.risk_score}`} style={{ marginLeft: 6 }}>
+            risk: {c.risk_level} ({c.risk_score})
+          </span>
+        )}
+        {canValidate && (
+          <button className="secondary" style={{ marginLeft: 8, verticalAlign: 'middle' }}
+            title="Re-score this contract against Legal's playbook"
+            onClick={async () => {
+              setError(null); setMessage('Scoring…')
+              try { const r = await api.post(`/contracts/${srNo}/score-risk`); setMessage(r.configured ? `Scored: ${r.risk_level} (${r.risk_score})` : 'No playbook configured yet.'); load() }
+              catch (e) { setError(e.message); setMessage(null) }
+            }}>Score risk</button>
+        )}
         {c.legal_hold && <span className="badge REJECTED" title={c.legal_hold_reason || 'Under legal hold'} style={{ marginLeft: 6 }}>🔒 Legal hold</span>}
       </h2>
       {c.legal_hold && <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>Under legal hold{c.legal_hold_reason ? `: ${c.legal_hold_reason}` : ''}. Editing and deletion are locked until released.</div>}

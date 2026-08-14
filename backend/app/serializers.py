@@ -121,6 +121,8 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "assignee_id": c.assignee_id,
         "assignee_name": c.assignee.name if c.assignee else None,
         "legal_hold": bool(c.legal_hold),
+        "risk_score": c.risk_score,
+        "risk_level": c.risk_level,
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
     if detail:

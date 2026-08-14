@@ -160,6 +160,11 @@ DEFAULTS = {
     # Base currency for portfolio-value normalization (G15). FX rates are entered
     # by an admin (offline); each rate says how many base units one unit is worth.
     "base_currency": "INR",
+    # Obligation reminders (F4/F2): days before the due date to notify the owner.
+    # Blank disables. Overdue obligations are chased once, then escalated.
+    "obligation_reminders_enabled": "true",
+    "obligation_reminder_offsets": "14,7,1",
+    "obligation_escalate_after_days": "7",
     # On-prem SSO via generic OIDC (G11). Points at an internal IdP (Keycloak/
     # ADFS/Entra internal). Local password login always remains available.
     "oidc_enabled": "false",

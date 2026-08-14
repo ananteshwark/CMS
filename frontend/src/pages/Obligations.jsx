@@ -20,6 +20,8 @@ function Stat({ label, value, tone }) {
 export default function Obligations() {
   const [stats, setStats] = useState(null)
   const [rows, setRows] = useState([])
+  const [selected, setSelected] = useState([])
+  const [users, setUsers] = useState([])
   const [error, setError] = useState(null)
   const [filters, setFilters] = usePersistedState('obligations.filters', {
     owner: '', status: 'PENDING', obligation_type: '', overdue: false,
@@ -31,10 +33,22 @@ export default function Obligations() {
     if (filters.status) p.set('status', filters.status)
     if (filters.obligation_type) p.set('obligation_type', filters.obligation_type)
     if (filters.overdue) p.set('overdue', 'true')
-    api.get(`/obligations?${p}`).then((r) => setRows(r.obligations)).catch((e) => setError(e.message))
+    api.get(`/obligations?${p}`).then((r) => { setRows(r.obligations); setSelected([]) }).catch((e) => setError(e.message))
     api.get('/obligations/stats').then(setStats).catch(() => {})
   }, [filters])
   useEffect(() => { load() }, [load])
+  useEffect(() => { api.get('/auth/users-lite').then(setUsers).catch(() => {}) }, [])
+
+  const allChecked = rows.length > 0 && selected.length === rows.length
+  const toggleOne = (id) => setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id])
+  const toggleAll = () => setSelected(allChecked ? [] : rows.map((r) => r.id))
+
+  async function bulk(body) {
+    if (selected.length === 0) return
+    setError(null)
+    try { await api.post('/obligations/bulk', { ids: selected, ...body }); load() }
+    catch (e) { setError(e.message) }
+  }
 
   const set = (k) => (e) => setFilters({ ...filters, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
@@ -82,12 +96,33 @@ export default function Obligations() {
         </div>
       </div>
 
+      {selected.length > 0 && (
+        <div className="card" style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+          <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap', alignItems: 'center' }}>
+            <strong>{selected.length} selected</strong>
+            <button className="secondary" onClick={() => bulk({ action: 'complete' })}>✓ Mark done</button>
+            <button className="secondary" onClick={() => bulk({ action: 'reopen' })}>↺ Reopen</button>
+            <select defaultValue="" onChange={(e) => { if (e.target.value) { bulk({ action: 'assign', owner_user_id: Number(e.target.value) }); e.target.value = '' } }}>
+              <option value="">Assign to…</option>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+            <input type="date" onChange={(e) => { if (e.target.value) bulk({ action: 'due_date', due_date: e.target.value }) }} title="Set due date" />
+            <span className="spacer" />
+            <button className="secondary" onClick={() => setSelected([])}>Clear selection</button>
+          </div>
+        </div>
+      )}
+
       <table className="grid">
-        <thead><tr><th></th><th>Obligation</th><th>Contract</th><th>Type</th><th>Owner</th><th>Due</th></tr></thead>
+        <thead><tr>
+          <th style={{ width: 28 }}><input type="checkbox" style={{ width: 'auto' }} checked={allChecked} onChange={toggleAll} aria-label="Select all" /></th>
+          <th></th><th>Obligation</th><th>Contract</th><th>Type</th><th>Owner</th><th>Due</th>
+        </tr></thead>
         <tbody>
           {rows.map((o) => (
             <tr key={o.id} style={o.status === 'DONE' ? { opacity: 0.6 } : undefined}>
-              <td><input type="checkbox" style={{ width: 'auto' }} checked={o.status === 'DONE'} onChange={() => toggle(o)} /></td>
+              <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(o.id)} onChange={() => toggleOne(o.id)} aria-label={`Select ${o.title}`} /></td>
+              <td><input type="checkbox" style={{ width: 'auto' }} checked={o.status === 'DONE'} onChange={() => toggle(o)} aria-label="Mark done" /></td>
               <td style={o.status === 'DONE' ? { textDecoration: 'line-through' } : undefined}>
                 {o.title}{o.ai_generated && <span className="badge ARCHIVED" style={{ marginLeft: 4 }}>AI</span>}
               </td>
@@ -100,7 +135,7 @@ export default function Obligations() {
               <td>{o.overdue ? <span className="badge REJECTED">{o.due_date}</span> : (o.due_date || '—')}</td>
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan="6" className="hint">No obligations match these filters.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan="7" className="hint">No obligations match these filters.</td></tr>}
         </tbody>
       </table>
     </div>

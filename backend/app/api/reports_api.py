@@ -369,8 +369,48 @@ def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(requi
         {**contract_out(c), "snippet": make_snippet(c.extracted_text, q)}
         for c in text_hits
     ]
+    # F6: search reaches the rest of the system too — an in-flight draft, a
+    # clause in the library and an open obligation are all things people look for
+    # by name, and previously none of them were findable here.
+    from ..models import ClauseLibraryEntry, ClauseVersion, ContractDraft, ContractMilestone
+
+    drafts = (
+        db.query(ContractDraft)
+        .filter(ContractDraft.deleted_at.is_(None))
+        .filter(ContractDraft.title.ilike(like) | ContractDraft.contract_type.ilike(like))
+        .order_by(ContractDraft.updated_at.desc())
+        .limit(10)
+        .all()
+    )
+    clauses = (
+        db.query(ClauseVersion)
+        .join(ClauseLibraryEntry, ClauseLibraryEntry.id == ClauseVersion.entry_id)
+        .filter(ClauseVersion.deleted_at.is_(None), ClauseLibraryEntry.deleted_at.is_(None))
+        .filter(ClauseVersion.text.ilike(like) | ClauseLibraryEntry.clause_type.ilike(like))
+        .order_by(ClauseVersion.usage_count.desc())
+        .limit(10)
+        .all()
+    )
+    obligations = (
+        db.query(ContractMilestone)
+        .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
+        .filter(ContractMilestone.deleted_at.is_(None), Contract.deleted_at.is_(None))
+        .filter(ContractMilestone.title.ilike(like))
+        .order_by(ContractMilestone.due_date.is_(None), ContractMilestone.due_date)
+        .limit(10)
+        .all()
+    )
     return {
         "vendors": [vendor_out(v) for v in vendors],
         "contracts": [contract_out(c) for c in contracts],
         "text_matches": text_matches,
+        "drafts": [{"id": d.id, "title": d.title, "contract_type": d.contract_type,
+                    "status": d.status.value} for d in drafts],
+        "clauses": [{"id": v.id, "clause_type": v.entry.clause_type, "label": v.label,
+                     "playbook_tier": v.playbook_tier,
+                     "snippet": (v.text or "")[:180]} for v in clauses],
+        "obligations": [{"id": m.id, "contract_id": m.contract_id, "title": m.title,
+                         "obligation_type": m.obligation_type, "status": m.status.value,
+                         "due_date": m.due_date.isoformat() if m.due_date else None}
+                        for m in obligations],
     }

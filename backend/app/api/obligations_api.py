@@ -2,12 +2,14 @@
 the milestone register, with owner/status/type filters and a summary. Individual
 obligations are created/edited via the contract milestones endpoints; this router
 is the read-across-the-repository layer plus portfolio stats."""
-from datetime import date
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
-from ..auth import require_viewer
+from ..audit import log_action
+from ..auth import require_validator, require_viewer
 from ..database import get_db
 from ..models import Contract, ContractMilestone, ContractStatus, MilestoneStatus, User
 
@@ -77,6 +79,53 @@ def list_obligations(
         .limit(min(limit, 2000)).all()
     )
     return {"obligations": [_out(m) for m in rows]}
+
+
+class BulkAction(BaseModel):
+    ids: list[int]
+    action: str                    # complete | reopen | assign | due_date
+    owner_user_id: int | None = None
+    due_date: date | None = None
+
+
+@router.post("/bulk")
+def bulk_update(payload: BulkAction, db: Session = Depends(get_db),
+                user: User = Depends(require_validator)):
+    """Apply one action to many obligations at once (F7) — the portfolio view
+    lists hundreds, and ticking them one at a time is the main complaint."""
+    if not payload.ids:
+        return {"updated": 0}
+    rows = (
+        db.query(ContractMilestone)
+        .filter(ContractMilestone.id.in_(payload.ids[:2000]),
+                ContractMilestone.deleted_at.is_(None))
+        .all()
+    )
+    action = (payload.action or "").strip().lower()
+    if action not in ("complete", "reopen", "assign", "due_date"):
+        raise HTTPException(400, "action must be complete, reopen, assign or due_date")
+    if action == "assign" and payload.owner_user_id is None:
+        raise HTTPException(400, "owner_user_id is required to assign")
+    if action == "due_date" and payload.due_date is None:
+        raise HTTPException(400, "due_date is required")
+
+    for m in rows:
+        if action == "complete":
+            m.status = MilestoneStatus.DONE
+            m.completed_at = datetime.now(timezone.utc)
+            m.completed_by_id = user.id
+        elif action == "reopen":
+            m.status = MilestoneStatus.PENDING
+            m.completed_at = None
+            m.completed_by_id = None
+        elif action == "assign":
+            m.owner_user_id = payload.owner_user_id or None
+        else:
+            m.due_date = payload.due_date
+    log_action(db, "contract", 0, "BULK_OBLIGATION", user_id=user.id,
+               new_value=f"{action} × {len(rows)}")
+    db.commit()
+    return {"updated": len(rows), "action": action}
 
 
 @router.get("/stats")

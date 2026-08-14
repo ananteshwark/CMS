@@ -245,7 +245,8 @@ def validation_queue(
 def _filtered_contract_query(
     db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
     expiry_month=None, contract_type=None, tag_id=None, expiring_days=None,
-    signing_entity=None, lifecycle_status=None, phi_shared=None
+    signing_entity=None, lifecycle_status=None, phi_shared=None,
+    risk_level=None, legal_hold=None
 ):
     # Categorical filters accept a single value or a list; a list matches ANY of
     # its values (OR within a filter, AND across filters). Scalars are wrapped so
@@ -260,6 +261,11 @@ def _filtered_contract_query(
     query = db.query(Contract).filter(Contract.deleted_at.is_(None))
     if phi_shared in (True, False):
         query = query.filter(Contract.phi_shared.is_(phi_shared))
+    risk_levels = _as_list(risk_level)
+    if risk_levels:
+        query = query.filter(Contract.risk_level.in_(risk_levels))
+    if legal_hold in (True, False):
+        query = query.filter(Contract.legal_hold.is_(legal_hold))
     lifecycles = _as_list(lifecycle_status)
     if lifecycles:
         try:
@@ -371,6 +377,8 @@ def list_contracts(
     signing_entity: list[str] | None = Query(None),   # repeatable: matches any
     lifecycle_status: list[str] | None = Query(None), # repeatable: matches any
     phi_shared: bool | None = None,
+    risk_level: list[str] | None = Query(None),       # repeatable: low | medium | high
+    legal_hold: bool | None = None,
     sort: str = "sr_no",     # any column key in _SORT_COLUMNS (or vendor/department)
     order: str = "desc",     # "asc" | "desc"
     limit: int = 200,
@@ -382,7 +390,7 @@ def list_contracts(
         db.commit()
     query = _filtered_contract_query(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
-        expiring_days, signing_entity, lifecycle_status, phi_shared,
+        expiring_days, signing_entity, lifecycle_status, phi_shared, risk_level, legal_hold,
     )
     total = query.count()
     query = _apply_contract_sort(query, sort, order)
@@ -1036,6 +1044,57 @@ def list_milestones(sr_no: int, db: Session = Depends(get_db), _: User = Depends
     return [_milestone_out(m) for m in rows]
 
 
+@router.get("/{sr_no}/deviations")
+def contract_deviations(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Playbook deviation report for a register contract (F5)."""
+    from ..services.playbook import analyze_contract_deviations
+    return analyze_contract_deviations(db, _get_contract(db, sr_no))
+
+
+@router.post("/{sr_no}/score-risk")
+def score_contract_risk(sr_no: int, db: Session = Depends(get_db),
+                        user: User = Depends(require_validator)):
+    """Score this contract against the playbook and persist the result."""
+    from ..services.playbook import score_contract
+    c = _get_contract(db, sr_no)
+    result = score_contract(db, c)
+    log_action(db, "contract", sr_no, "SCORE_RISK", user_id=user.id,
+               new_value=str(result.get("risk_score")))
+    db.commit()
+    return result
+
+
+@router.post("/score-risk/batch")
+def score_risk_batch(limit: int = 500, rescore: bool = False, db: Session = Depends(get_db),
+                     user: User = Depends(require_validator)):
+    """Score validated contracts that carry no risk score yet (resumable), so an
+    existing repository gets a portfolio risk position without a manual pass."""
+    from ..services.playbook import score_contract
+    q = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None))
+    )
+    if not rescore:
+        q = q.filter(Contract.risk_scored_at.is_(None))
+    rows = q.order_by(Contract.sr_no).limit(min(limit, 2000)).all()
+    scored = 0
+    for c in rows:
+        try:
+            if score_contract(db, c).get("configured"):
+                scored += 1
+        except Exception:
+            logger.exception("Risk scoring failed for contract %s", c.sr_no)
+    remaining = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None),
+                Contract.risk_scored_at.is_(None))
+        .count()
+    )
+    log_action(db, "contract", 0, "SCORE_RISK_BATCH", user_id=user.id, new_value=str(scored))
+    db.commit()
+    return {"scored": scored, "checked": len(rows), "remaining": remaining}
+
+
 @router.post("/{sr_no}/obligations/extract")
 def extract_obligations_endpoint(sr_no: int, db: Session = Depends(get_db),
                                  user: User = Depends(require_validator)):
@@ -1393,6 +1452,19 @@ def validate_contract(
         index_contract(db, contract)
     except Exception:
         logger.exception("AI indexing failed for contract %s", contract.sr_no)
+    # Obligation register (F4): extract on validation so the extract → track →
+    # chase loop starts without anyone having to click. Best-effort, like indexing.
+    try:
+        from ..services.obligations import extract_obligations
+        extract_obligations(db, contract)
+    except Exception:
+        logger.exception("Obligation extraction failed for contract %s", contract.sr_no)
+    # Playbook risk position (F5), persisted for filtering/reporting/trending.
+    try:
+        from ..services.playbook import score_contract
+        score_contract(db, contract)
+    except Exception:
+        logger.exception("Risk scoring failed for contract %s", contract.sr_no)
     db.commit()
     from ..services.event_webhooks import emit_event
     emit_event(db, "contract.validated", contract)

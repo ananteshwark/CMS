@@ -77,20 +77,42 @@ def _classify_block(norm: str, tiers: dict[str, list[ClauseVersion]]) -> dict:
 
 
 def analyze_deviations(db, draft) -> dict:
-    """Deviation report for a draft against the playbook.
+    """Deviation report for a draft against the playbook."""
+    from .authoring import render_text
+    return analyze_text_deviations(db, render_text(draft.document, draft.fields or {}))
+
+
+def analyze_contract_deviations(db, contract) -> dict:
+    """Deviation report for an executed/validated register contract (F5), scored
+    from its extracted text so the whole portfolio can carry a risk position —
+    not just in-flight drafts."""
+    return analyze_text_deviations(db, contract.extracted_text or "")
+
+
+def score_contract(db, contract) -> dict:
+    """Score a contract and persist the result so it can be filtered, reported,
+    trended and gated on."""
+    from datetime import datetime, timezone
+    result = analyze_contract_deviations(db, contract)
+    if result.get("configured"):
+        contract.risk_score = result["risk_score"]
+        contract.risk_level = result["risk_level"]
+        contract.risk_scored_at = datetime.now(timezone.utc)
+    return result
+
+
+def analyze_text_deviations(db, text: str) -> dict:
+    """Deviation report for any contract text against the playbook.
 
     Returns per-clause deviations, a 0-100 risk score (higher = riskier), a
     coarse risk level, and the list of playbook clause types missing entirely.
     Clause types with no playbook tier set are ignored (nothing to deviate from).
     """
-    from .authoring import render_text
-
     playbook = _playbook_entries(db)
     if not playbook:
         return {"configured": False, "risk_score": 0, "risk_level": "ok",
                 "deviations": [], "missing": [], "on_standard": 0}
 
-    text = render_text(draft.document, draft.fields or {})
     # Group the draft's classifiable blocks by clause type (a type may appear in
     # more than one block; keep the block that lands on the best position).
     blocks_by_type: dict[str, list[str]] = {}

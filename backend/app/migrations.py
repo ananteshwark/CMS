@@ -68,6 +68,9 @@ _ADD_COLUMNS = [
     ("contracts", "legal_hold_reason", "TEXT"),
     ("contracts", "legal_hold_by_id", "INTEGER"),
     ("contracts", "legal_hold_at", "TIMESTAMP"),
+    ("contracts", "risk_score", "INTEGER"),
+    ("contracts", "risk_level", "VARCHAR(10)"),
+    ("contracts", "risk_scored_at", "TIMESTAMP"),
     ("vendors", "risk_rating", "VARCHAR(20)"),
     ("vendors", "risk_notes", "TEXT"),
 ]
