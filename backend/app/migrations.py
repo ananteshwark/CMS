@@ -69,6 +69,7 @@ _ADD_COLUMNS = [
     ("contracts", "legal_hold_by_id", "INTEGER"),
     ("contracts", "legal_hold_at", "TIMESTAMP"),
     ("contracts", "embedding_version", "INTEGER"),
+    ("contracts", "clause_attributes", "JSON"),
     ("contracts", "risk_score", "INTEGER"),
     ("contracts", "risk_level", "VARCHAR(10)"),
     ("contracts", "risk_scored_at", "TIMESTAMP"),

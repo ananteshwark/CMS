@@ -1465,6 +1465,12 @@ def validate_contract(
         score_contract(db, contract)
     except Exception:
         logger.exception("Risk scoring failed for contract %s", contract.sr_no)
+    # Structured clause values (J1) so the contract is filterable on its terms.
+    try:
+        from ..services.clause_attributes import extract_attributes
+        contract.clause_attributes = extract_attributes(contract.extracted_text or "")
+    except Exception:
+        logger.exception("Attribute extraction failed for contract %s", contract.sr_no)
     db.commit()
     from ..services.event_webhooks import emit_event
     emit_event(db, "contract.validated", contract)

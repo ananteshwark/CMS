@@ -34,6 +34,7 @@ from .api import (
     notifications_api,
     obligations_api,
     payments_api,
+    portfolio_api,
     public_api,
     report_builder_api,
     reports_api,
@@ -225,6 +226,7 @@ for router in (
     fx_api.router,
     approval_action_api.router,
     ai_governance_api.router,
+    portfolio_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

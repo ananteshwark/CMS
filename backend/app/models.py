@@ -316,6 +316,9 @@ class Contract(Base):
     # Which embedding space `embedding` belongs to — a provider change makes
     # stored vectors stale, and mixing spaces silently degrades retrieval (G1).
     embedding_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Structured clause values (liability cap, notice days, auto-renewal…) so
+    # they can be filtered and reported on rather than only searched (J1).
+    clause_attributes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Negotiated savings captured for this contract (initial vs final), for the
     # spend-under-management / savings report (G12).
     savings_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)

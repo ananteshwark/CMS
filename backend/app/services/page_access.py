@@ -33,6 +33,7 @@ PAGES: list[dict] = [
     {"key": "signatures", "label": "Signatures"},
     {"key": "vendors", "label": "Vendors"},
     {"key": "rules", "label": "Reminder Rules"},
+    {"key": "portfolio", "label": "Portfolio Intelligence"},
     {"key": "reports", "label": "Reports"},
     {"key": "ai_governance", "label": "AI Governance"},
     {"key": "report_builder", "label": "Report Builder"},
@@ -58,6 +59,7 @@ DEFAULT_ACCESS: dict[str, list[str]] = {
     "redline": _AUTHOR, "signatures": _AUTHOR, "reviews": _AUTHOR,
     # Report definitions shape what leadership sees — keep authoring of them tighter.
     "report_builder": ["ADMIN", "VALIDATOR", "LEGAL", "APPROVER"],
+    "portfolio": _ALL,
     "ai_governance": _AUTHOR,
     "audit": _ADMIN, "retention": _ADMIN, "settings": _ADMIN,
 }
