@@ -829,6 +829,94 @@ def export_redline_docx(draft_id: int, db: Session = Depends(get_db), _: User = 
     )
 
 
+@router.get("/drafts/{draft_id}/export-tracked.docx")
+def export_tracked_docx(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Download the draft as a .docx carrying NATIVE Word tracked changes
+    (w:ins/w:del) for every pending vendor/reviewer change, so it can be edited
+    and accepted/rejected in Word and re-imported (G5)."""
+    from fastapi.responses import Response
+    from ..models import ChangeType, Disposition, TrackedChange
+    from ..services.docx import document_to_docx_tracked
+    draft = _get_draft(db, draft_id)
+    rows = (
+        db.query(TrackedChange)
+        .filter(TrackedChange.draft_id == draft_id,
+                TrackedChange.disposition == Disposition.PENDING,
+                TrackedChange.change_type != ChangeType.COMMENT)
+        .order_by(TrackedChange.id)
+        .all()
+    )
+    changes = [{
+        "change_type": c.change_type.value, "original_text": c.original_text,
+        "proposed_text": c.proposed_text, "author_email": c.author_email,
+    } for c in rows]
+    data = document_to_docx_tracked(draft.title or "Contract", draft.document or {}, draft.fields or {}, changes)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}-tracked.docx"'},
+    )
+
+
+@router.post("/drafts/{draft_id}/import-tracked")
+def import_tracked_docx(draft_id: int, file: UploadFile = File(...), apply: bool = False,
+                        db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Re-import a redlined .docx: parse its Word tracked changes into pending
+    TrackedChange rows on the draft so they show up in the redline review. With
+    apply=true the changes are folded straight into the document (G5)."""
+    from ..models import ChangeType, Disposition, TrackedChange
+    from ..services.authoring import document_from_text
+    from ..services.collaboration import apply_text_suggestion
+    from ..services.docx import parse_tracked_changes, tracked_changes_to_records
+    from ..services.upload_guard import read_upload
+
+    draft = _get_draft(db, draft_id)
+    data = read_upload(file, allowed_exts={".docx"})
+    try:
+        revisions = parse_tracked_changes(data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    records = tracked_changes_to_records(revisions)
+    created = []
+    for r in records:
+        tc = TrackedChange(
+            draft_id=draft_id, change_type=ChangeType(r["change_type"]),
+            original_text=r["original_text"], proposed_text=r["proposed_text"],
+            author_email=r.get("author_email") or (user.email or "reviewer"),
+            disposition=Disposition.PENDING, rationale="Imported from redlined .docx",
+        )
+        db.add(tc)
+        created.append(tc)
+    db.flush()
+    applied = 0
+    if apply:
+        # Word tracked changes are inline substring edits, so fold them in by
+        # find/replace rather than the whole-block matcher used for vendor rounds.
+        for tc in created:
+            tc.disposition = Disposition.ACCEPTED
+            tc.decided_by_id = user.id
+            tc.decided_at = datetime.now(timezone.utc)
+            did = False
+            if tc.change_type == ChangeType.REPLACE and tc.original_text:
+                draft.document, did = apply_text_suggestion(draft.document, tc.original_text, tc.proposed_text or "")
+            elif tc.change_type == ChangeType.DELETE and tc.original_text:
+                draft.document, did = apply_text_suggestion(draft.document, tc.original_text, "")
+            elif tc.change_type == ChangeType.INSERT and tc.proposed_text:
+                doc = dict(draft.document or {"type": "doc", "content": []})
+                doc["content"] = list(doc.get("content") or []) + (document_from_text(tc.proposed_text).get("content") or [])
+                draft.document = doc
+                did = True
+            if did:
+                applied += 1
+    log_action(db, "contract_draft", draft_id, "IMPORT_TRACKED", user_id=user.id,
+               new_value=f"{len(created)} change(s){' applied' if apply else ''}")
+    db.commit()
+    return {"imported": len(created), "applied": applied,
+            "changes": [{"change_type": r["change_type"], "original_text": r["original_text"],
+                         "proposed_text": r["proposed_text"], "author_email": r.get("author_email")}
+                        for r in records]}
+
+
 class CommentIn(__import__("pydantic").BaseModel):
     body: str
     block_index: int | None = None

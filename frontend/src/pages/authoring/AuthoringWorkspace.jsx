@@ -662,6 +662,22 @@ export default function AuthoringWorkspace() {
     const ext = kind === 'pdf' ? 'pdf' : 'docx'
     api.download(`/authoring/drafts/${id}/export.${ext}`, `${draft.title || 'contract'}.${ext}`).catch((e) => setError(e.message))
   }
+  function exportTracked() {
+    api.download(`/authoring/drafts/${id}/export-tracked.docx`, `${draft.title || 'contract'}-tracked.docx`).catch((e) => setError(e.message))
+  }
+  async function importTracked(fileInput) {
+    const file = fileInput.files[0]
+    if (!file) return
+    setError(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const r = await api.post(`/authoring/drafts/${id}/import-tracked?apply=true`, fd)
+      window.dispatchEvent(new CustomEvent('cms:toast', { detail: { message: `Imported ${r.imported} change(s), applied ${r.applied}.`, type: 'success' } }))
+      load()
+    } catch (e) { setError(e.message) }
+    finally { fileInput.value = '' }
+  }
 
   // --- Internal comments ---
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -852,6 +868,13 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={openVersions}>History</button>
         <button className="secondary" onClick={() => exportDoc('docx')} title="Download as Word (.docx)">DOCX</button>
         <button className="secondary" onClick={() => exportDoc('pdf')} title="Download as PDF">PDF</button>
+        <button className="secondary" onClick={exportTracked} title="Download .docx with native Word tracked changes for pending edits">DOCX (tracked)</button>
+        <label className="btn secondary" style={{ margin: 0, cursor: finalized ? 'not-allowed' : 'pointer' }}
+          title="Import a redlined Word .docx and apply its tracked changes">
+          Import redline
+          <input type="file" accept=".docx" style={{ display: 'none' }} disabled={finalized}
+            onChange={(e) => importTracked(e.target)} />
+        </label>
         <button className="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Edit' : 'Preview'}</button>
         <button className="secondary" onClick={() => setFullscreen((f) => !f)} title="Toggle fullscreen">{fullscreen ? '⤢ Exit' : '⤢ Fullscreen'}</button>
         <button className="secondary" onClick={promote} disabled={finalized}>Save as template</button>

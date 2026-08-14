@@ -153,6 +153,162 @@ def document_to_docx(title: str, doc: dict, fields: dict) -> bytes:
     return _package(body)
 
 
+# ---------------------------------------------------------------------------
+# Native Word tracked changes (w:ins / w:del) for the .docx round-trip (G5).
+# ---------------------------------------------------------------------------
+
+_DEFAULT_DATE = "2024-01-01T00:00:00Z"
+
+
+def _ins(text: str, author: str, date: str, ctr: list[int]) -> str:
+    ctr[0] += 1
+    return (f'<w:ins w:id="{ctr[0]}" w:author="{escape(author)}" w:date="{escape(date)}">'
+            f'<w:r><w:rPr><w:color w:val="008000"/><w:u w:val="single"/></w:rPr>'
+            f'<w:t xml:space="preserve">{escape(text)}</w:t></w:r></w:ins>')
+
+
+def _del(text: str, author: str, date: str, ctr: list[int]) -> str:
+    ctr[0] += 1
+    return (f'<w:del w:id="{ctr[0]}" w:author="{escape(author)}" w:date="{escape(date)}">'
+            f'<w:r><w:rPr><w:color w:val="C00000"/><w:strike/></w:rPr>'
+            f'<w:delText xml:space="preserve">{escape(text)}</w:delText></w:r></w:del>')
+
+
+def _block_plain(block: dict, fields: dict) -> str:
+    out = []
+    for inline in block.get("content") or []:
+        if inline.get("type") == "text":
+            out.append(inline.get("text", ""))
+        elif inline.get("type") == "mergeField":
+            out.append(_resolve((inline.get("attrs") or {}).get("field", ""), fields))
+    return "".join(out)
+
+
+def _tracked_para_runs(text: str, changes: list[dict], ctr: list[int]) -> str:
+    """Runs for one paragraph, splicing in real tracked deletions/insertions
+    where a change's original text is found. Each change is consumed once."""
+    pending = list(changes)
+    runs: list[str] = []
+    remaining = text
+    while pending and remaining:
+        best = None  # (index_in_remaining, change, original)
+        for c in pending:
+            orig = c.get("original_text") or ""
+            if not orig:
+                continue
+            i = remaining.find(orig)
+            if i >= 0 and (best is None or i < best[0]):
+                best = (i, c, orig)
+        if best is None:
+            break
+        i, c, orig = best
+        if i > 0:
+            runs.append(_run(remaining[:i]))
+        author = c.get("author_email") or "reviewer"
+        date = c.get("date") or _DEFAULT_DATE
+        runs.append(_del(orig, author, date, ctr))
+        if c.get("change_type") != "DELETE" and c.get("proposed_text"):
+            runs.append(_ins(c["proposed_text"], author, date, ctr))
+        remaining = remaining[i + len(orig):]
+        pending.remove(c)
+    if remaining:
+        runs.append(_run(remaining))
+    return "".join(runs) or _run(text)
+
+
+def document_to_docx_tracked(title: str, doc: dict, fields: dict, changes: list[dict]) -> bytes:
+    """Export the draft as a .docx carrying native Word tracked changes: each
+    REPLACE/DELETE is spliced inline as a real revision, and INSERTs are appended
+    as inserted paragraphs. Word (and this module's importer) can accept/reject
+    them, so a redline survives the app → Word → app round-trip."""
+    ctr = [1000]
+    inline = [c for c in changes if (c.get("change_type") in ("REPLACE", "DELETE")) and c.get("original_text")]
+    inserts = [c for c in changes if c.get("change_type") == "INSERT" and c.get("proposed_text")]
+
+    body = _para(_run(title.upper(), bold=True, size=36), heading=True)
+    for block in (doc or {}).get("content", []) or []:
+        btype = block.get("type")
+        if btype == "heading":
+            level = (block.get("attrs") or {}).get("level", 2)
+            size = 32 if level == 1 else 26
+            body += _para(_inline_runs(block, fields, heading=True, size=size), heading=True)
+        elif btype == "paragraph":
+            text = _block_plain(block, fields)
+            if text:
+                body += _para(_tracked_para_runs(text, inline, ctr))
+        else:
+            _tmp: list[str] = []
+            _walk_blocks([block], fields, _tmp)
+            body += "".join(_tmp)
+    for c in inserts:
+        author = c.get("author_email") or "reviewer"
+        date = c.get("date") or _DEFAULT_DATE
+        body += _para(_ins(c["proposed_text"], author, date, ctr))
+    return _package(body)
+
+
+def parse_tracked_changes(data: bytes) -> list[dict]:
+    """Parse a redlined .docx and return its tracked changes in document order:
+    [{type: 'insert'|'delete', text, author, date}]. Runs inside <w:ins>/<w:del>
+    are read from <w:t>/<w:delText>. Adjacent runs of the same revision merge."""
+    import xml.etree.ElementTree as ET
+
+    W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = z.read("word/document.xml")
+    except (KeyError, zipfile.BadZipFile) as exc:
+        raise ValueError(f"Not a readable .docx: {exc}")
+    root = ET.fromstring(xml)
+
+    out: list[dict] = []
+
+    def _text_of(el, tag) -> str:
+        return "".join(t.text or "" for t in el.iter(f"{{{W}}}{tag}"))
+
+    for el in root.iter():
+        tag = el.tag
+        if tag == f"{{{W}}}ins":
+            text = _text_of(el, "t")
+            if text:
+                out.append({"type": "insert", "text": text,
+                            "author": el.get(f"{{{W}}}author") or "",
+                            "date": el.get(f"{{{W}}}date") or ""})
+        elif tag == f"{{{W}}}del":
+            text = _text_of(el, "delText")
+            if text:
+                out.append({"type": "delete", "text": text,
+                            "author": el.get(f"{{{W}}}author") or "",
+                            "date": el.get(f"{{{W}}}date") or ""})
+    return out
+
+
+def tracked_changes_to_records(revisions: list[dict]) -> list[dict]:
+    """Fold a flat list of insert/delete revisions into TrackedChange-shaped
+    dicts: a delete immediately followed by an insert (same author) is a REPLACE;
+    lone inserts/deletes stay INSERT/DELETE."""
+    records: list[dict] = []
+    i = 0
+    n = len(revisions)
+    while i < n:
+        r = revisions[i]
+        nxt = revisions[i + 1] if i + 1 < n else None
+        if (r["type"] == "delete" and nxt and nxt["type"] == "insert"
+                and (r.get("author") or "") == (nxt.get("author") or "")):
+            records.append({"change_type": "REPLACE", "original_text": r["text"],
+                            "proposed_text": nxt["text"], "author_email": r.get("author") or None})
+            i += 2
+            continue
+        if r["type"] == "insert":
+            records.append({"change_type": "INSERT", "original_text": None,
+                            "proposed_text": r["text"], "author_email": r.get("author") or None})
+        else:
+            records.append({"change_type": "DELETE", "original_text": r["text"],
+                            "proposed_text": None, "author_email": r.get("author") or None})
+        i += 1
+    return records
+
+
 def redline_to_docx(title: str, doc: dict, fields: dict, changes: list[dict]) -> bytes:
     """Clean document followed by a redline section: each proposed change with
     its deletion (struck-through) and insertion (underlined) and disposition."""
