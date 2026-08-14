@@ -290,6 +290,8 @@ class Contract(Base):
     # Negotiated savings captured for this contract (initial vs final), for the
     # spend-under-management / savings report (G12).
     savings_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    # Admin-defined custom field values, keyed by CustomFieldDef.key (G7).
+    custom_fields: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     # Validation
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -446,6 +448,25 @@ class PaymentScheduleItem(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
+
+
+class CustomFieldDef(Base):
+    """An admin-defined custom field for contracts (G7). Applies to all contract
+    types, or only to a specific type. Values are stored on Contract.custom_fields
+    keyed by `key`."""
+    __tablename__ = "custom_field_defs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), index=True)          # stable machine key
+    label: Mapped[str] = mapped_column(String(120))
+    field_type: Mapped[str] = mapped_column(String(20), default="text")  # text/number/date/select/bool
+    options: Mapped[list | None] = mapped_column(JSON, nullable=True)  # for select
+    applies_to_type: Mapped[str | None] = mapped_column(String(80), nullable=True)  # None = all types
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ContractRecipient(Base):

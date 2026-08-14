@@ -516,6 +516,10 @@ export default function ContractDetail() {
               <F label="Renewal of" value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
               <F label="Thread" value={c.thread_id} />
               {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
+              {c.custom_fields && Object.entries(c.custom_fields).filter(([, v]) => v !== null && v !== '').map(([k, v]) => (
+                <F key={k} label={k.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())}
+                   value={typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)} />
+              ))}
             </tbody>
           </table>
 

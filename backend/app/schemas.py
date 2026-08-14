@@ -111,6 +111,7 @@ class ContractUpdate(BaseModel):
     contract_type: str | None = None
     location: str | None = None
     phi_shared: bool | None = None
+    custom_fields: dict | None = None
 
 
 class LinkDocument(BaseModel):

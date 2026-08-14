@@ -8,6 +8,7 @@ const FORM_FIELDS = [
   'contract_tenure', 'department_id', 'po_number', 'contract_value', 'savings_amount', 'currency',
   'iks_signing_authority', 'vendor_signing_authority', 'contract_service', 'service_summary',
   'payment_term', 'notice_period', 'line_items', 'contract_type', 'location', 'phi_shared',
+  'custom_fields',
 ]
 
 const COMPARE_FIELDS = [

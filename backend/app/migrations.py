@@ -63,6 +63,7 @@ _ADD_COLUMNS = [
     ("contract_milestones", "ai_generated", "BOOLEAN DEFAULT FALSE"),
     ("contract_milestones", "owner_user_id", "INTEGER"),
     ("contracts", "savings_amount", "NUMERIC(18,2)"),
+    ("contracts", "custom_fields", "JSON"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

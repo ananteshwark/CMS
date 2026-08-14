@@ -126,6 +126,7 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
             "ai_key_terms": c.ai_key_terms or [],
             "ai_indexed_at": c.ai_indexed_at.isoformat() if c.ai_indexed_at else None,
             "savings_amount": float(c.savings_amount) if c.savings_amount is not None else None,
+            "custom_fields": c.custom_fields or {},
             "line_items": c.line_items or [],
             "raw_extracted": c.raw_extracted,
             "extraction_model": c.extraction_model,

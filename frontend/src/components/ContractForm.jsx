@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import CustomFields from './CustomFields'
 
 // ---- Live date <-> tenure math (mirrors backend app/services/dates.py) ----
 // End dates are inclusive: 1 year from 2025-01-01 ends 2025-12-31 (start + n - 1 day).
@@ -404,6 +405,9 @@ export default function ContractForm({
           <input value={form.notice_period || ''} onChange={set('notice_period')} placeholder="e.g. 30 days" />
         </Field>
       </div>
+
+      <CustomFields contractType={form.contract_type} values={form.custom_fields}
+        onChange={(next) => setForm({ ...form, custom_fields: next })} />
 
       <div style={{ marginTop: 12 }}>
         <label>Line items — unit rates</label>

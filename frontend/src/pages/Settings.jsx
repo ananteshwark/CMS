@@ -1440,6 +1440,8 @@ export default function SettingsPage() {
         </div>
       </>)}
 
+      <CustomFieldsAdmin />
+
       {resetFor && (
         <div className="modal-backdrop">
           <div className="modal" style={{ maxWidth: 420 }}>
@@ -1453,6 +1455,79 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function CustomFieldsAdmin() {
+  const [fields, setFields] = useState([])
+  const [form, setForm] = useState({ label: '', field_type: 'text', options: '', applies_to_type: '', required: false })
+  const [types, setTypes] = useState([])
+  const [error, setError] = useState(null)
+
+  const load = () => api.get('/custom-fields?include_inactive=true').then(setFields).catch(() => {})
+  useEffect(() => { load(); api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {}) }, [])
+
+  async function create() {
+    if (!form.label.trim()) return
+    setError(null)
+    try {
+      await api.post('/custom-fields', {
+        label: form.label.trim(), field_type: form.field_type,
+        options: form.field_type === 'select' ? form.options.split(',').map((s) => s.trim()).filter(Boolean) : null,
+        applies_to_type: form.applies_to_type || null, required: form.required,
+      })
+      setForm({ label: '', field_type: 'text', options: '', applies_to_type: '', required: false })
+      load()
+    } catch (e) { setError(e.message) }
+  }
+  async function toggleActive(f) {
+    try { await api.put(`/custom-fields/${f.id}`, { active: !f.active }); load() } catch (e) { setError(e.message) }
+  }
+  async function remove(id) {
+    try { await api.del(`/custom-fields/${id}`); load() } catch (e) { setError(e.message) }
+  }
+
+  return (
+    <div className="card">
+      <h3>Custom fields <span className="hint">— admin-defined, per contract type</span></h3>
+      {error && <div className="error">{error}</div>}
+      {fields.length > 0 && (
+        <table className="grid">
+          <thead><tr><th>Label</th><th>Key</th><th>Type</th><th>Applies to</th><th>Required</th><th>Active</th><th></th></tr></thead>
+          <tbody>
+            {fields.map((f) => (
+              <tr key={f.id}>
+                <td>{f.label}</td>
+                <td className="hint">{f.key}</td>
+                <td>{f.field_type}{f.field_type === 'select' && f.options.length ? ` (${f.options.join(', ')})` : ''}</td>
+                <td>{f.applies_to_type || <span className="hint">all types</span>}</td>
+                <td>{f.required ? '✓' : ''}</td>
+                <td><button className="secondary" onClick={() => toggleActive(f)}>{f.active ? 'Active' : 'Inactive'}</button></td>
+                <td><button className="danger" onClick={() => remove(f.id)}>×</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+        <input placeholder="Field label…" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+        <select value={form.field_type} onChange={(e) => setForm({ ...form, field_type: e.target.value })}>
+          <option value="text">text</option><option value="number">number</option>
+          <option value="date">date</option><option value="select">select</option><option value="bool">yes/no</option>
+        </select>
+        {form.field_type === 'select' && (
+          <input placeholder="Options, comma-separated" value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} style={{ minWidth: 180 }} />
+        )}
+        <select value={form.applies_to_type} onChange={(e) => setForm({ ...form, applies_to_type: e.target.value })}>
+          <option value="">All types</option>
+          {types.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={form.required} onChange={(e) => setForm({ ...form, required: e.target.checked })} /> required
+        </label>
+        <button disabled={!form.label.trim()} onClick={create}>Add field</button>
+      </div>
     </div>
   )
 }
