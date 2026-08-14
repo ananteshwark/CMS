@@ -14,6 +14,7 @@ from .config import settings
 from .database import Base, SessionLocal, engine
 from .models import PromptTemplate
 from .api import (
+    ai_governance_api,
     audit_api,
     auth_api,
     authoring_api,
@@ -223,6 +224,7 @@ for router in (
     compliance_api.router,
     fx_api.router,
     approval_action_api.router,
+    ai_governance_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

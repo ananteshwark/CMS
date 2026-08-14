@@ -173,6 +173,9 @@ DEFAULTS = {
     "obligation_reminders_enabled": "true",
     "obligation_reminder_offsets": "14,7,1",
     "obligation_escalate_after_days": "7",
+    # Per-feature prompt and model overrides (I3) are added below, one pair per
+    # AI feature, so an admin can retune or re-route a single feature — and roll
+    # it back — without a deploy.
     # On-prem SSO via generic OIDC (G11). Points at an internal IdP (Keycloak/
     # ADFS/Entra internal). Local password login always remains available.
     "oidc_enabled": "false",
@@ -188,6 +191,14 @@ DEFAULTS = {
     "oidc_auto_provision": "false",      # create unknown users on first login
     "oidc_default_role": "VIEWER",
 }
+
+# Per-feature prompt/model override keys (I3). Registered here so the settings
+# API accepts them; blank means "use the built-in prompt / the global model".
+for _feature in ("summary", "obligations", "ask", "ask_one",
+                 "negotiation_reply", "intake"):
+    DEFAULTS[f"prompt_{_feature}"] = ""
+    DEFAULTS[f"model_{_feature}"] = ""
+del _feature
 
 
 def get_setting(db: Session, key: str) -> str:

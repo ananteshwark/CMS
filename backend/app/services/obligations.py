@@ -110,10 +110,16 @@ def extract_obligations(db, contract, *, replace_ai: bool = True) -> dict:
     if not text.strip():
         return {"created": 0, "ai": False, "obligations": []}
 
-    items = _ai_extract(db, contract, text)
-    ai_used = items is not None
-    if items is None:
-        items = _deterministic(text)
+    from .ai_audit import record
+    with record(db, "obligations", entity_type="contract", entity_id=contract.sr_no,
+                inputs=text[:12000]) as run:
+        items = _ai_extract(db, contract, text)
+        ai_used = items is not None
+        if items is None:
+            items = _deterministic(text)
+        run["ai_used"] = ai_used
+        run["output"] = f"{len(items)} obligation(s): " + ", ".join(
+            (i.get("title") or "")[:40] for i in items[:10])
 
     if replace_ai:
         prior = (

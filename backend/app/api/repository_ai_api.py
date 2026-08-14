@@ -176,26 +176,42 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
         for h in hits
     }
 
+    # I4: weak retrieval means we do not have the answer — say so rather than
+    # letting a model narrate confidently from unrelated documents.
+    from ..services.ai_audit import record, should_abstain
+    vec_scores = [h.get("vector_score") or 0.0 for h in hits]
+    if should_abstain(vec_scores):
+        return {"answer": "Nothing in the repository looks close enough to this question "
+                          "to answer from. Try different wording, or check that the "
+                          "relevant contracts are indexed.",
+                "citations": citations, "ai": False, "verified": True,
+                "citation_report": None, "abstained": True}
+
     if ai_enabled(db):
+        from ..services.prompt_registry import render
         context = "\n\n".join(
             f"[Contract #{sr} — {next(h['contract'].signing_entity or h['contract'].vendor_name_raw or 'unknown' for h in hits if h['contract'].sr_no == sr)}]\n{text}"
             for sr, text in sources.items()
         )
-        prompt = (
-            "Answer the question using ONLY the contract excerpts below. Cite the "
-            "contract numbers you rely on like [#123]. Cite only contracts shown "
-            "here. If the answer isn't in the excerpts, say so plainly.\n\n"
-            f"QUESTION: {question}\n\nCONTRACTS:\n{context}"
-        )
+        version, prompt = render(db, "ask", {"question": question, "context": context})
         try:
-            answer = llm_text(db, prompt, system="You are a contracts analyst. Cite sources as [#n].",
-                              max_tokens=600).strip()
-            # G4: never present an unchecked citation as grounded.
-            report = verify(answer, sources)
+            with record(db, "ask", user_id=user.id, prompt_version=version,
+                        inputs=question) as run:
+                answer = llm_text(db, prompt,
+                                  system="You are a contracts analyst. Cite sources as [#n].",
+                                  max_tokens=600).strip()
+                # G4: never present an unchecked citation as grounded.
+                report = verify(answer, sources)
+                run["ai_used"] = True
+                run["output"] = answer
+                run["verified"] = report["verified"]
+                run["confidence"] = max(vec_scores) if vec_scores else None
+                run_id = run.get("id")
             log_action(db, "contract", 0, "AI_ASK", user_id=user.id, new_value=question[:200])
             db.commit()
             return {"answer": annotate(answer, report), "citations": citations, "ai": True,
-                    "verified": report["verified"], "citation_report": report}
+                    "verified": report["verified"], "citation_report": report,
+                    "run_id": run_id, "abstained": False}
         except AIUnavailable:
             pass
     # Offline fallback: hand back the most relevant summaries.

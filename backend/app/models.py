@@ -1151,6 +1151,40 @@ class ContractActionToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class AiRun(Base):
+    """One AI generation, recorded (I1).
+
+    Legal-ops AI policy generally requires knowing what a model produced, which
+    prompt and model version produced it, and whether a human accepted it. That
+    record is also the only honest signal for whether quality is improving, so
+    every AI-backed feature writes one of these.
+    """
+    __tablename__ = "ai_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    feature: Mapped[str] = mapped_column(String(60), index=True)   # summary/obligations/ask/redline…
+    entity_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ai_used: Mapped[bool] = mapped_column(Boolean, default=False)  # false = deterministic fallback
+    input_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # citation check
+    # The human verdict — the part that makes this an audit trail rather than a log.
+    outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)  # accepted/rejected/edited
+    outcome_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    outcome_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    outcome_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class ApprovalToken(Base):
     """A single-use, no-login token letting a named approver decide an approval
     gate straight from the notification email (H4). Scoped to exactly one draft

@@ -65,26 +65,29 @@ def _fallback_summary(contract: Contract, terms: list[dict]) -> str:
 def build_summary(db, contract: Contract) -> dict:
     """Generate (and store) the abstract + key-terms card. AI-authored when a
     model is configured, deterministic otherwise."""
+    from .ai_audit import record
     from .ai_client import AIUnavailable, ai_enabled, llm_text
+    from .prompt_registry import render
 
     terms = key_terms(contract)
     summary = None
-    if ai_enabled(db):
-        facts = "\n".join(f"- {t['label']}: {t['value']}" for t in terms)
-        body = (contract.extracted_text or "")[:8000]
-        prompt = (
-            "You are contract counsel. Write a single, plain-language paragraph "
-            "(3-4 sentences) abstracting the contract below for a busy reviewer: "
-            "what it is, who the parties are, the commercial substance, and any "
-            "notable term (renewal, termination, liability). No preamble.\n\n"
-            f"KEY FACTS:\n{facts}\n\nCONTRACT TEXT:\n{body}"
-        )
-        try:
-            summary = llm_text(db, prompt, system="Reply with the paragraph only.", max_tokens=300).strip()
-        except AIUnavailable:
-            summary = None
-    if not summary:
-        summary = _fallback_summary(contract, terms)
+    facts = "\n".join(f"- {t['label']}: {t['value']}" for t in terms)
+    body = (contract.extracted_text or "")[:8000]
+    version, prompt = render(db, "summary", {"facts": facts, "body": body})
+
+    with record(db, "summary", entity_type="contract", entity_id=contract.sr_no,
+                prompt_version=version, inputs=body) as run:
+        if ai_enabled(db):
+            try:
+                summary = llm_text(db, prompt, system="Reply with the paragraph only.",
+                                   max_tokens=300).strip()
+                run["ai_used"] = True
+            except AIUnavailable:
+                summary = None
+        if not summary:
+            summary = _fallback_summary(contract, terms)
+        run["output"] = summary
+
     contract.ai_summary = summary
     contract.ai_key_terms = terms
     return {"summary": summary, "key_terms": terms}
