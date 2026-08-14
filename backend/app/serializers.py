@@ -122,6 +122,9 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
     }
     if detail:
         out.update({
+            "ai_summary": c.ai_summary,
+            "ai_key_terms": c.ai_key_terms or [],
+            "ai_indexed_at": c.ai_indexed_at.isoformat() if c.ai_indexed_at else None,
             "line_items": c.line_items or [],
             "raw_extracted": c.raw_extracted,
             "extraction_model": c.extraction_model,

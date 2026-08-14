@@ -408,6 +408,35 @@ export default function ContractDetail() {
         </>}
       </div>
 
+      {(c.ai_summary || canValidate) && (
+        <div className="card">
+          <div className="toolbar" style={{ marginTop: 0 }}>
+            <h3 style={{ margin: 0 }}>AI abstract</h3>
+            {c.ai_indexed_at && <span className="hint">indexed {new Date(c.ai_indexed_at).toLocaleDateString()}</span>}
+            <span className="spacer" />
+            {canValidate && (
+              <button className="secondary" onClick={async () => {
+                setError(null); setMessage('Generating…')
+                try { await api.post(`/repo-ai/contracts/${srNo}/summarize`); setMessage('Abstract updated'); load() }
+                catch (e) { setError(e.message); setMessage(null) }
+              }}>{c.ai_summary ? 'Regenerate' : 'Generate abstract'}</button>
+            )}
+          </div>
+          {c.ai_summary
+            ? <p style={{ marginTop: 4 }}>{c.ai_summary}</p>
+            : <p className="hint">No abstract yet — generate a one-paragraph summary and key-terms card.</p>}
+          {(c.ai_key_terms || []).length > 0 && (
+            <div className="chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              {c.ai_key_terms.map((t) => (
+                <span key={t.label} className="badge" title={t.label} style={{ maxWidth: 320 }}>
+                  <b>{t.label}:</b> {t.value}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {preview === 'loading' && <div className="card"><p className="hint">Loading preview…</p></div>}
       {preview && preview !== 'loading' && (
         <div className="card">

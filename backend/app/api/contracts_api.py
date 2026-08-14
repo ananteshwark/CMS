@@ -51,6 +51,10 @@ from ..services.duplicates import ContractFacts, find_duplicates
 from ..services.internal_entities import resolve_signing_entity
 from ..services.vendor_matching import normalize_vendor_name
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/contracts", tags=["contracts"])
 
 MANDATORY_FIELDS = [
@@ -1294,6 +1298,13 @@ def validate_contract(
         if ingestion:
             ingestion.status = IngestionStatus.VALIDATED
     _autolearn_clauses(db, contract)
+    # Repository AI (G6): abstract + embedding for search, best-effort so a slow
+    # or unconfigured model never blocks validation.
+    try:
+        from ..services.contract_ai import index_contract
+        index_contract(db, contract)
+    except Exception:
+        logger.exception("AI indexing failed for contract %s", contract.sr_no)
     db.commit()
     from ..services.event_webhooks import emit_event
     emit_event(db, "contract.validated", contract)

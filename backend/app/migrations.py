@@ -52,6 +52,10 @@ _ADD_COLUMNS = [
     ("draft_review_requests", "resolved_at", "TIMESTAMP"),
     ("users", "extra_roles", "JSON"),
     ("clause_versions", "playbook_tier", "VARCHAR(20)"),
+    ("contracts", "ai_summary", "TEXT"),
+    ("contracts", "ai_key_terms", "JSON"),
+    ("contracts", "ai_indexed_at", "TIMESTAMP"),
+    ("contracts", "embedding", "JSON"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

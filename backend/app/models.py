@@ -280,6 +280,14 @@ class Contract(Base):
     extraction_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Repository AI (G6): a one-paragraph plain-language abstract, a key-terms
+    # card (list of {label, value}), and an offline embedding vector for semantic
+    # search. All computed post-validation and refreshable on demand.
+    ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_key_terms: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    ai_indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
     # Validation
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
