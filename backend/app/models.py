@@ -522,6 +522,18 @@ class ReportDefinition(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class FxRate(Base):
+    """Admin-maintained FX rate: how many units of the base currency one unit of
+    `currency` is worth. Used to normalize portfolio value across currencies
+    (G15). Offline — rates are entered by an admin, never fetched."""
+    __tablename__ = "fx_rates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(10), unique=True, index=True)
+    rate_to_base: Mapped[float] = mapped_column(Numeric(18, 6), default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class ApiToken(Base):
     """A hashed API token for the documented read-only REST API (G17). The raw
     token is shown once at creation; only its SHA-256 hash is stored."""

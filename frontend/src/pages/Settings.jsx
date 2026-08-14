@@ -1445,6 +1445,7 @@ export default function SettingsPage() {
       </>)}
 
       <CustomFieldsAdmin />
+      <FxRatesAdmin />
       <ApiTokensAdmin />
 
       {resetFor && (
@@ -1532,6 +1533,61 @@ function CustomFieldsAdmin() {
           <input type="checkbox" style={{ width: 'auto' }} checked={form.required} onChange={(e) => setForm({ ...form, required: e.target.checked })} /> required
         </label>
         <button disabled={!form.label.trim()} onClick={create}>Add field</button>
+      </div>
+    </div>
+  )
+}
+
+function FxRatesAdmin() {
+  const [base, setBase] = useState('INR')
+  const [rates, setRates] = useState([])
+  const [form, setForm] = useState({ currency: '', rate_to_base: '' })
+  const [error, setError] = useState(null)
+
+  const load = () => api.get('/fx/rates').then((r) => { setBase(r.base_currency); setRates(r.rates) }).catch(() => {})
+  useEffect(() => { load() }, [])
+
+  async function saveBase() {
+    try { await api.put('/settings', { values: { base_currency: base } }) } catch (e) { setError(e.message) }
+  }
+  async function upsert() {
+    if (!form.currency.trim() || !form.rate_to_base) return
+    setError(null)
+    try { await api.put('/fx/rates', { currency: form.currency.trim(), rate_to_base: Number(form.rate_to_base) }); setForm({ currency: '', rate_to_base: '' }); load() }
+    catch (e) { setError(e.message) }
+  }
+  async function remove(cur) {
+    try { await api.del(`/fx/rates/${cur}`); load() } catch (e) { setError(e.message) }
+  }
+
+  return (
+    <div className="card">
+      <h3>Currencies &amp; FX rates <span className="hint">— normalize portfolio value (G15)</span></h3>
+      {error && <div className="error">{error}</div>}
+      <div className="toolbar" style={{ margin: '0 0 10px' }}>
+        <label style={{ margin: 0 }}>Base currency:</label>
+        <input value={base} onChange={(e) => setBase(e.target.value.toUpperCase())} style={{ maxWidth: 100 }} />
+        <button className="secondary" onClick={saveBase}>Save base</button>
+        <span className="hint">Each rate = how many {base} one unit is worth. The base currency is always 1.</span>
+      </div>
+      {rates.length > 0 && (
+        <table className="grid">
+          <thead><tr><th>Currency</th><th>Rate → {base}</th><th>Updated</th><th></th></tr></thead>
+          <tbody>
+            {rates.map((r) => (
+              <tr key={r.currency}>
+                <td>{r.currency}</td><td>{r.rate_to_base}</td>
+                <td className="hint">{r.updated_at ? new Date(r.updated_at).toLocaleDateString() : '—'}</td>
+                <td><button className="danger" onClick={() => remove(r.currency)}>×</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="toolbar" style={{ marginTop: 8 }}>
+        <input placeholder="Currency (e.g. USD)" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} style={{ maxWidth: 140 }} />
+        <input type="number" step="0.0001" placeholder={`Rate → ${base}`} value={form.rate_to_base} onChange={(e) => setForm({ ...form, rate_to_base: e.target.value })} style={{ maxWidth: 140 }} />
+        <button disabled={!form.currency.trim() || !form.rate_to_base} onClick={upsert}>Set rate</button>
       </div>
     </div>
   )

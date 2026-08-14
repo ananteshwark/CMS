@@ -23,6 +23,7 @@ from .api import (
     contracts_api,
     custom_fields_api,
     dashboard_api,
+    fx_api,
     esign_api,
     internal_entities_api,
     departments_api,
@@ -219,6 +220,7 @@ for router in (
     public_api.router,
     api_tokens_api.router,
     compliance_api.router,
+    fx_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

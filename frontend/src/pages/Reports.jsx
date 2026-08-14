@@ -71,6 +71,9 @@ function SpendSummary({ summary }) {
   return (
     <div className="card">
       <h3>Spend under management <span className="hint">— {summary.active_contracts} active contract(s)</span></h3>
+      {summary.base_currency && summary.spend_under_management_base != null && (
+        <p className="hint">Normalized total: <strong>{summary.base_currency} {Number(summary.spend_under_management_base).toLocaleString('en-IN')}</strong> (using admin FX rates)</p>
+      )}
       <table className="grid">
         <thead><tr><th>Currency</th><th>Under management</th><th>Paid</th><th>Invoiced</th><th>Scheduled</th><th>Outstanding</th><th>Savings</th></tr></thead>
         <tbody>

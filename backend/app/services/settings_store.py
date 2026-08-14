@@ -156,6 +156,9 @@ DEFAULTS = {
     # Contract register fields that only Legal/Admin may edit (comma-separated
     # field keys, e.g. "contract_value,savings_amount"). Blank = no restriction (G16).
     "restricted_contract_fields": "",
+    # Base currency for portfolio-value normalization (G15). FX rates are entered
+    # by an admin (offline); each rate says how many base units one unit is worth.
+    "base_currency": "INR",
 }
 
 

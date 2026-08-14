@@ -170,4 +170,14 @@ def spend_summary(db: Session = Depends(get_db), _: User = Depends(require_viewe
         "outstanding": round(invoiced.get(cur, 0.0) + scheduled.get(cur, 0.0), 2),
         "savings": round(savings.get(cur, 0.0), 2),
     } for cur in currencies]
-    return {"active_contracts": len(active), "by_currency": by_currency}
+    # Base-currency roll-up of spend-under-management (G15).
+    from ..services.fx import base_currency, rate_map, to_base
+    rates = rate_map(db)
+    base = base_currency(db)
+    sum_under_mgmt_base = 0.0
+    for cur, v in sum_val.items():
+        conv = to_base(v, cur, rates)
+        if conv is not None:
+            sum_under_mgmt_base += conv
+    return {"active_contracts": len(active), "by_currency": by_currency,
+            "base_currency": base, "spend_under_management_base": round(sum_under_mgmt_base, 2)}
