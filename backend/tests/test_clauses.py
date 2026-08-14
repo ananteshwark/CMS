@@ -121,6 +121,40 @@ class TestClauseApi:
         # merged version is gone
         assert client.get(f"/api/clauses/{b['id']}", headers=admin_headers).status_code == 404
 
+    def test_playbook_tiers(self, client, admin_headers):
+        ctype = f"Playbook-{uuid.uuid4().hex[:5]}"
+        a = client.post("/api/clauses/versions", headers=admin_headers, json={
+            "clause_type": ctype, "text": "Standard indemnity wording, mutual and capped at fees."}).json()
+        b = client.post("/api/clauses/versions", headers=admin_headers, json={
+            "clause_type": ctype, "text": "Fallback indemnity wording, one-way but time-limited to twelve months."}).json()
+
+        # designate tiers (admin is allowed as require_legal admits ADMIN/SUPER_ADMIN)
+        r = client.post(f"/api/clauses/versions/{a['id']}/playbook-tier", headers=admin_headers,
+                        json={"tier": "standard"})
+        assert r.status_code == 200, r.text
+        assert r.json()["playbook_tier"] == "standard"
+        client.post(f"/api/clauses/versions/{b['id']}/playbook-tier", headers=admin_headers,
+                    json={"tier": "fallback"})
+
+        # bad tier rejected
+        assert client.post(f"/api/clauses/versions/{a['id']}/playbook-tier", headers=admin_headers,
+                           json={"tier": "nonsense"}).status_code == 400
+
+        # playbook view groups by type into tiers
+        pb = client.get(f"/api/clauses/playbook?clause_type={ctype}", headers=admin_headers).json()
+        assert len(pb) == 1 and pb[0]["clause_type"] == ctype
+        assert len(pb[0]["tiers"]["standard"]) == 1 and pb[0]["tiers"]["standard"][0]["id"] == a["id"]
+        assert len(pb[0]["tiers"]["fallback"]) == 1 and pb[0]["tiers"]["fallback"][0]["id"] == b["id"]
+
+        # setting a second 'standard' demotes the prior one to fallback
+        client.post(f"/api/clauses/versions/{b['id']}/playbook-tier", headers=admin_headers,
+                    json={"tier": "standard"})
+        assert client.get(f"/api/clauses/{a['id']}", headers=admin_headers).json()["playbook_tier"] == "fallback"
+
+        # clearing removes it from the playbook
+        client.post(f"/api/clauses/versions/{a['id']}/playbook-tier", headers=admin_headers, json={"tier": None})
+        assert client.get(f"/api/clauses/{a['id']}", headers=admin_headers).json()["playbook_tier"] is None
+
     def test_draft_review_and_insert_clause(self, client, admin_headers):
         d = client.post("/api/authoring/drafts", headers=admin_headers,
                         json={"origin": "scratch", "contract_type": "NDA"}).json()

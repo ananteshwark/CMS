@@ -51,6 +51,7 @@ _ADD_COLUMNS = [
     ("draft_review_requests", "resolution", "VARCHAR(20)"),
     ("draft_review_requests", "resolved_at", "TIMESTAMP"),
     ("users", "extra_roles", "JSON"),
+    ("clause_versions", "playbook_tier", "VARCHAR(20)"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

@@ -52,6 +52,15 @@ class MergeVersions(BaseModel):
     merge_id: int
 
 
+# Ordered from most-favourable (to us) to the last acceptable position; anything
+# past 'walkaway' is off the table. None removes a version from the playbook.
+PLAYBOOK_TIERS = ("standard", "fallback", "walkaway")
+
+
+class TierRequest(BaseModel):
+    tier: str | None = None   # standard | fallback | walkaway | null (remove)
+
+
 class Taxonomy(BaseModel):
     types: list[str]
 
@@ -69,6 +78,7 @@ def _version_out(v: ClauseVersion, detail: bool = False) -> dict:
         "polished_text": v.polished_text,
         "is_curated": bool(v.is_curated),
         "curated_rank": v.curated_rank,
+        "playbook_tier": v.playbook_tier,
     }
     if detail:
         out["text"] = v.text
@@ -194,6 +204,38 @@ def list_curated(clause_type: str | None = None, db: Session = Depends(get_db),
     return [_version_out(v, detail=True) for v in rows]
 
 
+@router.get("/playbook")
+def get_playbook(clause_type: str | None = None, db: Session = Depends(get_db),
+                 _: User = Depends(require_viewer)):
+    """The negotiation playbook: clause versions grouped by type, split into the
+    standard / fallback / walkaway tiers Legal has designated. Drives the author
+    negotiation aids and the deviation scoring (B2)."""
+    query = (
+        db.query(ClauseVersion)
+        .join(ClauseLibraryEntry, ClauseLibraryEntry.id == ClauseVersion.entry_id)
+        .filter(ClauseVersion.playbook_tier.isnot(None))
+        .filter(ClauseVersion.deleted_at.is_(None))
+        .filter(ClauseLibraryEntry.deleted_at.is_(None))
+    )
+    if clause_type:
+        query = query.filter(ClauseLibraryEntry.clause_type == clause_type)
+    rows = query.order_by(ClauseLibraryEntry.clause_type).all()
+
+    tier_rank = {t: i for i, t in enumerate(PLAYBOOK_TIERS)}
+    by_type: dict[str, list] = {}
+    for v in rows:
+        by_type.setdefault(v.entry.clause_type, []).append(v)
+    out = []
+    for ctype in sorted(by_type):
+        vs = sorted(by_type[ctype], key=lambda v: tier_rank.get(v.playbook_tier, 99))
+        out.append({
+            "clause_type": ctype,
+            "tiers": {t: [_version_out(v) for v in vs if v.playbook_tier == t]
+                      for t in PLAYBOOK_TIERS},
+        })
+    return out
+
+
 @router.get("/clusters")
 def clause_clusters(clause_type: str | None = None, threshold: float = 0.82,
                     db: Session = Depends(get_db), _: User = Depends(require_viewer)):
@@ -281,6 +323,37 @@ def edit_version(version_id: int, payload: VersionEdit, db: Session = Depends(ge
     if payload.status is not None:
         v.status = ClauseStatus(payload.status)
     log_action(db, "clause_version", v.id, "UPDATE", user_id=user.id)
+    db.commit()
+    return _version_out(v, detail=True)
+
+
+@router.post("/versions/{version_id}/playbook-tier")
+def set_playbook_tier(version_id: int, payload: TierRequest, db: Session = Depends(get_db),
+                      user: User = Depends(require_legal)):
+    """Legal designates a clause version's playbook tier (standard/fallback/
+    walkaway), or clears it. Only one 'standard' per clause type is meaningful,
+    so setting standard demotes any prior standard of the same type to fallback."""
+    v = db.get(ClauseVersion, version_id)
+    if v is None or v.deleted_at is not None:
+        raise HTTPException(404, "Clause version not found")
+    tier = (payload.tier or "").strip().lower() or None
+    if tier is not None and tier not in PLAYBOOK_TIERS:
+        raise HTTPException(400, f"tier must be one of {', '.join(PLAYBOOK_TIERS)} or null")
+    if tier == "standard":
+        # Demote any existing standard of the same clause type to fallback.
+        prior = (
+            db.query(ClauseVersion)
+            .filter(ClauseVersion.entry_id == v.entry_id,
+                    ClauseVersion.playbook_tier == "standard",
+                    ClauseVersion.id != v.id,
+                    ClauseVersion.deleted_at.is_(None))
+            .all()
+        )
+        for p in prior:
+            p.playbook_tier = "fallback"
+    v.playbook_tier = tier
+    log_action(db, "clause_version", v.id, "PLAYBOOK_TIER", user_id=user.id,
+               new_value=tier or "(cleared)")
     db.commit()
     return _version_out(v, detail=True)
 

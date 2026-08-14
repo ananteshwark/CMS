@@ -5,6 +5,14 @@ import { confirmDialog } from '../../confirm'
 
 const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
+const TIERS = ['standard', 'fallback', 'walkaway']
+const TIER_LABEL = { standard: 'Standard', fallback: 'Fallback', walkaway: 'Walk-away' }
+const TIER_BADGE = { standard: 'VALIDATED', fallback: 'warn', walkaway: 'REJECTED' }
+
+function TierBadge({ tier }) {
+  if (!tier) return null
+  return <span className={`badge ${TIER_BADGE[tier] || ''}`} style={{ marginLeft: 4 }} title={`Playbook: ${TIER_LABEL[tier]}`}>{TIER_LABEL[tier]}</span>
+}
 
 export default function ClauseLibrary() {
   const { isAdmin, isLegal, canAuthor } = useAuth()
@@ -18,6 +26,7 @@ export default function ClauseLibrary() {
   const [q, setQ] = useState('')
   const [mostUsed, setMostUsed] = useState(false)
   const [curatedMode, setCuratedMode] = useState(false)
+  const [playbook, setPlaybook] = useState(null)
   const [selected, setSelected] = useState(null)
   const [polishDraft, setPolishDraft] = useState('')
   const [clusters, setClusters] = useState(null)
@@ -69,6 +78,19 @@ export default function ClauseLibrary() {
 
   async function act(fn) {
     try { await fn(); setMessage('Updated'); loadStats(); reload(); if (selected) open(selected) }
+    catch (e) { setError(e.message) }
+  }
+
+  async function loadPlaybook() {
+    setError(null)
+    try {
+      const p = new URLSearchParams()
+      if (type) p.set('clause_type', type)
+      setPlaybook(await api.get(`/clauses/playbook?${p}`))
+    } catch (e) { setError(e.message); setPlaybook(null) }
+  }
+  async function setTier(id, tier) {
+    try { await api.post(`/clauses/versions/${id}/playbook-tier`, { tier }); setMessage('Playbook updated'); loadStats(); reload(); if (selected && selected.id === id) open(selected) }
     catch (e) { setError(e.message) }
   }
 
@@ -124,6 +146,10 @@ export default function ClauseLibrary() {
           <button className={`secondary${curatedMode ? ' active' : ''}`} onClick={() => setCuratedMode((c) => !c)}
                   title="Show the curated top-5 versions with AI-polished text">
             {curatedMode ? 'Show all versions' : 'Curated top 5'}
+          </button>
+          <button className="secondary" onClick={loadPlaybook}
+                  title="View the negotiation playbook: standard / fallback / walk-away positions per clause type">
+            Playbook{type ? ` · ${type}` : ''}
           </button>
           <span className="spacer" />
           {canAuthor && <button className="secondary" onClick={async () => { if (await confirmDialog('Keep only the 5 most-used versions per clause type and retire the rest? Retired versions are hidden but their history is preserved.')) curate() }}
@@ -199,6 +225,7 @@ export default function ClauseLibrary() {
                   <td>
                     {v.clause_type}
                     {v.is_curated && !curatedMode && <span className="badge VALIDATED" style={{ marginLeft: 4 }} title={`Curated #${v.curated_rank}`}>curated</span>}
+                    <TierBadge tier={v.playbook_tier} />
                     <div className="hint clause-preview" title={v.text}>
                       {(curatedMode && v.polished_text ? v.polished_text : v.text || '').slice(0, 200)}
                       {((curatedMode && v.polished_text ? v.polished_text : v.text || '').length > 200) ? '…' : ''}
@@ -244,6 +271,39 @@ export default function ClauseLibrary() {
         </div>
       )}
 
+      {playbook !== null && (
+        <div className="modal-backdrop" onClick={() => setPlaybook(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 860 }}>
+            <h3>Negotiation playbook{type ? ` · ${type}` : ''}</h3>
+            <p className="hint">Legal's designated positions per clause type. Standard is the preferred wording; fall back in order; never go past walk-away. Set tiers by opening a clause version and choosing its playbook tier.</p>
+            {playbook.length === 0 && <p className="hint">No playbook tiers set yet{type ? ` for ${type}` : ''}. Open a clause version (Legal) and set its tier.</p>}
+            {playbook.map((g) => (
+              <div key={g.clause_type} className="card" style={{ background: 'var(--surface-2, #f7fafc)' }}>
+                <strong>{g.clause_type}</strong>
+                {TIERS.map((t) => (
+                  g.tiers[t].length > 0 && (
+                    <div key={t} style={{ marginTop: 6 }}>
+                      <TierBadge tier={t} />
+                      {g.tiers[t].map((v) => (
+                        <div key={v.id} className="snippet" style={{ whiteSpace: 'pre-wrap', margin: '4px 0', fontSize: 13 }}>
+                          <div className="toolbar" style={{ margin: 0 }}>
+                            <span className="hint">{v.label} · used {v.usage_count}×</span>
+                            <span className="spacer" />
+                            <button className="linklike" onClick={() => { setPlaybook(null); open(v) }}>Open</button>
+                          </div>
+                          {(v.polished_text || v.text || '').slice(0, 400)}
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ))}
+              </div>
+            ))}
+            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setPlaybook(null)}>Close</button></div>
+          </div>
+        </div>
+      )}
+
       {selected && (
         <div className="modal-backdrop" onClick={() => setSelected(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -259,6 +319,18 @@ export default function ClauseLibrary() {
               <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/summarize`))}>Summarize (AI)</button>
               {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/approve`))}>Approve</button>}
               {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/deprecate`))}>Deprecate</button>}
+            </div>
+            <div className="toolbar" style={{ margin: '0 0 8px', alignItems: 'center' }}>
+              <span className="hint">Playbook tier:</span>
+              <TierBadge tier={selected.playbook_tier} />
+              {isLegal ? (
+                <select value={selected.playbook_tier || ''} onChange={(e) => setTier(selected.id, e.target.value || null)}
+                        title="Designate this version's negotiation position">
+                  <option value="">— not in playbook —</option>
+                  {TIERS.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+                </select>
+              ) : (!selected.playbook_tier && <span className="hint">not set</span>)}
+              <span className="hint">Standard = preferred wording · Fallback = acceptable · Walk-away = last acceptable position.</span>
             </div>
             {selected.summary && <p className="hint">Difference summary: {selected.summary}</p>}
             <h4 style={{ marginBottom: 4 }}>Original clause text</h4>

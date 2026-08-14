@@ -861,6 +861,10 @@ class ClauseVersion(Base):
     polished_text: Mapped[str | None] = mapped_column(Text, nullable=True)  # AI-enhanced, author-editable
     is_curated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # in the top-N curated set
     curated_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)      # 1..N by usage
+    # Playbook tier for negotiation: preferred 'standard' wording, acceptable
+    # 'fallback' positions, and the 'walkaway' language Legal will not go past.
+    # None = not part of the playbook. Drives deviation scoring (G3/B2).
+    playbook_tier: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
     risk_posture: Mapped[RiskPosture] = mapped_column(Enum(RiskPosture), default=RiskPosture.BALANCED)
     legal_approved: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[ClauseStatus] = mapped_column(Enum(ClauseStatus), default=ClauseStatus.DRAFT)
