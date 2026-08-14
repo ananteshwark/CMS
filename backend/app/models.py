@@ -469,6 +469,27 @@ class CustomFieldDef(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ReportDefinition(Base):
+    """A saved, admin/analyst-defined report over the contract repository (G8):
+    a set of filters + chosen columns, optionally emailed on a schedule."""
+    __tablename__ = "report_definitions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    filters: Mapped[dict | None] = mapped_column(JSON, nullable=True)     # {contract_type, status, department_id, …}
+    columns: Mapped[list | None] = mapped_column(JSON, nullable=True)     # ordered list of column keys
+    sort: Mapped[str | None] = mapped_column(String(60), nullable=True)   # column key
+    schedule: Mapped[str] = mapped_column(String(20), default="none")     # none/daily/weekly/monthly
+    schedule_day: Mapped[int | None] = mapped_column(Integer, nullable=True)  # weekly:0-6 / monthly:1-28
+    recipients: Mapped[list | None] = mapped_column(JSON, nullable=True)  # list of email addresses
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ContractRecipient(Base):
     __tablename__ = "contract_recipients"
 

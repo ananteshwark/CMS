@@ -236,6 +236,7 @@ export default function Layout({ children }) {
           {show('vendors') && <NavLink to="/vendors">Vendors</NavLink>}
           {show('rules') && <NavLink to="/rules">Reminder Rules</NavLink>}
           {show('reports') && <NavLink to="/reports">Reports</NavLink>}
+          {show('report_builder') && <NavLink to="/report-builder">Report Builder</NavLink>}
           {show('audit', isAdmin) && <NavLink to="/audit">Audit Log</NavLink>}
           {show('retention', isAdmin) && <NavLink to="/retention">Data Retention</NavLink>}
           {show('settings', isAdmin) && <NavLink to="/settings">Admin Settings</NavLink>}

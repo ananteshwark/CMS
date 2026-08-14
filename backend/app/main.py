@@ -29,6 +29,7 @@ from .api import (
     notifications_api,
     obligations_api,
     payments_api,
+    report_builder_api,
     reports_api,
     repository_ai_api,
     retention_api,
@@ -211,6 +212,7 @@ for router in (
     obligations_api.router,
     payments_api.router,
     custom_fields_api.router,
+    report_builder_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 
