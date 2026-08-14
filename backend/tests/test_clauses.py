@@ -155,6 +155,30 @@ class TestClauseApi:
         client.post(f"/api/clauses/versions/{a['id']}/playbook-tier", headers=admin_headers, json={"tier": None})
         assert client.get(f"/api/clauses/{a['id']}", headers=admin_headers).json()["playbook_tier"] is None
 
+    def test_playbook_deviation_scoring(self, client, admin_headers):
+        std_text = "The Vendor shall indemnify and hold harmless the Company against all third-party claims, capped at fees paid."
+        fb_text = "The Vendor shall indemnify the Company for direct third-party claims only, limited to twelve months of fees."
+        std = client.post("/api/clauses/versions", headers=admin_headers,
+                          json={"clause_type": "Indemnity", "text": std_text}).json()
+        fb = client.post("/api/clauses/versions", headers=admin_headers,
+                         json={"clause_type": "Indemnity", "text": fb_text}).json()
+        client.post(f"/api/clauses/versions/{std['id']}/playbook-tier", headers=admin_headers, json={"tier": "standard"})
+        client.post(f"/api/clauses/versions/{fb['id']}/playbook-tier", headers=admin_headers, json={"tier": "fallback"})
+
+        # A draft whose Indemnity clause matches the fallback wording verbatim
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        client.put(f"/api/authoring/drafts/{d['id']}", headers=admin_headers, json={"document": {
+            "type": "doc", "content": [
+                {"type": "heading", "content": [{"type": "text", "text": "Indemnity"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": fb_text}]},
+            ]}})
+        rep = client.get(f"/api/authoring/drafts/{d['id']}/deviations", headers=admin_headers).json()
+        assert rep["configured"] is True
+        ind = next(x for x in rep["deviations"] if x["clause_type"] == "Indemnity")
+        assert ind["position"] == "fallback"
+        assert rep["risk_score"] > 0
+
     def test_draft_review_and_insert_clause(self, client, admin_headers):
         d = client.post("/api/authoring/drafts", headers=admin_headers,
                         json={"origin": "scratch", "contract_type": "NDA"}).json()

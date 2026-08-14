@@ -866,6 +866,15 @@ def review_draft(draft_id: int, db: Session = Depends(get_db), _: User = Depends
     return analyze_gaps(db, draft)
 
 
+@router.get("/drafts/{draft_id}/deviations")
+def draft_deviations(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Playbook deviation report (G3/B2): where the draft's clauses sit against
+    Legal's standard / fallback / walk-away positions, plus a risk score."""
+    from ..services.playbook import analyze_deviations
+    draft = _get_draft(db, draft_id)
+    return analyze_deviations(db, draft)
+
+
 # In-process review jobs for async gap analysis with progress (3.1).
 _review_jobs: dict[int, dict] = {}
 

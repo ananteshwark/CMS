@@ -89,6 +89,8 @@ export default function AuthoringWorkspace() {
   const [clauseRows, setClauseRows] = useState([])
   const [review, setReview] = useState(null)
   const [reviewing, setReviewing] = useState(false)
+  const [deviations, setDeviations] = useState(null)
+  const [checkingPlaybook, setCheckingPlaybook] = useState(false)
   const [missing, setMissing] = useState([])   // AI-detected missing clauses (banner)
   const didAutoReview = useRef(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -212,6 +214,7 @@ export default function AuthoringWorkspace() {
       else if (refsOpen) setRefsOpen(false)
       else if (clausePanel) setClausePanel(false)
       else if (review) setReview(null)
+      else if (deviations) setDeviations(null)
       else if (showVersions) setShowVersions(false)
       else if (fullscreen) setFullscreen(false)
     }
@@ -512,6 +515,12 @@ export default function AuthoringWorkspace() {
       if (r) { setReview(r); setMissing(r.missing || []) }
     } catch (e) { setError(e.message) }
     finally { setReviewing(false) }
+  }
+  async function runPlaybookCheck() {
+    setCheckingPlaybook(true); setError(null)
+    try { setDeviations(await api.get(`/authoring/drafts/${id}/deviations`)) }
+    catch (e) { setError(e.message) }
+    finally { setCheckingPlaybook(false) }
   }
   // Silent refresh of the missing-clauses banner (4) — no modal.
   async function autoReview() {
@@ -814,6 +823,9 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={openComments}>Comments</button>
         <button className="secondary" onClick={openReferences}>References</button>
         <button className="secondary" onClick={runReview} disabled={reviewing}>{reviewing ? 'Reviewing…' : 'Review draft'}</button>
+        <button className="secondary" onClick={runPlaybookCheck} disabled={checkingPlaybook}
+          title="Check the draft's clauses against Legal's playbook (standard / fallback / walk-away)">
+          {checkingPlaybook ? 'Checking…' : 'Playbook check'}</button>
         <button className="secondary" onClick={openReviewModal} disabled={finalized}
           title="Send the selected section (or whole draft) to internal reviewers">Send for review</button>
         {reviews.summary.total > 0 && (
@@ -1412,6 +1424,47 @@ export default function AuthoringWorkspace() {
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="secondary" onClick={runReview}>Re-run</button>
               <button className="secondary" onClick={() => setReview(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deviations && (
+        <div className="modal-backdrop" onClick={() => setDeviations(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h3>Playbook check{' '}
+              {deviations.configured && (
+                <span className={`badge ${deviations.risk_level === 'high' ? 'REJECTED' : deviations.risk_level === 'medium' ? 'warn' : 'VALIDATED'}`}>
+                  risk {deviations.risk_score}% · {deviations.risk_level}
+                </span>
+              )}
+            </h3>
+            {!deviations.configured ? (
+              <p className="hint">No negotiation playbook is set yet. In the Clause Library, open a clause version (Legal) and assign it a playbook tier (standard / fallback / walk-away).</p>
+            ) : (
+              <>
+                <p className="hint">
+                  {deviations.on_standard} of {deviations.playbook_types.length} playbook clause type(s) on the standard position.
+                </p>
+                <table className="grid">
+                  <thead><tr><th>Clause</th><th>Position</th><th>Match</th><th>Note</th></tr></thead>
+                  <tbody>
+                    {deviations.deviations.map((d) => (
+                      <tr key={d.clause_type}>
+                        <td>{d.clause_type}</td>
+                        <td><span className={`badge ${d.level === 'high' ? 'REJECTED' : d.level === 'watch' ? 'warn' : 'VALIDATED'}`}>{d.label}</span></td>
+                        <td className="hint">{d.similarity != null ? `${Math.round(d.similarity * 100)}%` : '—'}</td>
+                        <td className="hint">{d.note || (d.position === 'standard' ? 'On the preferred wording.' : '')}</td>
+                      </tr>
+                    ))}
+                    {deviations.deviations.length === 0 && <tr><td colSpan="4" className="hint">No playbook clause types apply to this draft.</td></tr>}
+                  </tbody>
+                </table>
+              </>
+            )}
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={runPlaybookCheck}>Re-check</button>
+              <button className="secondary" onClick={() => setDeviations(null)}>Close</button>
             </div>
           </div>
         </div>
