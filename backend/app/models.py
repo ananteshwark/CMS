@@ -313,6 +313,9 @@ class Contract(Base):
     ai_key_terms: Mapped[list | None] = mapped_column(JSON, nullable=True)
     ai_indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Which embedding space `embedding` belongs to — a provider change makes
+    # stored vectors stale, and mixing spaces silently degrades retrieval (G1).
+    embedding_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Negotiated savings captured for this contract (initial vs final), for the
     # spend-under-management / savings report (G12).
     savings_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)

@@ -6,10 +6,13 @@ embedding, so the feature works fully air-gapped.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from ..models import Contract
 from .embeddings import cosine, embed
+
+log = logging.getLogger(__name__)
 
 
 def _fmt_date(d) -> str | None:
@@ -97,26 +100,108 @@ def _index_text(contract: Contract) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def _sync_pgvector(db, contract: Contract, vector: list[float]) -> None:
+    """Mirror the vector into the pgvector column when that path exists (G2).
+    Entirely best-effort: SQLite and pgvector-less installs skip it silently."""
+    try:
+        if db.bind is None or db.bind.dialect.name != "postgresql":
+            return
+        from sqlalchemy import text
+        literal = "[" + ",".join(f"{v:.6f}" for v in vector) + "]"
+        db.execute(text("UPDATE contracts SET embedding_vec = CAST(:v AS vector) "
+                        "WHERE sr_no = :sr"), {"v": literal, "sr": contract.sr_no})
+    except Exception:
+        log.debug("pgvector sync skipped for contract %s", contract.sr_no, exc_info=True)
+
+
 def index_contract(db, contract: Contract, *, summarize: bool = True) -> None:
     """Compute the abstract (optional) and the embedding, marking it indexed."""
+    from .embeddings import embedding_version
     if summarize:
         build_summary(db, contract)
-    contract.embedding = embed(_index_text(contract))
+    vector = embed(_index_text(contract), db)
+    contract.embedding = vector
+    contract.embedding_version = embedding_version(db)
     contract.ai_indexed_at = datetime.now(timezone.utc)
+    db.flush()
+    _sync_pgvector(db, contract, vector)
+
+
+def stale_index_query(db):
+    """Contracts whose stored vector belongs to a different embedding space than
+    the one now configured — these need re-indexing before they can be found."""
+    from .embeddings import embedding_version
+    current = embedding_version(db)
+    return (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None))
+        .filter((Contract.embedding.is_(None))
+                | (Contract.embedding_version.is_(None))
+                | (Contract.embedding_version != current))
+    )
 
 
 def semantic_search(db, query: str, limit: int = 10, candidates=None) -> list[dict]:
     """Rank indexed contracts by cosine similarity to the query embedding. Only
-    contracts with a stored embedding participate; callers pre-filter candidates
-    (e.g. by status/permission) via `candidates` (a list of Contract)."""
-    qv = embed(query or "")
+    contracts whose vector is in the *current* embedding space participate —
+    mixing spaces after a provider change silently degrades results."""
+    from .embeddings import embedding_version
+    current = embedding_version(db)
+    qv = embed(query or "", db)
     rows = candidates
     if rows is None:
         rows = db.query(Contract).filter(Contract.embedding.isnot(None)).all()
     scored = []
     for c in rows:
-        if not c.embedding:
+        if not c.embedding or (c.embedding_version or 0) != current:
             continue
         scored.append((cosine(qv, c.embedding), c))
     scored.sort(key=lambda t: -t[0])
     return [{"contract": c, "score": round(s, 4)} for s, c in scored[:limit]]
+
+
+def hybrid_search(db, query: str, limit: int = 10, candidates=None,
+                  keyword_ids: set[int] | None = None) -> list[dict]:
+    """Fuse vector and keyword rankings by reciprocal rank (G3).
+
+    The two signals fail differently: the vector misses exact identifiers and
+    rare proper nouns, keyword misses paraphrase. RRF combines rankings rather
+    than raw scores, so neither scale has to be calibrated against the other.
+    """
+    from .settings_store import get_setting
+    try:
+        w = float(get_setting(db, "hybrid_vector_weight") or 0.6)
+    except (TypeError, ValueError):
+        w = 0.6
+    w = min(max(w, 0.0), 1.0)
+    k = 60  # standard RRF damping
+
+    vec_hits = semantic_search(db, query, limit=max(limit * 5, 50), candidates=candidates)
+    ranks: dict[int, float] = {}
+    by_id: dict[int, Contract] = {}
+    detail: dict[int, dict] = {}
+
+    for i, hit in enumerate(vec_hits):
+        c = hit["contract"]
+        by_id[c.sr_no] = c
+        ranks[c.sr_no] = ranks.get(c.sr_no, 0.0) + w / (k + i + 1)
+        detail[c.sr_no] = {"vector_score": hit["score"], "vector_rank": i + 1, "keyword_hit": False}
+
+    for i, sr in enumerate(sorted(keyword_ids or [])):
+        ranks[sr] = ranks.get(sr, 0.0) + (1.0 - w) / (k + i + 1)
+        d = detail.setdefault(sr, {"vector_score": None, "vector_rank": None})
+        d["keyword_hit"] = True
+
+    missing = [sr for sr in ranks if sr not in by_id]
+    if missing:
+        for c in db.query(Contract).filter(Contract.sr_no.in_(missing)).all():
+            by_id[c.sr_no] = c
+
+    ordered = sorted(ranks.items(), key=lambda kv: -kv[1])
+    out = []
+    for sr, score in ordered[:limit]:
+        c = by_id.get(sr)
+        if c is None:
+            continue
+        out.append({"contract": c, "score": round(score, 6), **detail.get(sr, {})})
+    return out

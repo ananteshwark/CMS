@@ -162,6 +162,14 @@ DEFAULTS = {
     "base_currency": "INR",
     # Obligation reminders (F4/F2): days before the due date to notify the owner.
     # Blank disables. Overdue obligations are chased once, then escalated.
+    # Retrieval (G1). "concept" is the offline default: contract wording is
+    # mapped onto canonical concepts so paraphrases match. "hashing" is the
+    # legacy character-n-gram vector. "sentence_transformers" uses a real
+    # encoder when the dependency and model are present on the host.
+    "embedding_provider": "concept",
+    "embedding_model": "all-MiniLM-L6-v2",
+    # Weight of the vector signal when fused with keyword search (0-1).
+    "hybrid_vector_weight": "0.6",
     "obligation_reminders_enabled": "true",
     "obligation_reminder_offsets": "14,7,1",
     "obligation_escalate_after_days": "7",

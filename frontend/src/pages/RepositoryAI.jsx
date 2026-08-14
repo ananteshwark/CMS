@@ -38,6 +38,27 @@ export default function RepositoryAI() {
   const [answer, setAnswer] = useState(null)
   const [asking, setAsking] = useState(false)
 
+  // Index health + compare
+  const [index, setIndex] = useState(null)
+  const [compareIds, setCompareIds] = useState('')
+  const [compareAttrs, setCompareAttrs] = useState('counterparty, value, end, liability cap')
+  const [comparison, setComparison] = useState(null)
+
+  const loadIndex = () => api.get('/repo-ai/index-status').then(setIndex).catch(() => {})
+  useEffect(() => { loadIndex() }, [])
+
+  async function runCompare() {
+    const ids = compareIds.split(',').map((s) => parseInt(s.trim(), 10)).filter(Boolean)
+    if (ids.length === 0) return
+    setError(null)
+    try {
+      setComparison(await api.post('/repo-ai/compare', {
+        sr_nos: ids,
+        attributes: compareAttrs.split(',').map((s) => s.trim()).filter(Boolean),
+      }))
+    } catch (e) { setError(e.message) }
+  }
+
   async function runSearch() {
     if (!q.trim()) return
     setSearching(true); setError(null)
@@ -71,9 +92,18 @@ export default function RepositoryAI() {
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
+      {index && index.stale > 0 && (
+        <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>
+          {index.stale} of {index.total} contract(s) are not in the current search index
+          ({index.provider}). They can’t be found until you re-index.
+          {isAdmin && <> <button className="secondary" style={{ marginLeft: 8 }} onClick={async () => { await reindex(); loadIndex() }}>Re-index now</button></>}
+        </div>
+      )}
+
       <div className="tabs" style={{ margin: '10px 0' }}>
         <button className={`secondary${tab === 'search' ? ' active' : ''}`} onClick={() => setTab('search')}>Semantic search</button>
         <button className={`secondary${tab === 'ask' ? ' active' : ''}`} onClick={() => setTab('ask')}>Ask contracts</button>
+        <button className={`secondary${tab === 'compare' ? ' active' : ''}`} onClick={() => setTab('compare')}>Compare</button>
       </div>
 
       {tab === 'search' && (
@@ -113,8 +143,51 @@ export default function RepositoryAI() {
           {answer && (
             <div style={{ marginTop: 10 }}>
               {!answer.ai && <span className="badge ARCHIVED" title="No model configured — showing the most relevant contracts">offline</span>}
+              {answer.ai && (answer.verified
+                ? <span className="badge VALIDATED" title="Every citation was checked against the retrieved sources">✓ citations verified</span>
+                : <span className="badge REJECTED" title="Some citations could not be verified against the sources">⚠ unverified citations</span>)}
               <div className="snippet" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{answer.answer}</div>
+              {answer.citation_report && (answer.citation_report.problems || []).length > 0 && (
+                <div className="error" style={{ marginTop: 8 }}>
+                  <strong>Unverified claims</strong>
+                  <ul style={{ margin: '6px 0 0' }}>
+                    {answer.citation_report.problems.map((p, i) => (
+                      <li key={i}>[#{p.contract_id}] {p.reason} <span className="hint">“{p.sentence}”</span></li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <Citations items={answer.citations} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'compare' && (
+        <div className="card">
+          <p className="hint">Compare contracts side by side. Structured fields come from the register; free-text attributes (e.g. “liability cap”) are located in each document.</p>
+          <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
+            <input placeholder="Contract numbers, e.g. 12, 34, 56" value={compareIds}
+              onChange={(e) => setCompareIds(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
+            <input placeholder="Attributes, comma-separated" value={compareAttrs}
+              onChange={(e) => setCompareAttrs(e.target.value)} style={{ flex: 2, minWidth: 220 }} />
+            <button disabled={!compareIds.trim()} onClick={runCompare}>Compare</button>
+          </div>
+          {comparison && (
+            <div style={{ overflowX: 'auto', marginTop: 12 }}>
+              <table className="grid">
+                <thead><tr><th>Contract</th>{comparison.columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+                <tbody>
+                  {comparison.rows.map((r) => (
+                    <tr key={r.sr_no}>
+                      <td><Link to={`/contracts/${r.sr_no}`}>#{r.sr_no}</Link><div className="hint">{r.vendor_name}</div></td>
+                      {comparison.columns.map((c) => (
+                        <td key={c.key} className="hint">{r.cells[c.key] || '—'}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

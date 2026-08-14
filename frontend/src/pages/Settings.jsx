@@ -1506,6 +1506,38 @@ export default function SettingsPage() {
         </div>
       </>)}
 
+      <div className="card">
+        <h3>Search &amp; retrieval</h3>
+        <p className="hint">
+          How contract text is turned into a searchable vector. <strong>Concept</strong> maps
+          contract wording onto shared legal concepts so paraphrases match — the offline default.
+          <strong> Legacy</strong> is character-matching only and cannot match a paraphrase.
+          <strong> Neural</strong> uses a real encoder where the host has it installed.
+          Changing this makes existing vectors stale — re-index from Repository AI afterwards.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Embedding provider</label>
+            <select value={values.embedding_provider} onChange={set('embedding_provider')}>
+              <option value="concept">Concept (recommended, offline)</option>
+              <option value="hashing">Legacy character matching</option>
+              <option value="sentence_transformers">Neural encoder (requires install)</option>
+            </select>
+          </div>
+          <div>
+            <label>Neural model name</label>
+            <input value={values.embedding_model || ''} onChange={set('embedding_model')}
+              placeholder="all-MiniLM-L6-v2" />
+          </div>
+          <div>
+            <label>Vector weight in hybrid search <span className="hint">(0–1)</span></label>
+            <input type="number" step="0.05" min="0" max="1"
+              value={values.hybrid_vector_weight || ''} onChange={set('hybrid_vector_weight')} />
+          </div>
+        </div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save retrieval settings</button></div>
+      </div>
+
       <CustomFieldsAdmin />
       <FxRatesAdmin />
       <ApiTokensAdmin />

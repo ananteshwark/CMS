@@ -68,6 +68,7 @@ _ADD_COLUMNS = [
     ("contracts", "legal_hold_reason", "TEXT"),
     ("contracts", "legal_hold_by_id", "INTEGER"),
     ("contracts", "legal_hold_at", "TIMESTAMP"),
+    ("contracts", "embedding_version", "INTEGER"),
     ("contracts", "risk_score", "INTEGER"),
     ("contracts", "risk_level", "VARCHAR(10)"),
     ("contracts", "risk_scored_at", "TIMESTAMP"),
@@ -114,6 +115,38 @@ def _create_trgm_indexes(tables: set) -> None:
         log.exception("Trigram index migration failed")
 
 
+def _create_vector_index() -> None:
+    """Postgres-only ANN index for retrieval at scale (G2).
+
+    Brute-force cosine in Python is fine at hundreds of contracts and unusable at
+    tens of thousands. When pgvector is present we mirror each contract's vector
+    into a `vector` column and build an HNSW index; the application falls back to
+    the in-Python path whenever this is unavailable, so SQLite and pgvector-less
+    Postgres installs keep working unchanged.
+    """
+    from .services.embeddings import DIM
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            try:
+                c.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            except Exception:
+                log.info("pgvector unavailable; retrieval will use the in-process path")
+                return
+            try:
+                c.execute(text(
+                    f"ALTER TABLE contracts ADD COLUMN IF NOT EXISTS embedding_vec vector({DIM})"
+                ))
+                c.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_contracts_embedding_hnsw "
+                    "ON contracts USING hnsw (embedding_vec vector_cosine_ops)"
+                ))
+                log.info("Migration: ensured pgvector HNSW index on contracts")
+            except Exception:
+                log.exception("Migration failed creating the pgvector index")
+    except Exception:
+        log.exception("pgvector migration failed")
+
+
 def run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
@@ -146,6 +179,8 @@ def run_migrations() -> None:
     # extracted-text search fast at 50k+ rows. SQLite needs no equivalent.
     if is_postgres:
         _create_trgm_indexes(tables)
+        if "contracts" in tables:
+            _create_vector_index()
 
     # New enum labels for the pre-existing userrole type (Postgres native enum).
     # ALTER TYPE ... ADD VALUE cannot run inside a transaction, so use autocommit.

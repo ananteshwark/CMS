@@ -40,71 +40,77 @@ def reindex(summarize: bool = True, limit: int = 500, db: Session = Depends(get_
     """Build/refresh the abstract + embedding for validated contracts that need
     it. Bounded per call (resumable) so a large repository can be indexed in
     batches. summarize=false only (re)computes embeddings."""
-    from ..services.contract_ai import index_contract
-    q = (
-        db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None))
-        .filter(Contract.ai_indexed_at.is_(None))
+    from ..services.contract_ai import index_contract, stale_index_query
+    # Re-index anything never indexed OR left in a previous embedding space, so
+    # switching provider doesn't silently leave half the repository unfindable.
+    rows = (
+        stale_index_query(db)
+        .filter(Contract.status == ContractStatus.VALIDATED)
         .order_by(Contract.sr_no)
         .limit(min(limit, 1000))
+        .all()
     )
-    rows = q.all()
     for c in rows:
         index_contract(db, c, summarize=summarize)
-    remaining = (
-        db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None),
-                Contract.ai_indexed_at.is_(None))
-        .count()
-    ) - len(rows)
+    db.flush()
+    remaining = stale_index_query(db).filter(Contract.status == ContractStatus.VALIDATED).count()
     log_action(db, "contract", 0, "AI_REINDEX", user_id=user.id, new_value=f"{len(rows)} indexed")
     db.commit()
     return {"indexed": len(rows), "remaining": max(0, remaining)}
 
 
-@router.get("/search")
-def semantic_search(q: str, limit: int = 10, db: Session = Depends(get_db),
-                    _: User = Depends(require_viewer)):
-    """Hybrid keyword + vector search over validated contracts. Keyword hits (on
-    the extracted text / summary) are unioned with the top vector matches and
-    ranked by a blended score, so exact terms and semantic matches both surface."""
-    from ..services.contract_ai import semantic_search as vsearch
-    query = (q or "").strip()
-    if not query:
-        return {"results": []}
-    base = (
+@router.get("/index-status")
+def index_status(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Whether the search index is current — surfaced so a stale index after a
+    provider change is visible instead of quietly returning nothing."""
+    from ..services.contract_ai import stale_index_query
+    from ..services.embeddings import active_provider, embedding_version
+    total = _validated(db).count()
+    stale = stale_index_query(db).filter(Contract.status == ContractStatus.VALIDATED).count()
+    return {"provider": active_provider(db), "embedding_version": embedding_version(db),
+            "total": total, "indexed": total - stale, "stale": stale}
+
+
+def _validated(db: Session):
+    return (
         db.query(Contract)
         .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None))
     )
-    indexed = base.filter(Contract.embedding.isnot(None)).all()
-    vec = {r["contract"].sr_no: r["score"] for r in vsearch(db, query, limit=limit * 3, candidates=indexed)}
 
+
+def _keyword_ids(db: Session, query: str, cap: int = 60) -> set[int]:
     like = f"%{query}%"
-    kw_rows = base.filter(
+    rows = _validated(db).filter(
         (Contract.extracted_text.ilike(like)) | (Contract.ai_summary.ilike(like))
         | (Contract.contract_service.ilike(like)) | (Contract.signing_entity.ilike(like))
-    ).limit(limit * 3).all()
-    kw_ids = {c.sr_no for c in kw_rows}
+        | (Contract.po_number.ilike(like)) | (Contract.vendor_name_raw.ilike(like))
+    ).limit(cap).all()
+    return {c.sr_no for c in rows}
 
-    by_id = {c.sr_no: c for c in indexed}
-    for c in kw_rows:
-        by_id.setdefault(c.sr_no, c)
 
-    blended = []
-    for sr, c in by_id.items():
-        v = vec.get(sr, 0.0)
-        score = 0.7 * v + (0.3 if sr in kw_ids else 0.0)
-        if score <= 0:
-            continue
-        blended.append((score, v, sr in kw_ids, c))
-    blended.sort(key=lambda t: -t[0])
+@router.get("/search")
+def semantic_search(q: str, limit: int = 10, db: Session = Depends(get_db),
+                    _: User = Depends(require_viewer)):
+    """Hybrid keyword + vector search over validated contracts (G3). The two
+    rankings are fused by reciprocal rank, so an exact identifier and a
+    paraphrase both surface without one signal's scale swamping the other."""
+    from ..services.contract_ai import hybrid_search, stale_index_query
+    query = (q or "").strip()
+    if not query:
+        return {"results": []}
+    indexed = _validated(db).filter(Contract.embedding.isnot(None)).all()
+    hits = hybrid_search(db, query, limit=limit, candidates=indexed,
+                         keyword_ids=_keyword_ids(db, query))
     results = [{
-        "sr_no": c.sr_no, "score": round(score, 4), "vector_score": round(v, 4),
-        "keyword_hit": kw, "summary": c.ai_summary,
-        "vendor_name": c.signing_entity or c.vendor_name_raw,
-        "contract_type": c.contract_type, "contract_service": c.contract_service,
-    } for score, v, kw, c in blended[:limit]]
-    return {"results": results, "indexed_count": len(indexed)}
+        "sr_no": h["contract"].sr_no, "score": h["score"],
+        "vector_score": h.get("vector_score"), "keyword_hit": h.get("keyword_hit", False),
+        "summary": h["contract"].ai_summary,
+        "vendor_name": h["contract"].signing_entity or h["contract"].vendor_name_raw,
+        "contract_type": h["contract"].contract_type,
+        "contract_service": h["contract"].contract_service,
+    } for h in hits]
+    return {"results": results, "indexed_count": len(indexed),
+            "stale_index": stale_index_query(db).count()}
 
 
 @router.post("/ask")
@@ -115,17 +121,14 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
     contracts used. With AI off, returns the retrieved passages as the answer so
     the feature still helps offline."""
     from ..services.ai_client import AIUnavailable, ai_enabled, llm_text
-    from ..services.contract_ai import semantic_search as vsearch
+    from ..services.citations import annotate, verify
+    from ..services.contract_ai import hybrid_search
     question = (payload.question or "").strip()
     if not question:
         raise HTTPException(400, "Ask a question")
-    indexed = (
-        db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None),
-                Contract.embedding.isnot(None))
-        .all()
-    )
-    hits = vsearch(db, question, limit=min(payload.limit, 10), candidates=indexed)
+    indexed = _validated(db).filter(Contract.embedding.isnot(None)).all()
+    hits = hybrid_search(db, question, limit=min(payload.limit, 10), candidates=indexed,
+                         keyword_ids=_keyword_ids(db, question))
     citations = [{
         "sr_no": h["contract"].sr_no, "score": h["score"],
         "vendor_name": h["contract"].signing_entity or h["contract"].vendor_name_raw,
@@ -134,30 +137,155 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
 
     if not hits:
         return {"answer": "No indexed contracts matched that question. Try re-indexing the repository.",
-                "citations": [], "ai": False}
+                "citations": [], "ai": False, "verified": True, "citation_report": None}
+
+    # Exactly what the model is shown — the same text citations are checked against.
+    sources = {
+        h["contract"].sr_no: f"{h['contract'].ai_summary or ''}\n{(h['contract'].extracted_text or '')[:2500]}"
+        for h in hits
+    }
 
     if ai_enabled(db):
         context = "\n\n".join(
-            f"[Contract #{h['contract'].sr_no} — {h['contract'].signing_entity or h['contract'].vendor_name_raw or 'unknown'}]\n"
-            f"{h['contract'].ai_summary or ''}\n{(h['contract'].extracted_text or '')[:2500]}"
-            for h in hits
+            f"[Contract #{sr} — {next(h['contract'].signing_entity or h['contract'].vendor_name_raw or 'unknown' for h in hits if h['contract'].sr_no == sr)}]\n{text}"
+            for sr, text in sources.items()
         )
         prompt = (
             "Answer the question using ONLY the contract excerpts below. Cite the "
-            "contract numbers you rely on like [#123]. If the answer isn't in the "
-            "excerpts, say so.\n\n"
+            "contract numbers you rely on like [#123]. Cite only contracts shown "
+            "here. If the answer isn't in the excerpts, say so plainly.\n\n"
             f"QUESTION: {question}\n\nCONTRACTS:\n{context}"
         )
         try:
             answer = llm_text(db, prompt, system="You are a contracts analyst. Cite sources as [#n].",
                               max_tokens=600).strip()
+            # G4: never present an unchecked citation as grounded.
+            report = verify(answer, sources)
             log_action(db, "contract", 0, "AI_ASK", user_id=user.id, new_value=question[:200])
             db.commit()
-            return {"answer": answer, "citations": citations, "ai": True}
+            return {"answer": annotate(answer, report), "citations": citations, "ai": True,
+                    "verified": report["verified"], "citation_report": report}
         except AIUnavailable:
             pass
     # Offline fallback: hand back the most relevant summaries.
     lines = [f"[#{c['sr_no']}] {c['vendor_name'] or 'Contract'}: {c['summary'] or '(no summary)'}"
              for c in citations]
     return {"answer": "AI is not configured, so here are the most relevant contracts:\n\n" + "\n\n".join(lines),
-            "citations": citations, "ai": False}
+            "citations": citations, "ai": False, "verified": True, "citation_report": None}
+
+
+class ContractAsk(BaseModel):
+    question: str
+
+
+@router.post("/contracts/{sr_no}/ask")
+def ask_one_contract(sr_no: int, payload: ContractAsk, db: Session = Depends(get_db),
+                     user: User = Depends(require_viewer)):
+    """Ask a question about a single contract (G5) — the document you are reading,
+    rather than the whole repository."""
+    from ..services.ai_client import AIUnavailable, ai_enabled, llm_text
+    from ..services.citations import verify
+    c = db.get(Contract, sr_no)
+    if c is None or c.deleted_at is not None:
+        raise HTTPException(404, "Contract not found")
+    question = (payload.question or "").strip()
+    if not question:
+        raise HTTPException(400, "Ask a question")
+
+    body = (c.extracted_text or "")
+    if not body.strip():
+        return {"answer": "This contract has no extracted text to read.", "ai": False, "verified": True}
+
+    if ai_enabled(db):
+        prompt = (
+            "Answer the question using ONLY this contract. Quote the wording you "
+            f"rely on. If it is not addressed, say so.\n\nQUESTION: {question}\n\n"
+            f"CONTRACT #{sr_no}:\n{body[:12000]}"
+        )
+        try:
+            answer = llm_text(db, prompt, system="You are a contracts analyst.",
+                              max_tokens=500).strip()
+            report = verify(answer, {sr_no: body})
+            log_action(db, "contract", sr_no, "AI_ASK_ONE", user_id=user.id,
+                       new_value=question[:200])
+            db.commit()
+            return {"answer": answer, "ai": True, "verified": report["verified"],
+                    "citation_report": report}
+        except AIUnavailable:
+            pass
+    # Offline: return the passages that best match the question.
+    from ..services.embeddings import cosine, embed
+    from ..services.clauses import segment_text
+    qv = embed(question, db)
+    blocks = segment_text(body) or [body[:1500]]
+    ranked = sorted(((cosine(qv, embed(b, db)), b) for b in blocks), key=lambda t: -t[0])[:3]
+    passages = [{"score": round(s, 4), "text": b[:600]} for s, b in ranked if s > 0]
+    return {"answer": "AI is not configured — here are the most relevant passages from this contract.",
+            "passages": passages, "ai": False, "verified": True}
+
+
+class CompareRequest(BaseModel):
+    sr_nos: list[int]
+    attributes: list[str] | None = None
+
+
+# Attributes the comparison can pull without a model — the ones already
+# structured on the record. Anything else is answered from the text by the model.
+_COMPARE_FIELDS = {
+    "counterparty": lambda c: c.signing_entity or c.vendor_name_raw,
+    "type": lambda c: c.contract_type,
+    "value": lambda c: (f"{c.currency} {c.contract_value:,.2f}"
+                        if c.contract_value is not None else None),
+    "start": lambda c: c.start_date.isoformat() if c.start_date else None,
+    "end": lambda c: c.end_date.isoformat() if c.end_date else None,
+    "payment_term": lambda c: c.payment_term,
+    "notice_period": lambda c: c.notice_period,
+    "risk": lambda c: (f"{c.risk_level} ({c.risk_score})" if c.risk_level else None),
+}
+
+
+@router.post("/compare")
+def compare_contracts(payload: CompareRequest, db: Session = Depends(get_db),
+                      _: User = Depends(require_viewer)):
+    """Compare several contracts side by side on chosen attributes (G5).
+
+    Structured attributes come straight off the record. Free-text attributes
+    (e.g. "liability cap") are located in each contract's text by concept match,
+    so the comparison works with no model configured.
+    """
+    if not payload.sr_nos:
+        raise HTTPException(400, "Give at least one contract number")
+    rows = (
+        db.query(Contract)
+        .filter(Contract.sr_no.in_(payload.sr_nos[:20]), Contract.deleted_at.is_(None))
+        .all()
+    )
+    if not rows:
+        raise HTTPException(404, "No matching contracts")
+    attrs = payload.attributes or ["counterparty", "type", "value", "end",
+                                   "payment_term", "notice_period", "risk"]
+
+    from ..services.clauses import segment_text
+    from ..services.legal_lexicon import concepts_in
+
+    def _text_attr(c: Contract, attr: str) -> str | None:
+        """Find the passage in this contract that is about `attr`."""
+        wanted = concepts_in(attr)
+        best, best_hit = None, 0
+        for block in segment_text(c.extracted_text or ""):
+            overlap = len(wanted & concepts_in(block)) if wanted else 0
+            if overlap > best_hit:
+                best, best_hit = block, overlap
+        return (best[:300] + "…") if best and len(best) > 300 else best
+
+    columns = [{"key": a, "label": a.replace("_", " ").title()} for a in attrs]
+    out_rows = []
+    for c in rows:
+        cells = {}
+        for a in attrs:
+            fn = _COMPARE_FIELDS.get(a)
+            cells[a] = fn(c) if fn else _text_attr(c, a)
+        out_rows.append({"sr_no": c.sr_no,
+                         "vendor_name": c.signing_entity or c.vendor_name_raw,
+                         "cells": cells})
+    return {"columns": columns, "rows": out_rows}

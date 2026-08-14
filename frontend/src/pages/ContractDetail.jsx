@@ -103,6 +103,51 @@ function ContractDocument({ srNo, contractLink }) {
   )
 }
 
+// G5: interrogate the document you are reading, not just the whole repository.
+function AskThisContract({ srNo }) {
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+
+  async function ask() {
+    if (!q.trim()) return
+    setBusy(true); setErr(null); setRes(null)
+    try { setRes(await api.post(`/repo-ai/contracts/${srNo}/ask`, { question: q.trim() })) }
+    catch (e) { setErr(e.message) }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div className="card">
+      <div className="toolbar" style={{ marginTop: 0 }}>
+        <h3 style={{ margin: 0 }}>Ask this contract</h3>
+        <span className="spacer" />
+      </div>
+      <div className="toolbar" style={{ margin: 0 }}>
+        <input placeholder="e.g. what is the liability cap? can we terminate early?"
+          value={q} onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') ask() }} style={{ flex: 1 }} />
+        <button disabled={busy || !q.trim()} onClick={ask}>{busy ? 'Reading…' : 'Ask'}</button>
+      </div>
+      {err && <div className="error" style={{ marginTop: 8 }}>{err}</div>}
+      {res && (
+        <div style={{ marginTop: 10 }}>
+          {!res.ai && <span className="badge ARCHIVED">offline — showing matching passages</span>}
+          {res.ai && !res.verified && <span className="badge REJECTED">⚠ unverified</span>}
+          <div className="snippet" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{res.answer}</div>
+          {(res.passages || []).map((p, i) => (
+            <div key={i} className="snippet" style={{ marginTop: 6 }}>
+              <span className="hint">match {Math.round(p.score * 100)}%</span>
+              <div>{p.text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function ContractDetail() {
   const { srNo } = useParams()
   const navigate = useNavigate()
@@ -472,6 +517,8 @@ export default function ContractDetail() {
           <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Download</button>
         </>}
       </div>
+
+      <AskThisContract srNo={srNo} />
 
       {(c.ai_summary || canValidate) && (
         <div className="card">
