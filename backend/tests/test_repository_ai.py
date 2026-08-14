@@ -66,11 +66,15 @@ class TestSearchAndAsk:
         assert hit["keyword_hit"] is True
 
     def test_ask_offline_returns_citations(self, client, admin_headers):
+        # A distinctive term, so this tests retrieval rather than which of many
+        # similar SLA contracts happens to win a crowded ranking.
+        marker = f"ZANTHUM{uuid.uuid4().hex[:6].upper()}"
         sr = _seed(vendor="Wayne Enterprises", service="security systems",
-                   text="Wayne Enterprises supplies integrated security systems with a 99.9% uptime SLA.")
+                   text=f"Wayne Enterprises supplies {marker} integrated security systems "
+                        f"with a 99.9% uptime SLA.")
         client.post(f"/api/repo-ai/contracts/{sr}/summarize", headers=admin_headers)
         r = client.post("/api/repo-ai/ask", headers=admin_headers,
-                        json={"question": "which contract has an uptime SLA?"}).json()
+                        json={"question": f"which contract mentions {marker}?"}).json()
         assert r["ai"] is False  # no model configured in tests
         assert any(c["sr_no"] == sr for c in r["citations"])
 

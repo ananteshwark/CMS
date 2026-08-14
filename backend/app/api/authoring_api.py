@@ -345,6 +345,36 @@ def import_draft(file: UploadFile = File(...), title: str | None = None,
     return _draft_out(draft, detail=True)
 
 
+@router.post("/drafts/{draft_id}/auto-redline")
+def auto_redline(draft_id: int, db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Propose concrete playbook edits for this draft's off-playbook clauses (H1).
+
+    Each proposal lands as a pending tracked change, so it is reviewed, accepted
+    or rejected exactly like a counterparty redline."""
+    from ..services.autoredline import propose_redlines
+    draft = _get_draft(db, draft_id)
+    if draft.contract_id is not None:
+        raise HTTPException(409, "This draft is finalized and can no longer be redlined")
+    result = propose_redlines(db, draft)
+    log_action(db, "contract_draft", draft_id, "AUTO_REDLINE", user_id=user.id,
+               new_value=f"{result['proposed']} proposal(s)")
+    db.commit()
+    return result
+
+
+@router.get("/changes/{change_id}/advice")
+def change_advice(change_id: int, db: Session = Depends(get_db), _: User = Depends(require_author)):
+    """Recommend a response to a counterparty change, with a drafted reply (H2)."""
+    from ..models import TrackedChange
+    from ..services.negotiation_copilot import advise, draft_reply
+    change = db.get(TrackedChange, change_id)
+    if change is None:
+        raise HTTPException(404, "Change not found")
+    advice = advise(db, change)
+    advice["reply"] = draft_reply(db, change, advice)
+    return advice
+
+
 @router.get("/drafts/{draft_id}/clause-map")
 def draft_clause_map(draft_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Map a draft's clauses onto the clause library and playbook (G13). Built

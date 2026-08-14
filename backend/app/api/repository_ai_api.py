@@ -78,13 +78,44 @@ def _validated(db: Session):
     )
 
 
+# Words too common to narrow anything down, plus the interrogatives that start a
+# question but say nothing about what is being asked for.
+_QUERY_STOP = {
+    "the", "a", "an", "and", "or", "of", "to", "in", "for", "on", "with", "by",
+    "is", "are", "was", "were", "be", "which", "what", "who", "whom", "whose",
+    "when", "where", "why", "how", "do", "does", "did", "has", "have", "had",
+    "any", "all", "our", "we", "us", "that", "this", "it", "its", "as", "at",
+    "from", "contract", "contracts", "agreement", "agreements", "mentions",
+    "mention", "show", "list", "find", "me",
+}
+
+
 def _keyword_ids(db: Session, query: str, cap: int = 60) -> set[int]:
-    like = f"%{query}%"
-    rows = _validated(db).filter(
-        (Contract.extracted_text.ilike(like)) | (Contract.ai_summary.ilike(like))
-        | (Contract.contract_service.ilike(like)) | (Contract.signing_entity.ilike(like))
-        | (Contract.po_number.ilike(like)) | (Contract.vendor_name_raw.ilike(like))
-    ).limit(cap).all()
+    """Contracts matching any significant term in the query.
+
+    Matching the whole query as one substring only ever works for single-word
+    searches — a question like "which contract mentions X?" matches nothing —
+    so the query is split and each meaningful term searched on its own.
+    """
+    import re
+    terms = [t for t in re.findall(r"[\w%-]+", (query or "").lower())
+             if len(t) > 2 and t not in _QUERY_STOP]
+    if not terms:
+        terms = [(query or "").strip()]
+    terms = terms[:8]  # bound the OR fan-out
+
+    clauses = []
+    for t in terms:
+        like = f"%{t}%"
+        clauses.extend([
+            Contract.extracted_text.ilike(like), Contract.ai_summary.ilike(like),
+            Contract.contract_service.ilike(like), Contract.signing_entity.ilike(like),
+            Contract.po_number.ilike(like), Contract.vendor_name_raw.ilike(like),
+        ])
+    if not clauses:
+        return set()
+    from sqlalchemy import or_
+    rows = _validated(db).filter(or_(*clauses)).limit(cap).all()
     return {c.sr_no for c in rows}
 
 

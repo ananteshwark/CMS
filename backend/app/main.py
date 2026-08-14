@@ -18,6 +18,7 @@ from .api import (
     auth_api,
     authoring_api,
     api_tokens_api,
+    approval_action_api,
     clauses_api,
     compliance_api,
     contracts_api,
@@ -221,6 +222,7 @@ for router in (
     api_tokens_api.router,
     compliance_api.router,
     fx_api.router,
+    approval_action_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import get_current_user, user_roles
+from ..auth import get_current_user, require_viewer, user_roles
 from ..database import get_db
 from ..models import (
     ContractDraft,
@@ -83,6 +83,19 @@ def _parse_date(s):
         return date.fromisoformat(s)
     except (ValueError, TypeError):
         return None
+
+
+class InterpretRequest(BaseModel):
+    text: str
+
+
+@router.post("/interpret")
+def interpret_request(payload: InterpretRequest, db: Session = Depends(get_db),
+                      _: User = Depends(require_viewer)):
+    """Turn a plain-language ask into a pre-filled request (H3). Nothing is
+    created — the requester confirms the fields first."""
+    from ..services.intake_copilot import interpret
+    return interpret(db, payload.text)
 
 
 @router.post("")

@@ -1151,6 +1151,24 @@ class ContractActionToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ApprovalToken(Base):
+    """A single-use, no-login token letting a named approver decide an approval
+    gate straight from the notification email (H4). Scoped to exactly one draft
+    and one stage — it cannot be replayed or widened."""
+    __tablename__ = "approval_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("contract_drafts.id"), index=True)
+    stage_key: Mapped[str] = mapped_column(String(60))
+    approver_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approver_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision: Mapped[str | None] = mapped_column(String(20), nullable=True)  # APPROVED | REJECTED
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class TrackedChange(Base):
     """A discrete vendor-proposed change (or comment) on a draft, and its
     internal disposition. The negotiation ledger is built from these."""

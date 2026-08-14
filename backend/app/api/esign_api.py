@@ -248,26 +248,39 @@ def _notify_approvers(db, draft: ContractDraft, gate: str, requested_by: User,
     link = f"/authoring/drafts/{draft.id}"
     msg = (f"{gate.title()} approval requested for draft #{draft.id} “{draft.title}” "
            f"by {requested_by.name}")
-    emails = []
+    recipients = []
     for u in approvers:
         if u.id == requested_by.id:
             continue
         create_notification(db, u.id, "approval", msg, link)
         if u.email:
-            emails.append(u.email)
-    if emails:
+            recipients.append(u)
+    for u in recipients:
         try:
             from ..config import settings
             from ..services.notifications import get_channel
             from ..services.email_templates import render_named
             channel = get_channel("email")
-            if channel is not None:
-                url = f"{settings.APP_BASE_URL}{link}"
-                subject, body = render_named(db, "approval_request", {
-                    "gate": gate.title(), "draft_id": draft.id, "draft_title": draft.title,
-                    "requested_by": requested_by.name, "message": msg, "url": url,
-                })
-                channel.send(emails, subject, body)
+            if channel is None:
+                break
+            url = f"{settings.APP_BASE_URL}{link}"
+            subject, body = render_named(db, "approval_request", {
+                "gate": gate.title(), "draft_id": draft.id, "draft_title": draft.title,
+                "requested_by": requested_by.name, "message": msg, "url": url,
+            })
+            # H4: a per-approver single-use link so the decision can be made from
+            # the email, without signing in.
+            try:
+                from .approval_action_api import issue_token
+                token = issue_token(db, draft.id, gate, u)
+                base = f"{settings.APP_BASE_URL}/approve/{token}"
+                body += (f"\n\nDecide without signing in:\n"
+                         f"  Approve: {base}?d=approve\n"
+                         f"  Reject:  {base}?d=reject\n"
+                         f"(This link works once and expires in 14 days.)")
+            except Exception:
+                pass
+            channel.send([u.email], subject, body)
         except Exception:  # best-effort
             pass
 
@@ -329,6 +342,52 @@ def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = D
                field=appr.gate, new_value=payload.status)
     db.commit()
     return {"approval_id": appr.id, "status": appr.status.value}
+
+
+def _record_decision(db, draft_id: int, stage_key: str, user: User,
+                     decision: str, note: str | None) -> dict:
+    """Apply an approval decision on behalf of `user` for one stage (H4).
+
+    Shared by the in-app endpoint and the one-tap email link so both paths go
+    through the same role check, sequencing rule and status transition.
+    """
+    draft = db.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(404, "Draft not found")
+    appr = (
+        db.query(Approval)
+        .filter(Approval.draft_id == draft_id, Approval.gate == stage_key)
+        .order_by(Approval.id.desc())
+        .first()
+    )
+    if appr is None:
+        raise HTTPException(404, f"No “{stage_key}” approval is pending on this draft")
+    if appr.status != ApprovalStatus.PENDING:
+        raise HTTPException(409, f"This approval was already {appr.status.value.lower()}")
+
+    from ..auth import user_roles
+    from ..models import UserRole
+    stage = next((s for s in _approvals_state(db, draft)["required"]
+                  if s["gate"] == stage_key), None)
+    role_name = (stage or {}).get("approver_role", "APPROVER")
+    allowed = {UserRole.ADMIN, UserRole.SUPER_ADMIN, _stage_role(role_name)}
+    if user_roles(user).isdisjoint(allowed):
+        raise HTTPException(403, f"The “{(stage or {}).get('name', stage_key)}” approval must be "
+                                 f"decided by {role_name.title()} (or an admin).")
+    if decision == "APPROVED" and stage is not None and not stage.get("active", True):
+        raise HTTPException(409, "An earlier approval stage is still pending — approve those first.")
+
+    appr.status = ApprovalStatus(decision)
+    appr.approver_id = user.id
+    appr.reason = note
+    appr.decided_at = utcnow()
+    if decision == "APPROVED":
+        state = _approvals_state(db, draft)
+        if state["satisfied"] and draft.status in (
+                DraftStatus.NEGOTIATION, DraftStatus.INTERNAL_REVIEW, DraftStatus.DRAFT):
+            draft.status = DraftStatus.INTERNAL_APPROVED
+    return {"approval_id": appr.id, "status": appr.status.value,
+            "draft_status": draft.status.value}
 
 
 # ---------------------------------------------------------------------------

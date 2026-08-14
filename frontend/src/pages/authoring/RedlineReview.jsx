@@ -5,6 +5,73 @@ import { confirmDialog } from '../../confirm'
 
 const DISPO_BADGE = { ACCEPTED: 'VALIDATED', REJECTED: 'REJECTED', COUNTERED: 'DUPLICATE', PENDING: 'PENDING_VALIDATION' }
 
+const REC_BADGE = { accept: 'VALIDATED', counter: 'warn', reject: 'REJECTED', review: '' }
+
+// H2: what the playbook and this counterparty's history say we should do, plus a
+// drafted reply. Advice only — the decision buttons stay where they were.
+function Copilot({ changeId }) {
+  const [advice, setAdvice] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+
+  async function ask() {
+    setBusy(true); setErr(null)
+    try { setAdvice(await api.get(`/authoring/changes/${changeId}/advice`)) }
+    catch (e) { setErr(e.message) }
+    finally { setBusy(false) }
+  }
+
+  if (!advice) {
+    return (
+      <>
+        <button className="secondary" disabled={busy} onClick={ask}
+          title="What does the playbook and this counterparty's history suggest?">
+          {busy ? 'Thinking…' : '🤝 Copilot'}
+        </button>
+        {err && <span className="hint" style={{ color: 'var(--danger,#b5361f)' }}>{err}</span>}
+      </>
+    )
+  }
+
+  const h = advice.history || {}
+  return (
+    <div style={{ width: '100%', marginTop: 8 }}>
+      <div className="snippet">
+        <div className="toolbar" style={{ margin: 0 }}>
+          <span className={`badge ${REC_BADGE[advice.recommendation] || ''}`}>
+            {advice.recommendation}
+          </span>
+          {advice.position && <span className="hint">their wording is {advice.position.replace('_', '-')}</span>}
+          <span className="spacer" />
+          <button className="secondary" onClick={() => setAdvice(null)}>Hide</button>
+        </div>
+        <p style={{ margin: '6px 0' }}>{advice.rationale}</p>
+        {h.seen > 0 && (
+          <p className="hint" style={{ margin: 0 }}>
+            This counterparty: {h.seen} prior change(s) · {h.accepted} accepted · {h.rejected} rejected · {h.countered} countered
+          </p>
+        )}
+        {advice.counter_text && (
+          <>
+            <div className="hint" style={{ marginTop: 8 }}>Suggested counter-wording</div>
+            <div className="diff" style={{ whiteSpace: 'pre-wrap' }}>{advice.counter_text}</div>
+          </>
+        )}
+        {advice.reply && (
+          <>
+            <div className="hint" style={{ marginTop: 8 }}>Drafted reply</div>
+            <textarea rows={4} readOnly value={advice.reply} style={{ width: '100%', fontFamily: 'inherit' }} />
+            <button className="secondary" style={{ marginTop: 4 }}
+              onClick={() => { navigator.clipboard?.writeText(advice.reply); window.dispatchEvent(new CustomEvent('cms:toast', { detail: { message: 'Reply copied', type: 'success' } })) }}>
+              Copy reply
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function RedlineReview() {
   const { id } = useParams()
   const [changes, setChanges] = useState([])
@@ -98,6 +165,7 @@ export default function RedlineReview() {
               <button className="secondary" onClick={() => decide(c, 'ACCEPTED')}>Accept</button>
               <button className="danger" onClick={() => decide(c, 'REJECTED')}>Reject</button>
               <button className="secondary" onClick={() => decide(c, 'COUNTERED')}>Counter</button>
+              <Copilot changeId={c.id} />
             </div>
           )}
         </div>

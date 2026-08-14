@@ -93,6 +93,7 @@ export default function AuthoringWorkspace() {
   const [checkingPlaybook, setCheckingPlaybook] = useState(false)
   const [clauseMap, setClauseMap] = useState(null)
   const [mapping, setMapping] = useState(false)
+  const [redlining, setRedlining] = useState(false)
   const [missing, setMissing] = useState([])   // AI-detected missing clauses (banner)
   const didAutoReview = useRef(false)
   const [shareOpen, setShareOpen] = useState(false)
@@ -525,6 +526,20 @@ export default function AuthoringWorkspace() {
     catch (e) { setError(e.message) }
     finally { setCheckingPlaybook(false) }
   }
+  async function runAutoRedline() {
+    setRedlining(true); setError(null)
+    try {
+      const r = await api.post(`/authoring/drafts/${id}/auto-redline`)
+      const msg = !r.configured
+        ? 'No playbook is configured yet — set clause tiers in the Clause Library first.'
+        : r.proposed === 0
+          ? 'No off-playbook clauses found — nothing to redline.'
+          : `Proposed ${r.proposed} edit(s). Review them in the Redline screen.`
+      window.dispatchEvent(new CustomEvent('cms:toast', { detail: { message: msg, type: r.proposed ? 'success' : 'info' } }))
+    } catch (e) { setError(e.message) }
+    finally { setRedlining(false) }
+  }
+
   async function runClauseMap() {
     setMapping(true); setError(null)
     try { setClauseMap(await api.get(`/authoring/drafts/${id}/clause-map`)) }
@@ -851,6 +866,9 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={runPlaybookCheck} disabled={checkingPlaybook}
           title="Check the draft's clauses against Legal's playbook (standard / fallback / walk-away)">
           {checkingPlaybook ? 'Checking…' : 'Playbook check'}</button>
+        <button className="secondary" onClick={runAutoRedline} disabled={finalized || redlining}
+          title="Propose playbook wording for every off-playbook clause, as tracked changes you can accept or reject">
+          {redlining ? 'Drafting…' : '✎ Auto-redline'}</button>
         <button className={`secondary${draft.origin === 'third_party' ? ' active' : ''}`} onClick={runClauseMap} disabled={mapping}
           title="Map each clause onto the library & playbook — for reviewing counterparty paper">
           {mapping ? 'Mapping…' : `Clause map${draft.origin === 'third_party' ? ' (counterparty)' : ''}`}</button>

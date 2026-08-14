@@ -21,7 +21,36 @@ export default function ContractRequests() {
   const [statusFilter, setStatusFilter] = useState('')
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState(EMPTY)
+  const [nlText, setNlText] = useState('')
+  const [interpreting, setInterpreting] = useState(false)
+  const [hint, setHint] = useState(null)
   const [error, setError] = useState(null)
+
+  // H3: read a plain-language ask into the form. Nothing is submitted — the
+  // requester reviews and corrects every field first.
+  async function interpret() {
+    if (!nlText.trim()) return
+    setInterpreting(true); setHint(null)
+    try {
+      const r = await api.post('/requests/interpret', { text: nlText.trim() })
+      const f = r.fields || {}
+      setForm((cur) => ({
+        ...cur,
+        title: f.title || cur.title,
+        contract_type: f.contract_type || cur.contract_type,
+        counterparty_name: f.counterparty_name || cur.counterparty_name,
+        estimated_value: f.estimated_value != null ? String(f.estimated_value) : cur.estimated_value,
+        currency: f.currency || cur.currency,
+        needed_by: f.needed_by || cur.needed_by,
+        priority: f.priority || cur.priority,
+        description: f.description || cur.description,
+      }))
+      setHint(r.understood
+        ? `Filled what I could${r.template ? ` · suggested template: ${r.template.name}` : ''} — please check each field.`
+        : 'I couldn’t identify a contract type or counterparty — please fill the form manually.')
+    } catch (e) { setHint(e.message) }
+    finally { setInterpreting(false) }
+  }
   const [message, setMessage] = useState(null)
 
   const load = useCallback(() => {
@@ -135,6 +164,21 @@ export default function ContractRequests() {
         <div className="modal-backdrop" onClick={() => setCreating(false)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
             <h3>Request a contract</h3>
+
+            {/* H3: describe it in a sentence and let the copilot fill the form. */}
+            <div style={{ background: 'var(--surface-2, #f7fafc)', padding: 10, borderRadius: 6, marginBottom: 12 }}>
+              <label style={{ marginTop: 0 }}>Describe it in your own words</label>
+              <div className="toolbar" style={{ margin: 0 }}>
+                <input placeholder="e.g. we urgently need an NDA with Globex Health before the pilot in March"
+                  value={nlText} onChange={(e) => setNlText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); interpret() } }}
+                  style={{ flex: 1 }} />
+                <button type="button" className="secondary" disabled={!nlText.trim() || interpreting}
+                  onClick={interpret}>{interpreting ? 'Reading…' : 'Fill the form'}</button>
+              </div>
+              {hint && <p className="hint" style={{ margin: '6px 0 0' }}>{hint}</p>}
+            </div>
+
             <label>What do you need? *</label>
             <input value={form.title} onChange={set('title')} placeholder="e.g. NDA with Globex Corporation" />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
