@@ -3,7 +3,7 @@
 All timestamps are stored in UTC. Soft deletes only (deleted_at).
 """
 import enum
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
@@ -423,6 +423,42 @@ class Notification(Base):
     link: Mapped[str | None] = mapped_column(String(300), nullable=True)  # in-app path, e.g. /contracts/12
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class RequestStatus(str, enum.Enum):
+    """Lifecycle of a contract request from the intake form."""
+    SUBMITTED = "SUBMITTED"
+    IN_REVIEW = "IN_REVIEW"
+    REJECTED = "REJECTED"
+    CONVERTED = "CONVERTED"   # turned into a draft in the authoring workspace
+
+
+class ContractRequest(Base):
+    """A business user's request for a new contract (the CLM front door). Legal /
+    authors triage it and convert it into an authoring draft."""
+    __tablename__ = "contract_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(300))
+    counterparty_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    contract_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    estimated_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    needed_by: Mapped[date | None] = mapped_column(Date, nullable=True)
+    priority: Mapped[str] = mapped_column(String(10), default="normal")  # low|normal|high
+    status: Mapped[RequestStatus] = mapped_column(Enum(RequestStatus), default=RequestStatus.SUBMITTED, index=True)
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    assigned_to_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    draft_id: Mapped[int | None] = mapped_column(ForeignKey("contract_drafts.id"), nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    department: Mapped["Department | None"] = relationship()
+    requested_by: Mapped["User | None"] = relationship(foreign_keys=[requested_by_id])
+    assigned_to: Mapped["User | None"] = relationship(foreign_keys=[assigned_to_id])
 
 
 class SavedFilter(Base):

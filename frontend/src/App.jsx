@@ -30,6 +30,7 @@ const VendorPortal = lazy(() => import('./pages/VendorPortal'))
 const ContractAction = lazy(() => import('./pages/ContractAction'))
 const DraftingQueue = lazy(() => import('./pages/authoring/DraftingQueue'))
 const Reviews = lazy(() => import('./pages/Reviews'))
+const ContractRequests = lazy(() => import('./pages/ContractRequests'))
 const ReviewEdit = lazy(() => import('./pages/authoring/ReviewEdit'))
 const Rules = lazy(() => import('./pages/Rules'))
 const Reports = lazy(() => import('./pages/Reports'))
@@ -89,6 +90,7 @@ export default function App() {
           <Route path="/authoring/new" element={<NewContract />} />
           <Route path="/authoring/drafts" element={<DraftingQueue />} />
           <Route path="/reviews" element={<Reviews />} />
+          <Route path="/requests" element={<ContractRequests />} />
           <Route path="/authoring/drafts/:id/review-edit" element={<ReviewEdit />} />
           <Route path="/authoring/templates" element={<TemplateLibrary />} />
           <Route path="/authoring/clauses" element={<ClauseLibrary />} />

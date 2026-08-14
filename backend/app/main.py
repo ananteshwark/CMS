@@ -28,6 +28,7 @@ from .api import (
     notifications_api,
     reports_api,
     retention_api,
+    requests_api,
     rules_api,
     saved_filters_api,
     settings_api,
@@ -199,6 +200,7 @@ for router in (
     vendor_api.router,
     esign_api.router,
     internal_entities_api.router,
+    requests_api.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 
