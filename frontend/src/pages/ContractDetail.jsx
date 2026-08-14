@@ -173,6 +173,15 @@ export default function ContractDetail() {
     } catch (e) { setError(e.message) }
   }
 
+  async function extractObligations() {
+    setError(null); setMessage('Extracting obligations…')
+    try {
+      const r = await api.post(`/contracts/${srNo}/obligations/extract`)
+      setMessage(`Extracted ${r.created} obligation(s)${r.ai ? ' with AI' : ''}.`)
+      api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
+    } catch (e) { setError(e.message); setMessage(null) }
+  }
+
   async function toggleMilestone(m) {
     try {
       await api.patch(`/contracts/${srNo}/milestones/${m.id}`, { status: m.status === 'DONE' ? 'PENDING' : 'DONE' })
@@ -584,16 +593,26 @@ export default function ContractDetail() {
           </div>
 
           <div className="card">
-            <h3>Obligations &amp; milestones</h3>
-            {milestones.length === 0 && <p className="hint">No milestones yet.</p>}
+            <div className="toolbar" style={{ marginTop: 0 }}>
+              <h3 style={{ margin: 0 }}>Obligations &amp; milestones</h3>
+              <span className="spacer" />
+              {canValidate && <button className="secondary" onClick={extractObligations} title="AI-extract obligations from the contract text into this register">Extract obligations (AI)</button>}
+            </div>
+            {milestones.length === 0 && <p className="hint">No obligations yet — add one below or extract them from the contract.</p>}
             {milestones.length > 0 && (
               <table className="grid">
-                <thead><tr><th></th><th>Milestone</th><th>Due</th><th></th></tr></thead>
+                <thead><tr><th></th><th>Obligation</th><th>Type</th><th>Owner</th><th>Due</th><th></th></tr></thead>
                 <tbody>
                   {milestones.map((m) => (
                     <tr key={m.id}>
                       <td><input type="checkbox" style={{ width: 'auto' }} checked={m.status === 'DONE'} disabled={!canValidate} onChange={() => toggleMilestone(m)} /></td>
-                      <td style={m.status === 'DONE' ? { textDecoration: 'line-through', color: '#94a3b8' } : undefined}>{m.title}</td>
+                      <td style={m.status === 'DONE' ? { textDecoration: 'line-through', color: '#94a3b8' } : undefined}>
+                        {m.title}
+                        {m.ai_generated && <span className="badge ARCHIVED" style={{ marginLeft: 4 }} title="AI-extracted">AI</span>}
+                        {m.source_text && <div className="hint" title={m.source_text}>{m.source_text.slice(0, 120)}{m.source_text.length > 120 ? '…' : ''}</div>}
+                      </td>
+                      <td>{m.obligation_type ? <span className="badge">{m.obligation_type}</span> : '—'}</td>
+                      <td className="hint">{m.owner_party === 'us' ? 'Us' : m.owner_party === 'counterparty' ? 'Vendor' : m.owner_party === 'both' ? 'Both' : '—'}{m.frequency ? ` · ${m.frequency}` : ''}</td>
                       <td>{m.due_date || '—'} {m.overdue && <span className="badge REJECTED">overdue</span>}</td>
                       <td>{canValidate && <button className="danger" onClick={() => deleteMilestone(m.id)}>×</button>}</td>
                     </tr>

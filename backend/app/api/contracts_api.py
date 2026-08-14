@@ -1000,6 +1000,11 @@ def _milestone_out(m: ContractMilestone) -> dict:
         "status": m.status.value,
         "completed_at": m.completed_at.isoformat() if m.completed_at else None,
         "overdue": bool(m.status == MilestoneStatus.PENDING and m.due_date and m.due_date < date.today()),
+        "obligation_type": m.obligation_type,
+        "owner_party": m.owner_party,
+        "frequency": m.frequency,
+        "source_text": m.source_text,
+        "ai_generated": bool(m.ai_generated),
     }
 
 
@@ -1013,6 +1018,20 @@ def list_milestones(sr_no: int, db: Session = Depends(get_db), _: User = Depends
         .all()
     )
     return [_milestone_out(m) for m in rows]
+
+
+@router.post("/{sr_no}/obligations/extract")
+def extract_obligations_endpoint(sr_no: int, db: Session = Depends(get_db),
+                                 user: User = Depends(require_validator)):
+    """AI-extract this contract's obligations into the milestone register (G4).
+    Refreshes prior AI suggestions; manual milestones are preserved."""
+    from ..services.obligations import extract_obligations
+    c = _get_contract(db, sr_no)
+    result = extract_obligations(db, c)
+    log_action(db, "contract", sr_no, "EXTRACT_OBLIGATIONS", user_id=user.id,
+               new_value=f"{result['created']} obligation(s), ai={result['ai']}")
+    db.commit()
+    return result
 
 
 @router.post("/{sr_no}/milestones")

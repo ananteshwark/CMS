@@ -402,6 +402,13 @@ class ContractMilestone(Base):
     status: Mapped[MilestoneStatus] = mapped_column(Enum(MilestoneStatus), default=MilestoneStatus.PENDING)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # Obligation register (G4): classification, which party owes it, whether it
+    # recurs, the clause text it was drawn from, and whether AI extracted it.
+    obligation_type: Mapped[str | None] = mapped_column(String(60), nullable=True)   # payment/report/renewal/sla/notice/other
+    owner_party: Mapped[str | None] = mapped_column(String(20), nullable=True)       # us/counterparty/both
+    frequency: Mapped[str | None] = mapped_column(String(40), nullable=True)         # one_time/monthly/quarterly/annual…
+    source_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_generated: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

@@ -56,6 +56,11 @@ _ADD_COLUMNS = [
     ("contracts", "ai_key_terms", "JSON"),
     ("contracts", "ai_indexed_at", "TIMESTAMP"),
     ("contracts", "embedding", "JSON"),
+    ("contract_milestones", "obligation_type", "VARCHAR(60)"),
+    ("contract_milestones", "owner_party", "VARCHAR(20)"),
+    ("contract_milestones", "frequency", "VARCHAR(40)"),
+    ("contract_milestones", "source_text", "TEXT"),
+    ("contract_milestones", "ai_generated", "BOOLEAN DEFAULT FALSE"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.
