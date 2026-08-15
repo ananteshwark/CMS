@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
@@ -15,6 +15,18 @@ from ..services.clause_attributes import ATTRIBUTES, matches_filter
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
 _OPS = {"eq", "lt", "lte", "gt", "gte", "exists", "missing"}
+
+# These endpoints answer questions about extracted attributes, so they have no
+# use for the contract body — and `extracted_text` is the largest column in the
+# schema. Naming the columns keeps a portfolio query from pulling megabytes per
+# row across the wire to look at a small JSON blob.
+_LIST_COLUMNS = (Contract.sr_no, Contract.signing_entity, Contract.vendor_name_raw,
+                 Contract.contract_type, Contract.end_date, Contract.risk_level,
+                 Contract.clause_attributes)
+
+# Upper bound on rows one request will examine. The filters run in Python, so
+# without this the cost of a query grows with the repository forever.
+_SCAN_CAP = 5000
 
 
 class AttrFilter(BaseModel):
@@ -79,17 +91,38 @@ def query_by_attributes(payload: AttrQuery, db: Session = Depends(get_db),
         if f.key not in ATTRIBUTES:
             raise HTTPException(400, f"unknown attribute '{f.key}'")
 
-    rows = _validated(db).all()
-    matched = []
-    for c in rows:
+    q = _validated(db).options(load_only(*_LIST_COLUMNS))
+    # Narrow in SQL before reading anything into Python. Every filter except
+    # "missing" requires the attribute to be present, and that much the database
+    # can decide on its own. The comparison itself stays in Python — pushing a
+    # superset down keeps the SQL and the matcher from disagreeing about types.
+    for f in payload.filters:
+        if f.op != "missing":
+            # `.as_string()` matters: indexing the JSON column without it emits
+            # JSON_QUOTE(JSON_EXTRACT(...)) on SQLite, and JSON_QUOTE(NULL)
+            # returns the *string* 'null', so IS NOT NULL was true for every
+            # row and the filter narrowed nothing. Postgres was unaffected,
+            # which is exactly how this would have reached production unnoticed.
+            q = q.filter(Contract.clause_attributes.isnot(None),
+                         Contract.clause_attributes[f.key].as_string().isnot(None))
+
+    limit = min(payload.limit, 500)
+    matched, scanned = [], 0
+    # Bounded so one request cannot read the whole repository, however the
+    # filters land.
+    for c in q.order_by(Contract.sr_no).limit(_SCAN_CAP).yield_per(200):
+        scanned += 1
         attrs = c.clause_attributes or {}
         if all(matches_filter(attrs, f.key, f.op, f.value) for f in payload.filters):
             matched.append(c)
-    matched = matched[:min(payload.limit, 500)]
+            if len(matched) >= limit:
+                break
 
     keys = [f.key for f in payload.filters] or sorted(ATTRIBUTES)
     return {
         "total": len(matched),
+        "scanned": scanned,
+        "truncated": len(matched) >= limit or scanned >= _SCAN_CAP,
         "unextracted": _validated(db).filter(Contract.clause_attributes.is_(None)).count(),
         "items": [{
             "sr_no": c.sr_no,
@@ -105,9 +138,16 @@ def query_by_attributes(payload: AttrQuery, db: Session = Depends(get_db),
 @router.get("/exposure")
 def exposure(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Where the portfolio's contractual exposure actually sits (J2)."""
-    rows = _validated(db).all()
-    total = len(rows)
-    with_attrs = [c for c in rows if c.clause_attributes]
+    # Only rows carrying extracted attributes contribute to any figure here, so
+    # the rest are counted in SQL rather than loaded and discarded.
+    total = _validated(db).count()
+    with_attrs = (
+        _validated(db)
+        .filter(Contract.clause_attributes.isnot(None))
+        .options(load_only(Contract.sr_no, Contract.clause_attributes,
+                           Contract.contract_value, Contract.currency))
+        .all()
+    )
 
     def _count(key, predicate):
         return sum(1 for c in with_attrs

@@ -1678,6 +1678,9 @@ def share_draft(draft_id: int, payload: ShareCreate, db: Session = Depends(get_d
     # Internal review is advisory, not a gate: the author can send to the vendor
     # even with reviews outstanding (the UI warns first). We surface the pending
     # count so the caller can note it, but never block the share here.
+    # `require_internal_review_before_share` is a legacy key that predates this
+    # decision and is read by nothing — the admin control that offered it has
+    # been removed rather than made to lie about what it does.
     # Sharing a new version supersedes any prior acceptance — the vendor must
     # accept the version they're now seeing before it can go for signature.
     draft.vendor_accepted_at = None

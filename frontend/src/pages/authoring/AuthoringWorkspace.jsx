@@ -722,7 +722,7 @@ export default function AuthoringWorkspace() {
   }
 
   // --- Clause swap (with redline preview) ---
-  const [swapBlocks, setSwapBlocks] = useState([])
+  // Blocks are derived by clauseBlocks() on demand; the state it replaced is gone.
   function clauseBlocks() {
     const doc = editor ? editor.getJSON() : draft.document
     const out = []
@@ -1315,6 +1315,16 @@ export default function AuthoringWorkspace() {
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
             <h3>Share for review</h3>
             <p className="hint">Generates a single-purpose, expiring, revocable link per recipient. Vendors need no account — the link is their access. Sharing again starts a new round and invalidates prior links.</p>
+            {draft.internal_reviewed_at ? (
+              <p className="hint">✓ Signed off internally on {new Date(draft.internal_reviewed_at).toLocaleDateString()}.</p>
+            ) : (
+              <div className="toolbar" style={{ margin: '0 0 10px' }}>
+                <span className="hint" style={{ flex: 1 }}>
+                  Not yet signed off internally. Required before sharing if your administrator has turned that on.
+                </span>
+                <button className="secondary" onClick={markReviewed}>Mark internally reviewed</button>
+              </div>
+            )}
             <div className="split">
               <div className="pane">
                 <label>Recipient email</label>

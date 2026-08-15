@@ -69,23 +69,69 @@ def record(db: Session, feature: str, *, entity_type: str | None = None,
     try:
         yield run
     finally:
+        fields = dict(
+            feature=feature, entity_type=entity_type, entity_id=entity_id,
+            provider=provider, model=model, prompt_version=prompt_version,
+            ai_used=bool(run.get("ai_used")),
+            input_hash=input_hash(inputs) if inputs is not None else None,
+            output=(str(run.get("output"))[:8000] if run.get("output") is not None else None),
+            tokens_in=run.get("tokens_in"), tokens_out=run.get("tokens_out"),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            confidence=run.get("confidence"), verified=run.get("verified"),
+            user_id=user_id,
+        )
+        run_id = _write_run(db, fields)
+        if run_id is not None:
+            run["id"] = run_id
+
+
+def _write_run(db: Session, fields: dict) -> int | None:
+    """Persist one audit row, committed on its own.
+
+    This used to flush into the caller's session, which meant the record shared
+    that transaction's fate: when an AI call failed and the request rolled back,
+    the audit row went with it — losing exactly the runs most worth auditing.
+    A separate session commits the record independently, so it survives whatever
+    the feature does next.
+
+    That is only possible where the database allows a concurrent writer. SQLite
+    allows exactly one, so a second connection writing while the request holds
+    an open write transaction does not fail — it *waits*, for the full busy
+    timeout. Measured at 5s per audit write, which turned a 100s test suite into
+    950s. So under SQLite the row goes through the caller's session as before, a
+    documented limitation of the development database rather than something to
+    pay for on every call. Auditing must never break, or slow, the feature it
+    observes.
+    """
+    from ..database import SessionLocal, engine
+    if engine.dialect.name == "sqlite":
+        return _write_via_caller(db, fields)
+    try:
+        side = SessionLocal()
         try:
-            entry = AiRun(
-                feature=feature, entity_type=entity_type, entity_id=entity_id,
-                provider=provider, model=model, prompt_version=prompt_version,
-                ai_used=bool(run.get("ai_used")),
-                input_hash=input_hash(inputs) if inputs is not None else None,
-                output=(str(run.get("output"))[:8000] if run.get("output") is not None else None),
-                tokens_in=run.get("tokens_in"), tokens_out=run.get("tokens_out"),
-                latency_ms=int((time.perf_counter() - started) * 1000),
-                confidence=run.get("confidence"), verified=run.get("verified"),
-                user_id=user_id,
-            )
-            db.add(entry)
-            db.flush()
-            run["id"] = entry.id
-        except Exception:  # auditing must never break the feature it observes
-            log.exception("Failed to record AI run for %s", feature)
+            entry = AiRun(**fields)
+            side.add(entry)
+            side.commit()
+            return entry.id
+        finally:
+            side.close()
+    except Exception:
+        log.warning("Independent AI-run write failed for %s; falling back to the "
+                    "caller's session", fields.get("feature"))
+    return _write_via_caller(db, fields)
+
+
+def _write_via_caller(db: Session, fields: dict) -> int | None:
+    """Last resort: the row shares the caller's transaction, so a rollback loses
+    it. Still better than no record at all."""
+    try:
+        entry = AiRun(**fields)
+        db.add(entry)
+        db.flush()
+        return entry.id
+    except Exception:
+        log.exception("Failed to record AI run for %s", fields.get("feature"))
+        return None
 
 
 def set_outcome(db: Session, run_id: int, outcome: str, user_id: int | None,

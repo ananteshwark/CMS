@@ -142,6 +142,9 @@ DEFAULTS = {
     # externally (not only before signature).
     "require_approval_before_share": "false",
     # Require an internal reviewer's explicit sign-off before sharing with a vendor.
+    # Legacy: internal review is advisory by design and this key gates nothing.
+    # Kept so saved values still load; the admin control that offered it has been
+    # removed rather than left promising a gate that does not exist.
     "require_internal_review_before_share": "false",
     # Use the configured AI model (extraction_provider) for the authoring
     # module's AI features: gap analysis, clause-difference summaries and

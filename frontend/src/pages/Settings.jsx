@@ -1019,12 +1019,6 @@ export default function SettingsPage() {
                 <option value="false">No (only before signature)</option><option value="true">Yes</option>
               </select>
             </div>
-            <div>
-              <label>Require internal review sign-off before sharing</label>
-              <select value={values.require_internal_review_before_share} onChange={set('require_internal_review_before_share')}>
-                <option value="false">No</option><option value="true">Yes</option>
-              </select>
-            </div>
           </div>
           <ApprovalWorkflowEditor value={values.approval_policy || ''}
             onChange={(v) => setValues({ ...values, approval_policy: v })} />

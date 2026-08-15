@@ -7,9 +7,13 @@ import csv
 import io
 from datetime import date
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
 from ..models import Contract, ContractStatus
+
+# A report is something a person reads or exports; past this many rows it is a
+# data dump, and an unbounded one used to be assembled entirely in memory.
+MAX_ROWS = 10000
 
 # key -> (label, accessor(contract) -> value). Custom fields are handled
 # separately with a "cf_<key>" convention.
@@ -86,11 +90,22 @@ def run_report(db: Session, definition) -> dict:
     if not cols:
         cols = DEFAULT_COLUMNS
 
-    query = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    query = (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None))
+        # No report column reads the contract body, and it is the largest column
+        # in the schema — deferring it keeps a report over the whole repository
+        # from dragging every document into memory. Department and tags are the
+        # two accessors that leave the row, so they are loaded up front rather
+        # than one query at a time.
+        .options(defer(Contract.extracted_text),
+                 joinedload(Contract.department),
+                 selectinload(Contract.tags))
+    )
     query = _apply_filters(query, db, definition.filters or {})
 
     tag_id = (definition.filters or {}).get("tag_id")
-    rows_c = query.all()
+    rows_c = query.limit(MAX_ROWS).all()
     if tag_id:
         rows_c = [c for c in rows_c if any(t.id == int(tag_id) for t in getattr(c, "tags", []) or [])]
 

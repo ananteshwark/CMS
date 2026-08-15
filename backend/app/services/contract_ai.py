@@ -207,10 +207,25 @@ def hybrid_search(db, query: str, limit: int = 10, candidates=None,
             by_id[c.sr_no] = c
 
     ordered = sorted(ranks.items(), key=lambda kv: -kv[1])
+    chosen = [sr for sr, _ in ordered[:limit]]
+
+    # Reserve slots for the strongest keyword hits. Reciprocal rank alone lets
+    # the vector channel crowd them out: a keyword hit at rank 1 contributes
+    # (1-w)/(k+1) while a semantic near-miss at vector rank 1 contributes
+    # w/(k+1), so in a large repository "which contract mentions ZANTHUM-4192"
+    # returned six vaguely-related contracts and not the one contract that
+    # actually contains the reference. Neither channel's misses should be able
+    # to erase the other's hits — that is the whole point of searching both.
+    if kw and limit > 1:
+        reserved = [sr for sr in kw[:max(1, limit // 3)] if sr not in chosen]
+        if reserved:
+            keep = chosen[:max(1, limit - len(reserved))]
+            chosen = keep + [sr for sr in reserved if sr not in keep]
+
     out = []
-    for sr, score in ordered[:limit]:
+    for sr in chosen[:limit]:
         c = by_id.get(sr)
         if c is None:
             continue
-        out.append({"contract": c, "score": round(score, 6), **detail.get(sr, {})})
+        out.append({"contract": c, "score": round(ranks[sr], 6), **detail.get(sr, {})})
     return out

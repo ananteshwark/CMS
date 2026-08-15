@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
@@ -23,7 +23,6 @@ function flattenDoc(doc) {
 
 export default function ReviewEdit() {
   const { id } = useParams()
-  const navigate = useNavigate()
   const [draft, setDraft] = useState(null)
   const [changes, setChanges] = useState([])
   const [error, setError] = useState(null)

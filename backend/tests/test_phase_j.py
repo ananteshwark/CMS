@@ -144,3 +144,84 @@ class TestJ3BulkOps:
     def test_unknown_operation_rejected(self, client, admin_headers):
         assert client.post("/api/portfolio/bulk-ai", headers=admin_headers,
                            json={"operation": "teleport"}).status_code == 400
+
+
+class TestPortfolioScale:
+    """These endpoints answer questions about a small JSON column, and used to
+    read every validated contract — body text included — into Python to do it."""
+
+    def test_query_does_not_load_the_contract_body(self, client, admin_headers):
+        from sqlalchemy import inspect
+
+        from app.api.portfolio_api import _validated, _LIST_COLUMNS
+        from app.database import SessionLocal
+        from sqlalchemy.orm import load_only
+        _seed(CAPPED)
+        client.post("/api/portfolio/extract-attributes", headers=admin_headers)
+        db = SessionLocal()
+        try:
+            row = _validated(db).options(load_only(*_LIST_COLUMNS)).first()
+            assert row is not None
+            assert "extracted_text" in inspect(row).unloaded, (
+                "the contract body must not be loaded to filter on attributes")
+            assert "clause_attributes" not in inspect(row).unloaded
+        finally:
+            db.close()
+
+    def test_filter_narrows_in_sql_before_python_sees_it(self, client, admin_headers):
+        """Rows lacking the attribute must be excluded in SQL, not read and
+        discarded in Python.
+
+        `scanned` counts what Python examined; for an existence filter every one
+        of those rows should have matched. When the pushed-down predicate was
+        silently a no-op under SQLite, Python examined rows the database should
+        already have dropped and this ran ahead of the match count.
+        """
+        _seed(CAPPED)
+        _seed("This agreement covers catering with no liability terms at all.")
+        client.post("/api/portfolio/extract-attributes", headers=admin_headers)
+        narrowed = client.post("/api/portfolio/query", headers=admin_headers,
+                               json={"filters": [{"key": "liability_cap_amount",
+                                                  "op": "exists"}]}).json()
+        assert narrowed["scanned"] == narrowed["total"], (
+            "every row read should have matched; the rest belong in the WHERE clause")
+        assert narrowed["total"] == len(narrowed["items"])
+
+    def test_query_reports_when_it_stopped_early(self, client, admin_headers):
+        _seed(CAPPED)
+        client.post("/api/portfolio/extract-attributes", headers=admin_headers)
+        out = client.post("/api/portfolio/query", headers=admin_headers,
+                          json={"filters": [], "limit": 1}).json()
+        assert len(out["items"]) <= 1
+        assert out["truncated"] is True, "a capped result has to say so"
+
+    def test_report_defers_the_body_and_caps_rows(self, client, admin_headers):
+        """Asserted against the SQL the report actually emits, so it cannot pass
+        because of how the test happens to hold its objects."""
+        from sqlalchemy import event
+
+        from app.database import SessionLocal, engine
+        from app.models import ReportDefinition
+        from app.services.report_builder import MAX_ROWS, run_report
+        _seed(CAPPED)
+        statements = []
+
+        def _record(conn, cursor, statement, params, context, executemany):
+            statements.append(statement)
+
+        db = SessionLocal()
+        event.listen(engine, "before_cursor_execute", _record)
+        try:
+            d = ReportDefinition(name="scale", columns=["sr_no", "vendor_name", "department"],
+                                 filters={}, sort="sr_no")
+            out = run_report(db, d)
+        finally:
+            event.remove(engine, "before_cursor_execute", _record)
+            db.close()
+
+        assert out["total"] <= MAX_ROWS
+        selects = [q for q in statements if "FROM contracts" in q]
+        assert selects, "expected the report to query contracts"
+        assert not any("contracts.extracted_text" in q for q in selects), (
+            "no report column reads the contract body, so it must not be selected")
+        assert any("LIMIT" in q.upper() for q in selects), "the row cap must reach SQL"

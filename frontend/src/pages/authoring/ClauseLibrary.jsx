@@ -30,7 +30,6 @@ export default function ClauseLibrary() {
   const [selected, setSelected] = useState(null)
   const [polishDraft, setPolishDraft] = useState('')
   const [clusters, setClusters] = useState(null)
-  const [learn, setLearn] = useState(null)
   const [challenged, setChallenged] = useState([])
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
@@ -122,7 +121,6 @@ export default function ClauseLibrary() {
     setMessage(`Learning clauses from existing contracts${ai && ai.enabled ? ` with ${ai.model}` : ''}…`)
     try {
       const r = await api.post(`/clauses/learn${reset ? '?reset=true' : ''}`)
-      setLearn(r)
       const aiNote = r.ai ? ` (AI-segmented ${r.ai_used}/${r.processed})` : ' (rule-based)'
       setMessage(`Learned ${r.clauses} clause(s) from ${r.processed} contract(s)${aiNote}.`)
       loadStats()

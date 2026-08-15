@@ -239,3 +239,32 @@ class TestG5ScopedQA:
     def test_compare_requires_contracts(self, client, admin_headers):
         assert client.post("/api/repo-ai/compare", headers=admin_headers,
                            json={"sr_nos": []}).status_code == 400
+
+
+class TestG3IdentifierSurvivesACrowdedCorpus:
+    def test_exact_reference_is_not_crowded_out(self, client, admin_headers):
+        """Asking for a contract by reference must return it even when hundreds
+        of contracts score better semantically.
+
+        Reciprocal rank alone let the vector channel take every slot: a keyword
+        hit at rank 1 scores (1-w)/(k+1) against w/(k+1) for a semantic
+        near-miss, so the one contract containing the reference fell out of the
+        result set entirely once the repository was large enough. It passed in a
+        small corpus, which is exactly why it went unnoticed.
+        """
+        marker = f"ZANTHUM{uuid.uuid4().hex[:6].upper()}"
+        target = _seed(f"Wayne Enterprises supplies {marker} integrated security "
+                       f"systems with a 99.9% uptime SLA.")
+        # Crowd the ranking with contracts that answer the *shape* of the query.
+        for i in range(40):
+            _seed(f"Contract {i}: which services this agreement covers is set out "
+                  f"in the schedule, mentioning support, uptime and security.")
+        for _ in range(10):
+            if client.post("/api/repo-ai/reindex?limit=500",
+                           headers=admin_headers).json()["remaining"] == 0:
+                break
+
+        r = client.post("/api/repo-ai/ask", headers=admin_headers,
+                        json={"question": f"which contract mentions {marker}?"}).json()
+        assert any(c["sr_no"] == target for c in r["citations"]), (
+            "the contract that literally contains the reference must be cited")

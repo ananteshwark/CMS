@@ -5,10 +5,10 @@ missing features. Every claim below was reproduced before being fixed and
 re-measured afterwards; each fix carries a regression test that fails on the
 old code.
 
-Suite: **644 passing** (was 636 before this review; +8 new regression tests),
-verified over six consecutive full runs — single runs twice reported the wrong
-thing here.
-`pyflakes` clean.
+Suite: **651 passing, 2 skipped** (was 636 before this review; +15 regression
+tests), verified over three consecutive full runs — single runs repeatedly
+reported the wrong thing here, in both directions. `pyflakes` clean; frontend
+lint clean of errors.
 
 ---
 
@@ -203,49 +203,122 @@ inside a loop body in `internal_entities_api`. Removed; `pyflakes` is clean.
 
 ---
 
+### 1.11 An exact reference could be crowded out of its own search
+
+Asking "which contract mentions ZANTHUM-4192" returned six vaguely related
+contracts and not the one contract containing that reference.
+
+Reciprocal rank fusion weights the two channels: a keyword hit at rank 1
+contributes `(1-w)/(k+1)`, a semantic near-miss at vector rank 1 contributes
+`w/(k+1)`, and with `w = 0.6` the semantic side wins every slot. In a small
+repository the identifier survived because there was nothing to crowd it out;
+past a few hundred contracts it disappeared from the results entirely.
+
+This was invisible until an unrelated set of new tests enlarged the shared test
+corpus — the test that caught it had been passing for the same reason
+production would have looked fine at first: not enough data.
+
+**Fix.** The strongest keyword hits are reserved slots in the result set.
+Neither channel's misses should be able to erase the other's hits, which is the
+entire reason for searching both. The regression test seeds a deliberately
+crowded corpus, because in a small one the bug cannot reproduce.
+
+### 1.12 A page that crashed on open, found by turning the linter on
+
+The frontend had no lint configuration at all. Adding one surfaced
+`RepositoryAI.jsx` calling `useEffect` without importing it — a `ReferenceError`
+on render, so the Repository AI page white-screened. Nothing else in the build
+or the test suite could see it.
+
+Two cautions worth recording, because both nearly went the wrong way:
+
+* The first config reported **186 problems, 132 of them false**. Without
+  `eslint-plugin-react`, `no-unused-vars` does not count a JSX reference as a
+  use, so every component imported for markup looked dead. An automated pass
+  acting on that would have deleted imports that are load-bearing; it did, and
+  was reverted. With `react/jsx-uses-vars` enabled the count is 47.
+* Of the genuinely unused declarations, one was not dead code but a missing
+  wire-up: `markReviewed()` posts an internal-review sign-off that no control
+  ever called. The endpoint existed, the handler existed, the button did not.
+  It is now in the share dialog, alongside the sign-off state.
+
+Remaining: 0 errors, 42 warnings — 23 components declared inside other
+components (they remount and lose state on every render) and 13 effects that
+set state synchronously. Both are refactors rather than fixes, so they are
+warnings, recorded here so they stay visible rather than quietly becoming the
+norm.
+
+### 1.13 An admin setting that gated nothing
+
+Admin Settings offered "Require internal review sign-off before sharing". No
+code read it. An administrator could switch it on and believe external sharing
+was gated when it was not.
+
+The first fix was to enforce it — which a pre-existing test immediately
+contradicted: internal review is advisory *by design*, and that test pins it.
+So the defect is not the missing gate but the control that promised one. The
+control is gone; the setting key stays so saved values still load, marked
+legacy where it is defined.
+
+---
+
 ## 2. Enhancements recommended, not made
 
 These are correctness-neutral — the code does the right thing, at a cost that
 will matter later. They are listed rather than changed because each one is a
 design decision worth making deliberately.
 
-### 2.1 Portfolio queries load the whole table into Python — **highest value**
+### 2.1 Portfolio queries loaded the whole table into Python — **done**
 
-`portfolio_api.query` (`app/api/portfolio_api.py:82`), `portfolio_api.exposure`
-(`:108`) and `report_builder.run_report`
-(`app/services/report_builder.py:93`) each call `.all()` over every validated
-contract — including `extracted_text`, which is the largest column in the
-schema — and then filter, sort and slice in Python.
+`portfolio_api.query`, `portfolio_api.exposure` and `report_builder.run_report`
+each read every validated contract — including `extracted_text`, the largest
+column in the schema — then filtered, sorted and sliced in Python, applying the
+limit only after the whole set was in memory.
 
-At the hundreds of contracts this system holds today that is invisible. At
-50,000 it is a full table load per request, and the `limit` is applied after
-the whole set is already in memory.
+Now: those paths name the columns they need, so the contract body is never
+loaded to answer a question about a small JSON field; attribute filters push a
+superset predicate into SQL (the key must exist) while the exact comparison
+stays in Python, so the SQL and the matcher cannot disagree about types;
 
-Recommended: push the `clause_attributes` filters down as Postgres JSONB
-operators (with a SQLite fallback for dev), defer `extracted_text` on these
-paths, and apply the limit in SQL. Worth doing before the repository grows,
-not after.
+That push-down was itself wrong on the first attempt, and instructively so.
+Indexing a JSON column without a type coercion compiles to
+`JSON_QUOTE(JSON_EXTRACT(...))` under SQLite — and `JSON_QUOTE(NULL)` returns
+the *string* `'null'`, so `IS NOT NULL` held for every row and the filter
+narrowed nothing. Postgres compiled to `->` and behaved correctly. A
+dialect-specific no-op that only misbehaves on the development database is
+precisely the kind of thing that reaches production unnoticed; `.as_string()`
+fixes both, and the test now asserts that every row Python examined actually
+matched, which is what "the database did the filtering" means.
 
-### 2.2 An AI audit row can be lost with the caller's transaction
+`exposure` counts unextracted rows in SQL instead of loading and discarding
+them; the report caps at 10,000 rows in SQL and eager-loads the two
+relationships its columns touch. `query` reports `scanned` and `truncated` so a
+partial answer says so.
 
-`ai_audit.record()` promises the run is recorded "whether it succeeds, falls
-back or fails", but it `add()`s and `flush()`es into the **caller's** session
-without committing. If the request then rolls back — which is precisely what
-happens when the AI call fails — the audit row goes with it. The runs most
-worth auditing are the ones most likely to vanish.
+The regression tests assert the emitted SQL, not the shape of the result, since
+a result-shape test would pass just as happily with the body loaded.
 
-The clean fix is to write audit rows on an independent session so they cannot
-be rolled back with the feature's transaction. Not done here because under
-SQLite a second writing connection can hit lock contention, so it needs to be
-done alongside a decision about the dev/test database — a change worth making
-on its own terms rather than folded into a review.
+### 2.2 Audit rows could be rolled back with the transaction they audited — **done, with a limit**
 
-### 2.3 Frontend has no lint configuration
+`ai_audit.record()` promised a run is recorded "whether it succeeds, falls back
+or fails", but wrote into the caller's session without committing. A failed AI
+call that rolled the request back took its own audit record with it.
 
-There is no `eslint.config.js`, so `npm run lint` cannot run and the frontend
-gets no static checking at all. Adding a flat config with
-`eslint-plugin-react-hooks` would catch the class of bug (stale closures,
-missing deps) that is invisible in review.
+Audit rows now commit on an independent session — **except under SQLite**,
+where they deliberately do not. SQLite permits one writer, so a second
+connection writing while the request holds an open write transaction does not
+fail, it waits out the busy timeout. Measured: **5.0s per audit write**, which
+turned the 100s test suite into 952s. The review had flagged this exact risk
+and the first implementation shipped it anyway; it is caught by a test that
+asserts recording completes in under a second with dirty caller state.
+
+So the durability guarantee holds on Postgres, where the product runs, and the
+development database keeps the old behaviour as a documented limitation.
+
+### 2.3 The frontend had no lint configuration — **done**
+
+See 1.11: a flat config with the hooks and react plugins, an `npm run lint`
+script, and the crash it found on first run.
 
 ### 2.4 A note on hash collisions in short queries
 

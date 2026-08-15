@@ -1,6 +1,8 @@
 """Phase I — AI you can audit, evaluate and roll back."""
 import uuid
 
+import pytest
+
 
 def _seed(text="The Company shall pay each invoice within Net 45 days."):
     from app.database import SessionLocal
@@ -178,3 +180,111 @@ class TestI4Abstention:
     def test_nothing_answers_below_the_absolute_floor(self):
         from app.services.ai_audit import should_abstain
         assert should_abstain([0.29], query="what is the liability cap") is True
+
+
+class TestAuditDurability:
+    """An audit row should outlive the transaction it was auditing — the runs
+    most worth recording are the ones whose request then fails.
+
+    Only achievable where the database permits a second concurrent writer.
+    SQLite does not: a side connection writing under the request's open write
+    transaction waits out the busy timeout (measured 5s a call), so there the
+    row deliberately shares the caller's transaction. These run on Postgres.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _needs_concurrent_writer(self):
+        from app.database import engine
+        if engine.dialect.name == "sqlite":
+            pytest.skip("SQLite allows one writer; audit rows share the caller's "
+                        "transaction there by design")
+
+    def test_run_survives_a_rollback(self):
+        from app.database import SessionLocal
+        from app.models import AiRun
+        from app.services.ai_audit import record
+
+        db = SessionLocal()
+        try:
+            with record(db, "durability-probe", entity_type="contract", entity_id=1) as run:
+                run["output"] = "partial work"
+                run["ai_used"] = True
+            run_id = run.get("id")
+            assert run_id is not None, "the run must be recorded"
+            db.rollback()          # the feature's own work is discarded
+        finally:
+            db.close()
+
+        other = SessionLocal()
+        try:
+            saved = other.get(AiRun, run_id)
+            assert saved is not None, "the audit row was rolled back with the caller"
+            assert saved.output == "partial work"
+        finally:
+            other.close()
+
+    def test_a_failing_call_is_still_recorded(self):
+        from app.database import SessionLocal
+        from app.models import AiRun
+        from app.services.ai_audit import record
+
+        db = SessionLocal()
+        try:
+            with pytest.raises(RuntimeError):
+                with record(db, "durability-raise") as run:
+                    run["ai_used"] = True
+                    raise RuntimeError("provider exploded")
+            db.rollback()
+        finally:
+            db.close()
+
+        other = SessionLocal()
+        try:
+            assert other.query(AiRun).filter(AiRun.feature == "durability-raise").all(), \
+                "a failed AI call must leave an audit trail"
+        finally:
+            other.close()
+
+
+class TestAuditAlwaysRecords:
+    """Whatever the database, the run is recorded and its id handed back."""
+
+    def test_record_returns_an_id_and_persists(self):
+        from app.database import SessionLocal
+        from app.models import AiRun
+        from app.services.ai_audit import record
+
+        db = SessionLocal()
+        try:
+            with record(db, "always-records", entity_type="contract") as run:
+                run["output"] = "something"
+            assert run.get("id") is not None
+            db.commit()
+            assert db.get(AiRun, run["id"]).feature == "always-records"
+        finally:
+            db.close()
+
+    def test_recording_is_not_slow(self):
+        """The independent-write attempt must never stall the request. Under
+        SQLite it once waited out a 5s lock timeout on every call."""
+        import time
+
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        from app.services.ai_audit import record
+
+        db = SessionLocal()
+        try:
+            # A request handler normally has uncommitted work in flight.
+            db.add(Contract(vendor_name_raw=f"T-{uuid.uuid4().hex[:5]}", contract_type="MSA",
+                            status=ContractStatus.VALIDATED, raw_extracted={},
+                            confidence={}, extracted_text="x"))
+            db.flush()
+            started = time.perf_counter()
+            with record(db, "speed-probe") as run:
+                run["ai_used"] = False
+            elapsed = time.perf_counter() - started
+            assert elapsed < 1.0, f"audit write blocked for {elapsed:.1f}s"
+        finally:
+            db.rollback()
+            db.close()
