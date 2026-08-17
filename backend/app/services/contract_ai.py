@@ -103,18 +103,47 @@ def _index_text(contract: Contract) -> str:
     return "\n".join(p for p in parts if p)
 
 
+# None = not yet probed, False = this database has no usable pgvector column.
+# Reset by a restart, which is when a newly installed extension would be picked up.
+_PGVECTOR_AVAILABLE: bool | None = None
+
+
 def _sync_pgvector(db, contract: Contract, vector: list[float]) -> None:
     """Mirror the vector into the pgvector column when that path exists (G2).
-    Entirely best-effort: SQLite and pgvector-less installs skip it silently."""
+
+    Best-effort, but "best-effort" needs a savepoint to mean anything on
+    Postgres. A failed statement there aborts the whole transaction, so
+    swallowing the exception did not contain it: on a Postgres without the
+    pgvector extension this raised `type "vector" does not exist`, the except
+    hid it, and every subsequent statement in the request died with
+    `InFailedSqlTransaction` — turning an optional index mirror into a 500 on
+    re-index and on generating any abstract. SQLite has no such behaviour, so
+    the whole test suite passed throughout.
+
+    The write now runs inside a nested transaction, so a failure rolls back
+    exactly that statement, and the result is remembered so a repository-wide
+    re-index does not attempt thousands of doomed savepoints.
+    """
+    global _PGVECTOR_AVAILABLE
+    if _PGVECTOR_AVAILABLE is False:
+        return
+    if db.bind is None or db.bind.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+    literal = "[" + ",".join(f"{v:.6f}" for v in vector) + "]"
     try:
-        if db.bind is None or db.bind.dialect.name != "postgresql":
-            return
-        from sqlalchemy import text
-        literal = "[" + ",".join(f"{v:.6f}" for v in vector) + "]"
-        db.execute(text("UPDATE contracts SET embedding_vec = CAST(:v AS vector) "
-                        "WHERE sr_no = :sr"), {"v": literal, "sr": contract.sr_no})
+        with db.begin_nested():
+            db.execute(text("UPDATE contracts SET embedding_vec = CAST(:v AS vector) "
+                            "WHERE sr_no = :sr"), {"v": literal, "sr": contract.sr_no})
+        _PGVECTOR_AVAILABLE = True
     except Exception:
-        log.debug("pgvector sync skipped for contract %s", contract.sr_no, exc_info=True)
+        if _PGVECTOR_AVAILABLE is None:
+            # Logged once, and at warning: this silently disables the ANN path,
+            # which an operator wondering why search is slow needs to be able to see.
+            log.warning("pgvector column unavailable — retrieval will use the "
+                        "in-process path. Install the pgvector extension to enable it.",
+                        exc_info=True)
+        _PGVECTOR_AVAILABLE = False
 
 
 def index_contract(db, contract: Contract, *, summarize: bool = True) -> None:
