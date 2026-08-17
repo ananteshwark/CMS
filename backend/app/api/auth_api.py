@@ -101,6 +101,72 @@ def google_login(payload: GoogleLoginRequest, db: Session = Depends(get_db)):
     return {"token": create_token(user), "user": user_out(user)}
 
 
+# ---------------------------------------------------------------------------
+# On-prem SSO via generic OIDC (G11). Local login always remains available.
+# ---------------------------------------------------------------------------
+
+@router.get("/oidc/config")
+def oidc_config(db: Session = Depends(get_db)):
+    """Public: whether to show the SSO button, and its label."""
+    from ..services import oidc
+    return {"oidc_enabled": oidc.is_enabled(db),
+            "button_label": get_setting(db, "oidc_button_label") or "Sign in with SSO"}
+
+
+@router.get("/oidc/login")
+def oidc_login(db: Session = Depends(get_db)):
+    """Return the IdP authorization URL (with a signed state) for the SPA to
+    redirect the browser to."""
+    from ..services import oidc
+    if not oidc.is_enabled(db):
+        raise HTTPException(403, "SSO is not enabled")
+    state = oidc.make_state()
+    return {"authorization_url": oidc.authorization_url(db, state)}
+
+
+@router.get("/oidc/callback")
+def oidc_callback(code: str, state: str, db: Session = Depends(get_db)):
+    """IdP redirect target: verify state, exchange the code, provision/authorize
+    the user, and hand back an app token. The SPA reads the token from the JSON
+    (or is redirected here and forwards it)."""
+    from fastapi.responses import RedirectResponse
+    from ..services import oidc
+    if not oidc.is_enabled(db):
+        raise HTTPException(403, "SSO is not enabled")
+    if not oidc.verify_state(state):
+        raise HTTPException(400, "Invalid or expired SSO state")
+    try:
+        access_token = oidc.exchange_code(db, code)
+        info = oidc.fetch_userinfo(db, access_token)
+    except oidc.OidcError as exc:
+        raise HTTPException(401, str(exc))
+
+    email = info["email"]
+    user = db.query(User).filter(User.email == email, User.deleted_at.is_(None)).first()
+    decision, reason = oidc.decide_access(db, email, user is not None)
+    if decision == "deny":
+        raise HTTPException(403, reason)
+    if decision == "provision":
+        try:
+            role = UserRole(get_setting(db, "oidc_default_role") or "VIEWER")
+        except ValueError:
+            role = UserRole.VIEWER
+        user = User(email=email, name=info.get("name") or email,
+                    hashed_password=hash_password(secrets.token_urlsafe(32)), role=role)
+        db.add(user)
+        db.flush()
+        log_action(db, "user", user.id, "OIDC_PROVISION", user_id=user.id, new_value=email)
+        db.commit()
+    if not user.is_active:
+        raise HTTPException(401, "User is inactive")
+    log_action(db, "user", user.id, "OIDC_LOGIN", user_id=user.id)
+    db.commit()
+    token = create_token(user)
+    # Redirect the browser back to the SPA login page with the token in the URL,
+    # which the frontend consumes and then cleans out of the address bar.
+    return RedirectResponse(url=f"/login?sso_token={token}", status_code=302)
+
+
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
     return user_out(user)
@@ -122,6 +188,19 @@ def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return [user_out(u) for u in db.query(User).filter(User.deleted_at.is_(None)).all()]
 
 
+@router.get("/users-lite")
+def users_lite(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Active users (id + name only) for task-owner / @mention pickers. Available
+    to any signed-in user."""
+    rows = (
+        db.query(User)
+        .filter(User.is_active.is_(True), User.deleted_at.is_(None))
+        .order_by(User.name)
+        .all()
+    )
+    return [{"id": u.id, "name": u.name, "email": u.email} for u in rows]
+
+
 @router.get("/assignable-users")
 def assignable_users(db: Session = Depends(get_db), _: User = Depends(require_validator)):
     """Active users who can own/validate contracts (for the assignee picker).
@@ -139,19 +218,35 @@ def assignable_users(db: Session = Depends(get_db), _: User = Depends(require_va
     return [{"id": u.id, "name": u.name, "email": u.email, "role": u.role.value} for u in rows]
 
 
+def _parse_roles(role_value: str, roles: list[str] | None) -> tuple[UserRole, list[str]]:
+    """Resolve a (primary_role, extra_role_names) pair from either a single `role`
+    or a multi-role `roles` list. The first entry is the primary role."""
+    names = roles if roles else [role_value]
+    names = [n for n in dict.fromkeys(names) if n]  # de-dupe, keep order
+    if not names:
+        names = ["VIEWER"]
+    parsed: list[UserRole] = []
+    for n in names:
+        try:
+            parsed.append(UserRole(n))
+        except ValueError:
+            raise HTTPException(400, f"Invalid role: {n}")
+    primary = parsed[0]
+    extras = [r.value for r in parsed[1:]]
+    return primary, extras
+
+
 @router.post("/users")
 def create_user(payload: UserCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(400, "Email already registered")
-    try:
-        role = UserRole(payload.role)
-    except ValueError:
-        raise HTTPException(400, f"Invalid role: {payload.role}")
+    role, extras = _parse_roles(payload.role, payload.roles)
     user = User(
         email=payload.email,
         name=payload.name,
         hashed_password=hash_password(payload.password),
         role=role,
+        extra_roles=extras,
     )
     db.add(user)
     db.flush()
@@ -181,23 +276,31 @@ def update_user(
     user_id: int, payload: UserUpdate, db: Session = Depends(get_db), admin: User = Depends(require_admin)
 ):
     user = _get_user(db, user_id)
-    # Guard against removing the last admin (by demotion or deactivation)
-    demoting = payload.role is not None and payload.role != UserRole.ADMIN.value
+    # Resolve the requested role set (multi-role `roles` wins over single `role`).
+    new_role, new_extras = None, None
+    if payload.roles is not None or payload.role is not None:
+        new_role, new_extras = _parse_roles(payload.role or user.role.value, payload.roles)
+
+    # Guard against removing the last admin (by demotion or deactivation). ADMIN
+    # anywhere in the new role set counts as "still an admin".
+    admin_after = new_role is not None and (
+        new_role == UserRole.ADMIN or UserRole.ADMIN.value in (new_extras or [])
+    )
+    demoting = new_role is not None and not admin_after
     deactivating = payload.is_active is False
     if user.role == UserRole.ADMIN and (demoting or deactivating) and _other_active_admins(db, user.id) == 0:
         raise HTTPException(400, "Cannot demote or deactivate the last active administrator")
 
     if payload.name is not None:
         user.name = payload.name
-    if payload.role is not None:
-        try:
-            new_role = UserRole(payload.role)
-        except ValueError:
-            raise HTTPException(400, f"Invalid role: {payload.role}")
-        if new_role != user.role:
+    if new_role is not None:
+        old = [user.role.value] + list(user.extra_roles or [])
+        new = [new_role.value] + new_extras
+        if old != new:
             log_action(db, "user", user.id, "ROLE_CHANGE", user_id=admin.id,
-                       field="role", old_value=user.role.value, new_value=new_role.value)
+                       field="role", old_value=", ".join(old), new_value=", ".join(new))
             user.role = new_role
+            user.extra_roles = new_extras
     if payload.is_active is not None and payload.is_active != user.is_active:
         log_action(db, "user", user.id, "ACTIVATE" if payload.is_active else "DEACTIVATE", user_id=admin.id,
                    field="is_active", old_value=user.is_active, new_value=payload.is_active)

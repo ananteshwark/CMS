@@ -4,7 +4,8 @@ A candidate contract is a potential duplicate of an existing one when:
   A) same vendor (token-set ratio >= 90 ignoring corporate suffixes)
      AND same PO number, OR
   B) same vendor AND same signing entity AND overlapping start/end date range
-     AND same contract service.
+     AND same contract service AND a compatible contract type (same type, or
+     one of them unspecified).
 
 File-level (SHA-256) duplicates are handled at ingestion time by the watcher.
 """
@@ -27,6 +28,8 @@ class ContractFacts:
     contract_service: str | None
     start_date: date | None
     end_date: date | None
+    contract_type: str | None = None
+    location: str | None = None
 
 
 def _norm_po(po: str | None) -> str:
@@ -54,6 +57,28 @@ def _same_service(a: str | None, b: str | None) -> bool:
     return fuzz.token_set_ratio(a.lower().strip(), b.lower().strip()) >= SERVICE_THRESHOLD
 
 
+def _type_compatible(a: str | None, b: str | None) -> bool:
+    """Contract types are compatible when they match (case-insensitive) or at
+    least one is unspecified — so differing known types rule out a duplicate,
+    while a missing type never blocks the other rule signals."""
+    a = (a or "").strip().lower()
+    b = (b or "").strip().lower()
+    if not a or not b:
+        return True
+    return a == b
+
+
+def _location_compatible(a: str | None, b: str | None) -> bool:
+    """Same rule as contract type for locations: differing known locations
+    (fuzzily distinct) rule out a duplicate; a missing location never blocks."""
+    from rapidfuzz import fuzz
+    a = (a or "").strip().lower()
+    b = (b or "").strip().lower()
+    if not a or not b:
+        return True
+    return fuzz.token_set_ratio(a, b) >= 85
+
+
 def check_pair(candidate: ContractFacts, existing: ContractFacts) -> tuple[bool, str, float]:
     """Returns (is_potential_duplicate, reason, score)."""
     sim = vendor_similarity(candidate.vendor_name, existing.vendor_name)
@@ -65,7 +90,8 @@ def check_pair(candidate: ContractFacts, existing: ContractFacts) -> tuple[bool,
     if po_a and po_a == po_b:
         return True, f"Same vendor (similarity {sim:.0f}) and same PO number {candidate.po_number}", sim
 
-    # Rule B: same vendor + same signing entity + overlapping dates + same service
+    # Rule B: same vendor + same signing entity + overlapping dates + same
+    # service + compatible contract type
     if (
         candidate.signing_entity
         and existing.signing_entity
@@ -74,11 +100,13 @@ def check_pair(candidate: ContractFacts, existing: ContractFacts) -> tuple[bool,
             candidate.start_date, candidate.end_date, existing.start_date, existing.end_date
         )
         and _same_service(candidate.contract_service, existing.contract_service)
+        and _type_compatible(candidate.contract_type, existing.contract_type)
+        and _location_compatible(candidate.location, existing.location)
     ):
         return (
             True,
             f"Same vendor (similarity {sim:.0f}), same signing entity, "
-            "overlapping period and same contract service",
+            "overlapping period, same contract service, compatible contract type and location",
             sim,
         )
 

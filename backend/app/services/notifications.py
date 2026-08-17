@@ -73,12 +73,40 @@ class EmailChannel(NotificationChannel):
         msg["To"] = ", ".join(to)
         if cc:
             msg["Cc"] = ", ".join(cc)
-        with smtplib.SMTP(cfg["host"], cfg["port"], timeout=30) as server:
-            if cfg["tls"]:
+        _smtp_send(cfg, to + cc, msg)
+
+
+def _smtp_send(cfg: dict, recipients: list[str], msg) -> None:
+    """Deliver a message, negotiating TLS the way real relays expect.
+
+    - Port 465 uses implicit SSL (SMTP_SSL); no STARTTLS.
+    - Otherwise (587/25) STARTTLS is used when TLS is enabled — and also
+      opportunistically when credentials are set but the server only advertises
+      AUTH after STARTTLS (e.g. Google Workspace on 587). This is what fixes
+      "SMTP AUTH extension not supported by server".
+    """
+    port = cfg["port"]
+    implicit_ssl = port == 465
+    smtp_cls = smtplib.SMTP_SSL if implicit_ssl else smtplib.SMTP
+    with smtp_cls(cfg["host"], port, timeout=30) as server:
+        server.ehlo()
+        if not implicit_ssl:
+            # Upgrade to TLS if configured, or if we need AUTH and the plaintext
+            # session doesn't offer it yet but does support STARTTLS.
+            need_tls = cfg["tls"] or (cfg["user"] and not server.has_extn("auth"))
+            if need_tls and server.has_extn("starttls"):
                 server.starttls()
-            if cfg["user"]:
-                server.login(cfg["user"], cfg["password"])
-            server.sendmail(cfg["from"], to + cc, msg.as_string())
+                server.ehlo()
+        if cfg["user"]:
+            if not server.has_extn("auth"):
+                raise RuntimeError(
+                    "The SMTP server did not offer the AUTH extension. For Google "
+                    "Workspace use host smtp.gmail.com with port 587 and TLS enabled "
+                    "(STARTTLS), or port 465 for implicit SSL. If your relay does not "
+                    "require a login, clear the SMTP username and password."
+                )
+            server.login(cfg["user"], cfg["password"])
+        server.sendmail(cfg["from"], recipients, msg.as_string())
 
 
 def _get_setting(key: str) -> str:

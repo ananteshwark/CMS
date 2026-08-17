@@ -6,7 +6,7 @@ Rules (Module 2):
 - Vice versa: start_date = end_date - tenure.
 """
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from dateutil import parser as dateparser
 from dateutil.relativedelta import relativedelta
@@ -88,6 +88,39 @@ def derive_dates(
         start_date = end_date - delta + relativedelta(days=1)
         derived.append("start_date")
     return start_date, end_date, derived
+
+
+def _format_months(total_months: int) -> str | None:
+    """Format a whole number of months as 'N Years' when divisible by 12, else
+    'N Months' — so tenure is always expressed in months or years."""
+    if total_months <= 0:
+        return None
+    if total_months % 12 == 0:
+        years = total_months // 12
+        return f"{years} Year{'s' if years != 1 else ''}"
+    return f"{total_months} Month{'s' if total_months != 1 else ''}"
+
+
+def tenure_from_dates(start_date: date | None, end_date: date | None) -> str | None:
+    """Compute contract tenure from the dates, in whole months or years. End
+    dates are inclusive, so 2025-01-01 → 2025-12-31 is '1 Year'."""
+    if not start_date or not end_date or end_date < start_date:
+        return None
+    span = relativedelta(end_date + timedelta(days=1), start_date)  # inclusive end
+    total_months = span.years * 12 + span.months + (1 if span.days >= 15 else 0)
+    return _format_months(total_months)
+
+
+def normalize_tenure(tenure: str | None) -> str | None:
+    """Normalize any tenure string to whole months or years (e.g. '18 months',
+    '1.5 years', '2 years 6 months' → '18 Months' / '18 Months' / '30 Months')."""
+    delta = parse_tenure(tenure)
+    if delta is None:
+        return None
+    total_months = (delta.years or 0) * 12 + (delta.months or 0) + round(
+        ((delta.weeks or 0) * 7 + (delta.days or 0)) / 30
+    )
+    return _format_months(total_months)
 
 
 def days_to_expiry(end_date: date | None, today: date | None = None) -> int | None:

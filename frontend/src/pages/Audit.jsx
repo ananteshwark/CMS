@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { usePersistedState, clearPersisted } from '../usePersistedState'
 
 const PAGE = 50
+const K = 'cms_filters_audit'
 
 export default function Audit() {
   const [data, setData] = useState({ total: 0, items: [] })
   const [types, setTypes] = useState([])
-  const [entityType, setEntityType] = useState('')
-  const [action, setAction] = useState('')
+  const [entityType, setEntityType] = usePersistedState(`${K}_entity`, '')
+  const [action, setAction] = usePersistedState(`${K}_action`, '')
   const [page, setPage] = useState(0)
   const [error, setError] = useState(null)
 
@@ -40,6 +42,9 @@ export default function Audit() {
           {types.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
         <input placeholder="Filter action (e.g. VALIDATE)" value={action} onChange={(e) => setAction(e.target.value)} />
+        {(entityType || action) && (
+          <button className="secondary" onClick={() => { setEntityType(''); setAction(''); clearPersisted(`${K}_entity`, `${K}_action`) }}>Clear filters</button>
+        )}
         <span className="hint">{data.total} entries</span>
         <span className="spacer" />
         <button className="secondary" onClick={() => {

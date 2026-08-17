@@ -10,12 +10,20 @@ export default function ManualContract() {
   const navigate = useNavigate()
   const [form, setForm] = useState({ currency: 'INR' })
   const [departments, setDepartments] = useState([])
+  const [signingEntities, setSigningEntities] = useState([])
+  const [currencies, setCurrencies] = useState([])
+  const [businessUnits, setBusinessUnits] = useState([])
   const [file, setFile] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
+    api.get('/internal-entities').then((r) => setSigningEntities((r || []).map((e) => e.name))).catch(() => {})
+    api.get('/settings/master-lists').then((r) => {
+      setCurrencies(r.currencies || [])
+      setBusinessUnits(r.business_units || [])
+    }).catch(() => {})
   }, [])
 
   async function save(goValidate) {
@@ -46,7 +54,8 @@ export default function ManualContract() {
       </p>
       {error && <div className="error">{error}</div>}
       <div className="card" style={{ maxWidth: 820 }}>
-        <ContractForm contract={EMPTY_CONTRACT} form={form} setForm={setForm} departments={departments} />
+        <ContractForm contract={EMPTY_CONTRACT} form={form} setForm={setForm} departments={departments}
+          signingEntities={signingEntities} currencies={currencies} businessUnits={businessUnits} />
         <label style={{ marginTop: 12 }}>Attach document (optional)</label>
         <input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files[0] || null)} />
         <div className="toolbar" style={{ marginTop: 16 }}>

@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import (
     Contract,
-    ContractRecipient,
     ContractStatus,
     Department,
     EmailTemplate,
@@ -38,6 +37,7 @@ DEFAULT_TEMPLATE_BODY = """
   <li><b>End date:</b> {end_date}</li>
   <li><b>Days remaining:</b> {days_remaining}</li>
 </ul>
+<p><b>Action needed:</b> <a href="{renewal_link}">Renew or terminate this contract</a> — no login required.</p>
 <p><a href="{contract_url}">Open contract record</a> &middot; <a href="{document_link}">Contract document</a></p>
 """
 
@@ -133,8 +133,8 @@ def resolve_recipients(db: Session, contract: Contract) -> tuple[list[str], str 
     if not emails and contract.department_id:
         dept = db.get(Department, contract.department_id)
         if dept and dept.default_recipient_email:
-            emails = [dept.default_recipient_email]
-            primary = dept.default_recipient_email
+            emails = [e.strip() for e in dept.default_recipient_email.replace("\n", ",").split(",") if e.strip()]
+            primary = emails[0] if emails else None
     return emails, primary
 
 
@@ -162,18 +162,25 @@ def send_contract_reminder(
         )
         return
 
-    # Escalation: after N un-acknowledged reminders, CC the escalation contact
+    # Escalation: after N un-acknowledged reminders, CC the escalation contact.
+    # Per-contract overrides win over the resolved rule's defaults.
+    esc_after = (
+        contract.escalation_after
+        if contract.escalation_after is not None
+        else (rule.escalation_after if rule else None)
+    )
+    esc_email = contract.escalation_email or (rule.escalation_email if rule else None)
     cc: list[str] = []
     escalated = False
-    if rule and rule.escalation_after and rule.escalation_email:
+    if esc_after and esc_email:
         prior = (
             db.query(ReminderLog)
             .filter(ReminderLog.contract_id == contract.sr_no)
             .filter(ReminderLog.delivery_status == "SENT")
             .count()
         )
-        if prior >= rule.escalation_after and not contract.reminders_acknowledged:
-            cc = [rule.escalation_email]
+        if prior >= esc_after and not contract.reminders_acknowledged:
+            cc = [esc_email]
             escalated = True
 
     template = db.query(EmailTemplate).filter(EmailTemplate.name == "expiry_reminder").first()
@@ -194,6 +201,10 @@ def send_contract_reminder(
         "contract_url": f"{settings.APP_BASE_URL}/contracts/{contract.sr_no}",
         "document_link": contract.contract_link,
     }
+    # No-login renew/terminate link the recipient can act on straight from email.
+    from .contract_actions import mint_token
+    tok = mint_token(db, contract)
+    context["renewal_link"] = f"{settings.APP_BASE_URL}/contract-action/{tok.token}"
     subject = _render(subject_tpl, context)
     body = _render(body_tpl, context)
 
@@ -228,6 +239,30 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
     """Evaluate every eligible contract; returns the number of reminders fired."""
     if today is None:
         today = datetime.now(ZoneInfo(settings.TIMEZONE)).date()
+
+    # Flip any past-end-date contract to EXPIRED first, so contracts without a
+    # reminder rule still transition their lifecycle status.
+    from .lifecycle import sweep_expired
+    sweep_expired(db, today)
+
+    # Nudge vendors whose review due date is approaching (best-effort).
+    try:
+        from .collaboration import nudge_due_links
+        nudge_due_links(db)
+    except Exception:
+        log.exception("Vendor due-date nudge failed")
+
+    # Proactively draft renewals for contracts nearing expiry (opt-in).
+    try:
+        from .contract_actions import auto_draft_due_renewals
+        from .settings_store import get_setting
+        if get_setting(db, "auto_renewal_enabled") == "true":
+            lead = int(get_setting(db, "auto_renewal_lead_days") or 60)
+            n = auto_draft_due_renewals(db, today, lead)
+            if n:
+                log.info("Auto-created %d renewal draft(s)", n)
+    except Exception:
+        log.exception("Auto-renewal drafting failed")
 
     contracts = (
         db.query(Contract)
@@ -274,5 +309,13 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
         if days_remaining < 0 and contract.lifecycle_status == LifecycleStatus.ACTIVE:
             contract.lifecycle_status = LifecycleStatus.EXPIRED
     db.commit()
+
+    # Obligation reminders (F2): the register's due dates chase themselves too.
+    try:
+        from .obligation_reminders import run_obligation_reminders
+        run_obligation_reminders(db, today)
+    except Exception:
+        log.exception("Obligation reminder run failed")
+
     log.info("Daily reminder run for %s: %d contract(s) reminded", today, fired)
     return fired

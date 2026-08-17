@@ -24,19 +24,44 @@ function loadGsi() {
 }
 
 export default function Login() {
-  const { login, loginWithGoogle } = useAuth()
+  const { login, loginWithGoogle, loginWithToken } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [googleClientId, setGoogleClientId] = useState('')
+  const [oidc, setOidc] = useState({ enabled: false, label: 'Sign in with SSO' })
+  const [version, setVersion] = useState(null)
   const btnRef = useRef(null)
 
   useEffect(() => {
     api.get('/auth/config').then((cfg) => {
       if (cfg.google_enabled && cfg.google_client_id) setGoogleClientId(cfg.google_client_id)
     }).catch(() => {})
+    api.get('/auth/oidc/config').then((cfg) => {
+      if (cfg.oidc_enabled) setOidc({ enabled: true, label: cfg.button_label || 'Sign in with SSO' })
+    }).catch(() => {})
+    api.get('/version').then((v) => setVersion(v.version)).catch(() => {})
   }, [])
+
+  // Consume the token handed back by the OIDC redirect (?sso_token=…).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get('sso_token')
+    if (!token) return
+    loginWithToken(token).catch((e) => setError(e.message)).finally(() => {
+      // Strip the token from the address bar so it isn't bookmarked/shared.
+      window.history.replaceState({}, '', window.location.pathname)
+    })
+  }, [loginWithToken])
+
+  async function startOidc() {
+    setError(null)
+    try {
+      const { authorization_url } = await api.get('/auth/oidc/login')
+      window.location.href = authorization_url
+    } catch (e) { setError(e.message) }
+  }
 
   useEffect(() => {
     if (!googleClientId || !btnRef.current) return
@@ -86,13 +111,23 @@ export default function Login() {
         <div style={{ marginTop: 16 }}>
           <button disabled={busy} style={{ width: '100%' }}>Sign in</button>
         </div>
+        {(googleClientId || oidc.enabled) && (
+          <div style={{ textAlign: 'center', color: '#8a97a6', margin: '16px 0 12px', fontSize: 12 }}>
+            — or —
+          </div>
+        )}
+        {oidc.enabled && (
+          <button type="button" className="secondary" style={{ width: '100%', marginBottom: googleClientId ? 12 : 0 }} onClick={startOidc}>
+            🔐 {oidc.label}
+          </button>
+        )}
         {googleClientId && (
-          <>
-            <div style={{ textAlign: 'center', color: '#8a97a6', margin: '16px 0 12px', fontSize: 12 }}>
-              — or —
-            </div>
-            <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
-          </>
+          <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
+        )}
+        {version && (
+          <div style={{ textAlign: 'center', color: '#8a97a6', marginTop: 18, fontSize: 12 }}>
+            v{version}
+          </div>
         )}
       </form>
     </div>

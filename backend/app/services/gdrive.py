@@ -16,7 +16,6 @@ import io
 import json
 import logging
 import threading
-import time
 from pathlib import Path
 
 from ..database import SessionLocal
@@ -57,6 +56,42 @@ def select_new_drive_files(existing_external_ids: set[str], drive_files: list[di
 
 def parse_folder_ids(raw: str) -> list[str]:
     return [line.strip() for line in raw.replace(",", "\n").splitlines() if line.strip()]
+
+
+def service_account_email(credentials_json: str) -> str | None:
+    """The client_email from the service-account JSON — the address a Drive
+    folder must be shared with. Used to make access errors actionable."""
+    try:
+        return json.loads(credentials_json).get("client_email")
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        return None
+
+
+def _friendly_drive_error(exc: Exception, folder_id: str, sa_email: str | None) -> str:
+    """Translate a Drive API failure into an actionable message for the admin."""
+    msg = str(exc)
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    who = f" ({sa_email})" if sa_email else ""
+    if status in (404,) or "notFound" in msg:
+        return (f"Folder {folder_id}: not found or not visible to the service account"
+                f"{who}. Check the folder ID and share the folder with that account.")
+    if status in (401, 403) or any(w in msg.lower() for w in ("forbidden", "insufficient", "permission")):
+        return (f"Folder {folder_id}: access denied for the service account{who}. "
+                f"Share the folder (Viewer) and ensure the Drive API is enabled for the project.")
+    return f"Folder {folder_id}: listing failed — {msg}"
+
+
+def _summarize_report(report: dict) -> str:
+    if report["errors"]:
+        if len(report["errors"]) == 1:
+            return report["errors"][0]
+        return f"{len(report['errors'])} problem(s): " + "; ".join(report["errors"][:3])
+    if report["imported"]:
+        return f"Imported {report['imported']} new file(s)."
+    if report["seen"] == 0:
+        return ("Connected, but the configured folder(s) returned no files. Confirm the "
+                "folder ID(s) and that each is shared with the service account.")
+    return f"Up to date — {report['seen']} file(s) seen, nothing new to import."
 
 
 def _build_service(credentials_json: str):
@@ -152,12 +187,54 @@ class GoogleDriveWatcher:
 
     def poll_once(self) -> int:
         """Import any new files from all configured Drive folders. Returns count."""
+        return self.poll_report()["imported"]
+
+    def poll_report(self) -> dict:
+        """Run a poll and return a detailed report (for the admin "Poll now"
+        button): per-folder counts and actionable errors, so a zero-import poll
+        explains *why* (disabled, no credentials, folder not shared, …)."""
         cfg = self._config()
-        if not cfg["enabled"] or not cfg["folder_ids"] or not cfg["credentials"]:
-            return 0
-        service = _build_service(cfg["credentials"])
+        sa_email = service_account_email(cfg["credentials"]) if cfg["credentials"] else None
+        report: dict = {
+            "enabled": cfg["enabled"],
+            "service_account_email": sa_email,
+            "folders": [],
+            "imported": 0,
+            "seen": 0,
+            "errors": [],
+            "ok": True,
+            "message": "",
+        }
+
+        if not cfg["enabled"]:
+            report["ok"] = False
+            report["message"] = "Google Drive monitoring is off — set it to On and save first."
+            return report
+        if not cfg["folder_ids"]:
+            report["ok"] = False
+            report["message"] = "No Drive folder IDs are configured."
+            return report
+        if not cfg["credentials"]:
+            report["ok"] = False
+            report["message"] = "No service-account credentials JSON is configured."
+            return report
+
+        try:
+            service = _build_service(cfg["credentials"])
+        except GoogleDriveError as exc:
+            report["ok"] = False
+            report["errors"].append(str(exc))
+            report["message"] = str(exc)
+            return report
+
         staging = Path(cfg["staging_dir"])
-        staging.mkdir(parents=True, exist_ok=True)
+        try:
+            staging.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            report["ok"] = False
+            report["message"] = f"Cannot create staging directory {staging}: {exc}"
+            report["errors"].append(report["message"])
+            return report
 
         db = SessionLocal()
         try:
@@ -171,14 +248,21 @@ class GoogleDriveWatcher:
         finally:
             db.close()
 
-        imported = 0
         for folder_id in cfg["folder_ids"]:
+            fr = {"id": folder_id, "listed": 0, "candidates": 0, "imported": 0, "error": None}
             try:
                 drive_files = _list_folder(service, folder_id)
-            except Exception:
+            except Exception as exc:
+                fr["error"] = _friendly_drive_error(exc, folder_id, sa_email)
+                report["errors"].append(fr["error"])
+                report["ok"] = False
                 log.exception("Google Drive listing failed for folder %s", folder_id)
+                report["folders"].append(fr)
                 continue
+            fr["listed"] = len(drive_files)
+            report["seen"] += len(drive_files)
             candidates = [f for f in drive_files if is_supported_drive_file(f, cfg["extensions"])]
+            fr["candidates"] = len(candidates)
             for meta in select_new_drive_files(existing_ids, candidates):
                 try:
                     safe_name = Path(meta["name"]).name or meta["id"]
@@ -195,12 +279,19 @@ class GoogleDriveWatcher:
                         subfolder_label=f"gdrive:{folder_id}",
                     )
                     existing_ids.add(meta["id"])
-                    imported += 1
-                except Exception:
+                    fr["imported"] += 1
+                    report["imported"] += 1
+                except Exception as exc:
+                    err = f"Import failed for {meta.get('name')} ({meta.get('id')}): {exc}"
+                    report["errors"].append(err)
+                    report["ok"] = False
                     log.exception("Failed to import Drive file %s (%s)", meta.get("name"), meta.get("id"))
-        if imported:
-            log.info("Google Drive poll imported %d new file(s)", imported)
-        return imported
+            report["folders"].append(fr)
+
+        if report["imported"]:
+            log.info("Google Drive poll imported %d new file(s)", report["imported"])
+        report["message"] = _summarize_report(report)
+        return report
 
     def _loop(self):
         # Small initial delay so the app finishes starting before the first poll

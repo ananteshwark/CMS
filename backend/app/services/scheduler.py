@@ -24,6 +24,11 @@ def _job():
         run_daily_check(db)
     except Exception:
         log.exception("Daily reminder run failed")
+    try:
+        from .report_delivery import run_due_reports
+        run_due_reports(db)
+    except Exception:
+        log.exception("Scheduled report delivery failed")
     finally:
         db.close()
 

@@ -62,15 +62,47 @@ def get_current_user(
     return user
 
 
+def user_roles(user: User) -> set[UserRole]:
+    """All roles a user holds — the primary `role` plus any `extra_roles`. A user
+    can be granted several roles (e.g. VALIDATOR + LEGAL)."""
+    roles = {user.role}
+    for name in (getattr(user, "extra_roles", None) or []):
+        try:
+            roles.add(UserRole(name))
+        except ValueError:
+            continue
+    return roles
+
+
 def require_roles(*roles: UserRole):
     def checker(user: User = Depends(get_current_user)) -> User:
-        if user.role not in roles:
+        held = user_roles(user)
+        # SUPER_ADMIN supersedes every role gate.
+        if UserRole.SUPER_ADMIN in held:
+            return user
+        if held.isdisjoint(roles):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient permissions")
         return user
 
     return checker
 
 
+# Only the super admin (delete records, top-level administration).
+require_super_admin = require_roles(UserRole.SUPER_ADMIN)
 require_admin = require_roles(UserRole.ADMIN)
 require_validator = require_roles(UserRole.ADMIN, UserRole.VALIDATOR)
-require_viewer = require_roles(UserRole.ADMIN, UserRole.VALIDATOR, UserRole.VIEWER)
+# Everyone signed in (including the authoring roles) can read.
+require_viewer = require_roles(
+    UserRole.ADMIN, UserRole.VALIDATOR, UserRole.VIEWER,
+    UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER,
+)
+
+# Contract Authoring permissions (Module F):
+#  - author: create/edit drafts, insert clauses, share, send for signature.
+#  - legal:  govern legal-approved clauses and the legal approval gate.
+#  - approver: sign off value/finance approval gates.
+require_author = require_roles(
+    UserRole.ADMIN, UserRole.VALIDATOR, UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER,
+)
+require_legal = require_roles(UserRole.ADMIN, UserRole.LEGAL)
+require_approver = require_roles(UserRole.ADMIN, UserRole.APPROVER, UserRole.LEGAL)

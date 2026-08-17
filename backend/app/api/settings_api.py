@@ -49,6 +49,9 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
         & set(payload.values)
     ):
         runtime.gdrive_watcher_instance.restart()
+    if "extraction_enabled" in payload.values:
+        from ..services.extraction_worker import set_extraction_enabled
+        set_extraction_enabled(payload.values["extraction_enabled"] != "false")
     if "reminder_run_time" in payload.values:
         from ..services.scheduler import reschedule
         reschedule()
@@ -91,12 +94,19 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
     watcher = runtime.watcher_instance
     gdrive = runtime.gdrive_watcher_instance
 
+    from ..services.extraction_worker import extraction_enabled, extraction_queue
+
     return {
         "watcher": {
             "enabled": get_setting(db, "watch_enabled") == "true",
             "running": bool(watcher is not None and getattr(watcher, "observer", None) is not None),
             "roots": get_setting(db, "watch_roots"),
         },
+        "extraction": {
+            "enabled": extraction_enabled(),
+            "queued": extraction_queue.qsize(),
+        },
+        "ingestion": _ingestion_state(db),
         "gdrive": {
             "enabled": get_setting(db, "gdrive_enabled") == "true",
             "running": bool(gdrive is not None and getattr(gdrive, "_thread", None) is not None),
@@ -108,6 +118,59 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
         },
         "jobs": jobs_status(),
     }
+
+
+def _apply_ingestion_live(db: Session) -> None:
+    """Restart the watchers and sync the extraction flag to the stored settings."""
+    from .. import runtime
+    from ..services.extraction_worker import set_extraction_enabled
+    if runtime.watcher_instance is not None:
+        runtime.watcher_instance.restart()
+    if runtime.gdrive_watcher_instance is not None:
+        runtime.gdrive_watcher_instance.restart()
+    set_extraction_enabled(get_setting(db, "extraction_enabled") != "false")
+
+
+_INGEST_KEYS = ("watch_enabled", "gdrive_enabled", "extraction_enabled")
+
+
+def _ingestion_state(db: Session) -> dict:
+    vals = {k: get_setting(db, k) == "true" for k in _INGEST_KEYS}
+    return {**vals, "paused_all": not any(vals.values()),
+            "can_resume": bool(get_setting(db, "ingestion_prepause"))}
+
+
+@router.post("/ingestion/pause-all")
+def pause_all_ingestion(db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Stop folder watching, Drive polling, and AI extraction together, snapshotting
+    the prior state so Resume restores exactly what was on."""
+    import json
+    from ..services.settings_store import set_setting
+    snap = {k: get_setting(db, k) for k in _INGEST_KEYS}
+    set_setting(db, "ingestion_prepause", json.dumps(snap))
+    for k in _INGEST_KEYS:
+        set_setting(db, k, "false")
+    db.commit()
+    _apply_ingestion_live(db)
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="ingestion", new_value="paused all")
+    return _ingestion_state(db)
+
+
+@router.post("/ingestion/resume-all")
+def resume_all_ingestion(db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Resume ingestion, restoring the switches to their pre-pause state."""
+    import json
+    from ..services.settings_store import set_setting
+    snap = get_setting(db, "ingestion_prepause")
+    restore = json.loads(snap) if snap else {"watch_enabled": "true", "gdrive_enabled": "false",
+                                             "extraction_enabled": "true"}
+    for k in _INGEST_KEYS:
+        set_setting(db, k, restore.get(k, "true"))
+    set_setting(db, "ingestion_prepause", "")
+    db.commit()
+    _apply_ingestion_live(db)
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="ingestion", new_value="resumed all")
+    return _ingestion_state(db)
 
 
 @router.post("/digest-now")
@@ -173,15 +236,12 @@ def event_webhook_test(db: Session = Depends(get_db), _: User = Depends(require_
 
 @router.post("/gdrive/poll-now")
 def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    """Trigger an immediate Google Drive poll (useful right after configuring)."""
+    """Trigger an immediate Google Drive poll and return a diagnostic report:
+    per-folder counts plus actionable errors so a zero-import poll explains why."""
     from ..services.extraction_worker import extraction_queue
-    from ..services.gdrive import GoogleDriveError, GoogleDriveWatcher
+    from ..services.gdrive import GoogleDriveWatcher
 
-    try:
-        imported = GoogleDriveWatcher(extraction_queue).poll_once()
-    except GoogleDriveError as exc:
-        raise HTTPException(400, str(exc))
-    return {"imported": imported}
+    return GoogleDriveWatcher(extraction_queue).poll_report()
 
 
 # ---------------------------------------------------------------------------
@@ -189,8 +249,12 @@ def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_adm
 # ---------------------------------------------------------------------------
 
 @router.get("/prompts")
-def list_prompts(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    rows = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).all()
+def list_prompts(name: str = "contract_extraction", db: Session = Depends(get_db),
+                 _: User = Depends(require_viewer)):
+    rows = (
+        db.query(PromptTemplate).filter(PromptTemplate.name == name)
+        .order_by(PromptTemplate.version.desc()).all()
+    )
     return [
         {"id": p.id, "name": p.name, "version": p.version, "is_active": p.is_active,
          "content": p.content, "created_at": p.created_at.isoformat()}
@@ -198,22 +262,34 @@ def list_prompts(db: Session = Depends(get_db), _: User = Depends(require_viewer
     ]
 
 
+@router.get("/prompt-catalog")
+def prompt_catalog(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Editable authoring prompt kinds (defaults merged with the active version)."""
+    from ..services.prompts import catalog
+    return catalog(db)
+
+
 @router.post("/prompts")
 def create_prompt_version(payload: PromptIn, db: Session = Depends(get_db), user: User = Depends(require_admin)):
-    latest = db.query(PromptTemplate).order_by(PromptTemplate.version.desc()).first()
+    name = payload.name or "contract_extraction"
+    latest = (
+        db.query(PromptTemplate).filter(PromptTemplate.name == name)
+        .order_by(PromptTemplate.version.desc()).first()
+    )
     version = (latest.version + 1) if latest else 1
     prompt = PromptTemplate(
-        name="contract_extraction", version=version, content=payload.content,
-        is_active=payload.activate,
+        name=name, version=version, content=payload.content, is_active=payload.activate,
     )
     if payload.activate:
-        db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+        # Deactivate other versions of the SAME prompt only.
+        db.query(PromptTemplate).filter(PromptTemplate.name == name).update(
+            {PromptTemplate.is_active: False})
     db.add(prompt)
     db.flush()
     log_action(db, "prompt_template", prompt.id, "CREATE", user_id=user.id,
-               new_value=f"version {version}")
+               field=name, new_value=f"version {version}")
     db.commit()
-    return {"id": prompt.id, "version": prompt.version, "is_active": prompt.is_active}
+    return {"id": prompt.id, "name": prompt.name, "version": prompt.version, "is_active": prompt.is_active}
 
 
 @router.post("/prompts/{prompt_id}/activate")
@@ -221,11 +297,12 @@ def activate_prompt(prompt_id: int, db: Session = Depends(get_db), user: User = 
     prompt = db.get(PromptTemplate, prompt_id)
     if prompt is None:
         raise HTTPException(404, "Prompt version not found")
-    db.query(PromptTemplate).update({PromptTemplate.is_active: False})
+    db.query(PromptTemplate).filter(PromptTemplate.name == prompt.name).update(
+        {PromptTemplate.is_active: False})
     prompt.is_active = True
-    log_action(db, "prompt_template", prompt.id, "ACTIVATE", user_id=user.id)
+    log_action(db, "prompt_template", prompt.id, "ACTIVATE", user_id=user.id, field=prompt.name)
     db.commit()
-    return {"id": prompt.id, "version": prompt.version, "is_active": True}
+    return {"id": prompt.id, "name": prompt.name, "version": prompt.version, "is_active": True}
 
 
 # ---------------------------------------------------------------------------
@@ -234,10 +311,9 @@ def activate_prompt(prompt_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.get("/email-templates")
 def list_email_templates(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    return [
-        {"id": t.id, "name": t.name, "subject": t.subject, "body": t.body}
-        for t in db.query(EmailTemplate).all()
-    ]
+    # Every known notification kind (built-in default merged with any override).
+    from ..services.email_templates import catalog
+    return catalog(db)
 
 
 @router.put("/email-templates/{name}")
@@ -255,3 +331,58 @@ def upsert_email_template(
     log_action(db, "email_template", template.id, "UPSERT", user_id=user.id, field=name)
     db.commit()
     return {"id": template.id, "name": template.name}
+
+
+@router.delete("/email-templates/{name}")
+def reset_email_template(name: str, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Remove an override so the built-in default is used again."""
+    template = db.query(EmailTemplate).filter(EmailTemplate.name == name).first()
+    if template is not None:
+        db.delete(template)
+        log_action(db, "email_template", template.id, "RESET", user_id=user.id, field=name)
+        db.commit()
+    return {"name": name, "reset": True}
+
+
+# ---------------------------------------------------------------------------
+# Role-based page access ("role admin")
+# ---------------------------------------------------------------------------
+
+@router.get("/page-access")
+def get_page_access(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Page catalogue + effective role access. Readable by any signed-in user so
+    the navigation can filter itself to what the user's role may see."""
+    from ..services.page_access import PAGES, ROLES, get_config
+    return {"pages": PAGES, "roles": ROLES, "access": get_config(db)}
+
+
+@router.put("/page-access")
+def set_page_access(payload: dict, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Save the page→roles map. Admin (or super admin) only."""
+    from ..services.page_access import set_config
+    access = set_config(db, payload.get("access") or {})
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="page_access")
+    db.commit()
+    return {"access": access}
+
+
+# ---------------------------------------------------------------------------
+# Admin-managed pick lists (currencies, business units) for the contract forms
+# ---------------------------------------------------------------------------
+
+@router.get("/master-lists")
+def get_master_lists(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Currencies + business units for the validation/authoring form dropdowns.
+    Readable by any signed-in user so the forms can populate their pickers."""
+    from ..services.master_lists import get_lists
+    return get_lists(db)
+
+
+@router.put("/master-lists")
+def set_master_lists(payload: dict, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Save the currencies / business-units pick lists. Admin (or super admin) only."""
+    from ..services.master_lists import set_lists
+    lists = set_lists(db, payload or {})
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="master_lists")
+    db.commit()
+    return lists

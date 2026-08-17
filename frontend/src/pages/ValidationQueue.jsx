@@ -2,16 +2,23 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { confirmDialog, promptDialog } from '../confirm'
+import { usePersistedState, clearPersisted } from '../usePersistedState'
+
+const K = 'cms_filters_validation'
 
 export default function ValidationQueue() {
   const { canValidate, user } = useAuth()
   const [rows, setRows] = useState([])
   const [departments, setDepartments] = useState([])
-  const [sort, setSort] = useState('detected_at')
-  const [order, setOrder] = useState('desc')
-  const [deptId, setDeptId] = useState('')
-  const [vendor, setVendor] = useState('')
-  const [assigneeFilter, setAssigneeFilter] = useState('')  // '' | 'me' | 'unassigned'
+  // Filters are persisted so they're retained across navigation until cleared.
+  const [sort, setSort] = usePersistedState(`${K}_sort`, 'detected_at')
+  const [order, setOrder] = usePersistedState(`${K}_order`, 'desc')
+  const [deptId, setDeptId] = usePersistedState(`${K}_dept`, '')
+  const [vendor, setVendor] = usePersistedState(`${K}_vendor`, '')
+  const [entity, setEntity] = usePersistedState(`${K}_entity`, '')
+  const [entities, setEntities] = useState([])
+  const [assigneeFilter, setAssigneeFilter] = usePersistedState(`${K}_assignee`, '')  // '' | 'me' | 'unassigned'
   const [selected, setSelected] = useState([])
   const [bulkDept, setBulkDept] = useState('')
   const [tags, setTags] = useState([])
@@ -27,6 +34,7 @@ export default function ValidationQueue() {
     api.get('/departments').then(setDepartments).catch(() => {})
     api.get('/tags').then(setTags).catch(() => {})
     api.get('/contracts/types').then((r) => setTypes(r.types)).catch(() => {})
+    api.get('/contracts/signing-entities').then((r) => setEntities(r.entities)).catch(() => {})
     api.get('/auth/assignable-users').then(setAssignees).catch(() => {})
   }, [])
 
@@ -34,13 +42,14 @@ export default function ValidationQueue() {
     const params = new URLSearchParams({ sort, order })
     if (deptId) params.set('department_id', deptId)
     if (vendor) params.set('vendor', vendor)
+    if (entity) params.set('signing_entity', entity)
     if (assigneeFilter === 'me' && user) params.set('assignee_id', user.id)
     else if (assigneeFilter === 'unassigned') params.set('assignee_id', 0)
     api.get(`/contracts/validation-queue?${params}`).then((r) => {
       setRows(r)
       setSelected((sel) => sel.filter((id) => r.some((c) => c.sr_no === id)))
     }).catch((e) => setError(e.message))
-  }, [sort, order, deptId, vendor, assigneeFilter, user])
+  }, [sort, order, deptId, vendor, entity, assigneeFilter, user])
 
   async function assignOne(sr_no, userId) {
     setError(null)
@@ -91,11 +100,21 @@ export default function ValidationQueue() {
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <input placeholder="Filter vendor…" value={vendor} onChange={(e) => setVendor(e.target.value)} />
+        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+          <option value="">All signing entities</option>
+          {entities.map((en) => <option key={en}>{en}</option>)}
+        </select>
         <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
           <option value="">All assignees</option>
           <option value="me">Assigned to me</option>
           <option value="unassigned">Unassigned</option>
         </select>
+        {(deptId || vendor || entity || assigneeFilter || sort !== 'detected_at' || order !== 'desc') && (
+          <button className="secondary" onClick={() => {
+            setSort('detected_at'); setOrder('desc'); setDeptId(''); setVendor(''); setEntity(''); setAssigneeFilter('')
+            clearPersisted(`${K}_sort`, `${K}_order`, `${K}_dept`, `${K}_vendor`, `${K}_entity`, `${K}_assignee`)
+          }}>Clear filters</button>
+        )}
         <span className="hint">{rows.length} pending</span>
       </div>
       {error && <div className="error">{error}</div>}
@@ -140,10 +159,15 @@ export default function ValidationQueue() {
                 <button className="secondary" disabled={!bulkAssignee} onClick={() => runBulk('assign_user', { user_id: bulkAssignee === 'none' ? null : Number(bulkAssignee) })}>Assign</button>
               </>
             )}
+            <button className="secondary" onClick={async () => {
+              if (await confirmDialog(`Re-run AI extraction on ${selected.length} selected contract(s)? The current pending extraction is superseded by the fresh result.`,
+                { title: 'Re-extract', confirmLabel: 'Re-extract' })) runBulk('re_extract')
+            }}>Re-extract</button>
             <button onClick={() => runBulk('validate')}>Validate complete</button>
-            <button className="danger" onClick={() => {
-              const reason = prompt('Reason for rejecting the selected contracts?')
-              if (reason) runBulk('reject', { reason })
+            <button className="danger" onClick={async () => {
+              const reason = await promptDialog('Reason for rejecting the selected contracts?',
+                { title: 'Reject contracts', confirmLabel: 'Reject', danger: true, required: true, placeholder: 'e.g. not a contract' })
+              if (reason && reason.trim()) runBulk('reject', { reason: reason.trim() })
             }}>Reject</button>
           </div>
           <p className="hint" style={{ margin: '6px 0 0' }}>
@@ -156,7 +180,8 @@ export default function ValidationQueue() {
         <thead>
           <tr>
             {canValidate && <th><input type="checkbox" style={{ width: 'auto' }} checked={allSelected} onChange={toggleAll} /></th>}
-            <th>#</th><th>Vendor</th><th>Service</th><th>Department</th><th>Assignee</th><th>Start</th><th>End</th>
+            <th>#</th><th>Signing entity</th><th>Vendor</th><th>Service</th><th>Type</th>
+            <th>Value</th><th>Assignee</th><th>Start</th><th>End</th>
             <th>Min confidence</th><th>Completeness</th><th></th>
           </tr>
         </thead>
@@ -167,9 +192,11 @@ export default function ValidationQueue() {
                 <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(c.sr_no)} onChange={() => toggle(c.sr_no)} /></td>
               )}
               <td>{c.sr_no}</td>
+              <td>{c.signing_entity || '—'}</td>
               <td>{c.vendor_name}</td>
               <td>{c.contract_service}</td>
-              <td>{c.department_name || '—'}</td>
+              <td>{c.contract_type || '—'}</td>
+              <td>{c.contract_value != null ? `${c.currency || ''} ${c.contract_value.toLocaleString('en-IN')}` : '—'}</td>
               <td>
                 {canValidate ? (
                   <select value={c.assignee_id || ''} onChange={(e) => assignOne(c.sr_no, e.target.value ? Number(e.target.value) : null)}>

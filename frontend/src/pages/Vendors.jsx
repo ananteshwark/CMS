@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { confirmDialog } from '../confirm'
+import { usePersistedState, clearPersisted } from '../usePersistedState'
+
+const K = 'cms_filters_vendors'
+
+// Sortable columns: label + a value accessor + whether it sorts numerically.
+const VENDOR_COLUMNS = [
+  { key: 'name', label: 'Vendor', get: (v) => (v.name || '').toLowerCase() },
+  { key: 'aliases', label: 'Aliases', get: (v) => (v.aliases || []).join(', ').toLowerCase() },
+  { key: 'addresses', label: 'Addresses', get: (v) => (v.addresses || []).join('; ').toLowerCase() },
+  { key: 'contracts', label: 'Contracts', get: (v) => v.contract_count ?? 0, num: true },
+]
 
 export default function Vendors() {
   const { canValidate } = useAuth()
   const [rows, setRows] = useState([])
-  const [q, setQ] = useState('')
+  const [sort, setSort] = usePersistedState(`${K}_sort`, 'name')
+  const [order, setOrder] = usePersistedState(`${K}_order`, 'asc')
+  const [q, setQ] = usePersistedState(`${K}_q`, '')
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
   const [creating, setCreating] = useState(false)
@@ -14,15 +28,28 @@ export default function Vendors() {
   const [selected, setSelected] = useState([])          // vendor ids checked for merge
   const [mergeTarget, setMergeTarget] = useState(null)  // survivor id while merge modal open
   const [merges, setMerges] = useState(null)            // recent merges panel (null = hidden)
+  const [offset, setOffset] = useState(0)               // server-side pagination cursor
+  const [total, setTotal] = useState(0)
+  const PAGE_SIZE = 50
 
   const load = useCallback(() => {
-    api.get(`/vendors${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setRows).catch((e) => setError(e.message))
-  }, [q])
+    const params = new URLSearchParams({
+      paginate: 'true', sort, order, limit: String(PAGE_SIZE), offset: String(offset),
+    })
+    if (q) params.set('q', q)
+    api.get(`/vendors?${params.toString()}`).then((res) => {
+      setRows(res.items || [])
+      setTotal(res.total || 0)
+    }).catch((e) => setError(e.message))
+  }, [q, sort, order, offset])
 
   useEffect(() => {
     const t = setTimeout(load, 250)
     return () => clearTimeout(t)
   }, [load])
+
+  // Any change to the search/sort resets to the first page.
+  useEffect(() => { setOffset(0) }, [q, sort, order])
 
   function toggle(id) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
@@ -66,7 +93,7 @@ export default function Vendors() {
   }
 
   async function undoMerge(batch) {
-    if (!confirm('Undo this merge? The absorbed vendors are restored and their contracts re-pointed back.')) return
+    if (!await confirmDialog('Undo this merge? The absorbed vendors are restored and their contracts re-pointed back.')) return
     setError(null)
     try {
       const res = await api.post(`/vendors/merges/${batch.batch_id}/undo`)
@@ -76,6 +103,22 @@ export default function Vendors() {
     } catch (e) { setError(e.message) }
   }
 
+  function toggleSort(key) {
+    if (sort === key) setOrder((o) => (o === 'asc' ? 'desc' : 'asc'))
+    else { setSort(key); setOrder('asc') }
+  }
+
+  const sortedRows = useMemo(() => {
+    const col = VENDOR_COLUMNS.find((c) => c.key === sort) || VENDOR_COLUMNS[0]
+    const dir = order === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+      const av = col.get(a); const bv = col.get(b)
+      if (av < bv) return -dir
+      if (av > bv) return dir
+      return (a.name || '').localeCompare(b.name || '')  // stable tiebreak by name
+    })
+  }, [rows, sort, order])
+
   const selectedVendors = rows.filter((v) => selected.includes(v.id))
 
   return (
@@ -83,6 +126,12 @@ export default function Vendors() {
       <h2>Vendor Master</h2>
       <div className="toolbar">
         <input placeholder="Search vendors (fuzzy)…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {(q || sort !== 'name' || order !== 'asc') && (
+          <button className="secondary" onClick={() => {
+            setQ(''); setSort('name'); setOrder('asc')
+            clearPersisted(`${K}_q`, `${K}_sort`, `${K}_order`)
+          }}>Clear filters</button>
+        )}
         <span className="spacer" />
         {canValidate && selected.length >= 2 && (
           <button onClick={() => setMergeTarget(selected[0])}>Merge {selected.length} vendors…</button>
@@ -96,11 +145,18 @@ export default function Vendors() {
         <thead>
           <tr>
             {canValidate && <th></th>}
-            <th>Vendor</th><th>Aliases</th><th>Addresses</th><th>Contracts</th><th></th>
+            {VENDOR_COLUMNS.map((c) => (
+              <th key={c.key} className="sortable" style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  title="Click to sort" onClick={() => toggleSort(c.key)}
+                  aria-sort={sort === c.key ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                {c.label}{sort === c.key ? (order === 'asc' ? ' ▲' : ' ▼') : ''}
+              </th>
+            ))}
+            <th></th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((v) => (
+          {sortedRows.map((v) => (
             <tr key={v.id}>
               {canValidate && (
                 <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(v.id)} onChange={() => toggle(v.id)} /></td>
@@ -114,6 +170,19 @@ export default function Vendors() {
           ))}
         </tbody>
       </table>
+
+      {total > 0 && (
+        <div className="toolbar" style={{ marginTop: 10, alignItems: 'center' }}>
+          <span className="hint">
+            {rows.length === 0 ? '0' : `${offset + 1}–${offset + rows.length}`} of {total}
+          </span>
+          <span className="spacer" />
+          <button className="secondary" disabled={offset === 0}
+                  onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}>← Prev</button>
+          <button className="secondary" disabled={offset + rows.length >= total}
+                  onClick={() => setOffset((o) => o + PAGE_SIZE)}>Next →</button>
+        </div>
+      )}
 
       {creating && (
         <div className="modal-backdrop">

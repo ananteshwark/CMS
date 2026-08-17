@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import BarChart from '../components/BarChart'
+import { Skeleton, TextSkeleton } from '../components/Skeleton'
 
 const inr = (v) => v.toLocaleString('en-IN')
 
@@ -104,6 +105,31 @@ function SavedViews() {
   )
 }
 
+function MyTasks() {
+  const [tasks, setTasks] = useState([])
+  useEffect(() => { api.get('/tasks?mine=true&status=open').then((r) => setTasks(r.tasks)).catch(() => {}) }, [])
+  if (tasks.length === 0) return null
+  const today = new Date().toISOString().slice(0, 10)
+  return (
+    <div className="card">
+      <h3>My open tasks <span className="badge warn">{tasks.length}</span></h3>
+      <table className="grid">
+        <thead><tr><th>Task</th><th>Due</th><th>Priority</th></tr></thead>
+        <tbody>
+          {tasks.slice(0, 6).map((t) => (
+            <tr key={t.id}>
+              <td>{t.title}</td>
+              <td>{t.due_date ? (t.due_date < today ? <span className="badge REJECTED">{t.due_date}</span> : t.due_date) : '—'}</td>
+              <td>{t.priority === 'high' ? <span className="badge warn">high</span> : t.priority}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Link className="btn secondary" to="/tasks" style={{ marginTop: 8 }}>All tasks →</Link>
+    </div>
+  )
+}
+
 function Workload() {
   const [wl, setWl] = useState(null)
   useEffect(() => { api.get('/dashboard/workload').then(setWl).catch(() => {}) }, [])
@@ -156,36 +182,163 @@ function UpcomingMilestones() {
   )
 }
 
+// F3: obligations, playbook risk and spend — four phases of work that were
+// previously invisible from the landing page.
+function PortfolioPanel({ data }) {
+  const ob = data.obligations
+  const risk = data.risk
+  const spend = data.spend
+  if (!ob && !risk && !spend) return null
+  const money = (n) => Number(n || 0).toLocaleString('en-IN')
+
+  return (
+    <div className="split">
+      {ob && (
+        <div className="pane card">
+          <h3>Obligations</h3>
+          <div className="statgrid">
+            <div className="stat">
+              <div className="num"><Link to="/obligations?status=PENDING">{ob.open}</Link></div>
+              <div className="label">Open</div>
+            </div>
+            <div className="stat">
+              <div className="num" style={ob.overdue ? { color: 'var(--danger, #b5361f)' } : undefined}>
+                <Link to="/obligations?overdue=true">{ob.overdue}</Link>
+              </div>
+              <div className="label">Overdue</div>
+            </div>
+            <div className="stat">
+              <div className="num">{ob.due_30}</div>
+              <div className="label">Due in 30 days</div>
+            </div>
+          </div>
+          {(ob.by_type || []).length > 0 && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              {ob.by_type.map((t) => `${t.type} ${t.count}`).join(' · ')}
+            </p>
+          )}
+        </div>
+      )}
+
+      {risk && (
+        <div className="pane card">
+          <h3>Playbook risk</h3>
+          <div className="statgrid">
+            <div className="stat">
+              <div className="num"><Link to="/contracts?risk_level=high">{risk.high}</Link></div>
+              <div className="label">High risk</div>
+            </div>
+            <div className="stat">
+              <div className="num"><Link to="/contracts?risk_level=medium">{risk.medium}</Link></div>
+              <div className="label">Medium</div>
+            </div>
+            <div className="stat">
+              <div className="num"><Link to="/contracts?risk_level=low">{risk.low}</Link></div>
+              <div className="label">Low</div>
+            </div>
+            <div className="stat">
+              <div className="num"><Link to="/contracts?legal_hold=true">{risk.legal_hold}</Link></div>
+              <div className="label">On legal hold</div>
+            </div>
+          </div>
+          {risk.unscored > 0 && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              {risk.unscored} contract(s) not yet scored — run a batch score from a contract page.
+            </p>
+          )}
+          {spend && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              Spend under management: <strong>{spend.base_currency} {money(spend.under_management)}</strong>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [window, setWindow] = useState('30')
+  const [includePending, setIncludePending] = useState(
+    () => localStorage.getItem('cms_dash_include_pending') === 'true')
 
   useEffect(() => {
-    api.get('/dashboard').then(setData).catch((e) => setError(e.message))
-  }, [])
+    setData(null)
+    api.get(`/dashboard${includePending ? '?include_pending=true' : ''}`).then(setData).catch((e) => setError(e.message))
+  }, [includePending])
+
+  function togglePending(v) {
+    setIncludePending(v)
+    localStorage.setItem('cms_dash_include_pending', v ? 'true' : 'false')
+  }
 
   if (error) return <div className="error">{error}</div>
-  if (!data) return <p>Loading…</p>
+  if (!data) {
+    return (
+      <div>
+        <h2>Dashboard</h2>
+        <div className="statgrid">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div className="stat" key={i}>
+              <Skeleton width="48px" height={28} style={{ marginBottom: 8 }} />
+              <Skeleton width="80%" height={12} />
+            </div>
+          ))}
+        </div>
+        <div className="split">
+          <div className="pane card"><Skeleton width="60%" height={16} style={{ marginBottom: 14 }} /><TextSkeleton lines={5} /></div>
+          <div className="pane card"><Skeleton width="60%" height={16} style={{ marginBottom: 14 }} /><TextSkeleton lines={5} /></div>
+        </div>
+      </div>
+    )
+  }
 
   const expiring = data.expiring[window]
   return (
     <div>
-      <h2>Dashboard</h2>
+      <div className="toolbar" style={{ alignItems: 'center' }}>
+        <h2 style={{ margin: 0 }}>Dashboard</h2>
+        <span className="spacer" />
+        <label className="toolbar" style={{ margin: 0, gap: 6, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <input type="checkbox" style={{ width: 'auto' }} checked={includePending}
+            onChange={(e) => togglePending(e.target.checked)} />
+          Include Pending Validation
+        </label>
+      </div>
+      {includePending && <p className="hint">Figures include contracts still pending validation.</p>}
       <SavedViews />
+      <PortfolioPanel data={data} />
+      <MyTasks />
       <Workload />
       <UpcomingMilestones />
       <ContractSearch />
       <div className="statgrid">
         <div className="stat">
-          <div className="num">{data.pending_validation}</div>
-          <div className="label"><Link to="/validation">Contracts pending validation</Link></div>
+          <div className="num"><Link to="/contracts?status=PENDING_VALIDATION">{data.pending_validation}</Link></div>
+          <div className="label">Contracts pending validation</div>
         </div>
-        <div className="stat"><div className="num">{data.total_validated}</div><div className="label">Active validated contracts</div></div>
-        <div className="stat"><div className="num">{data.expiring['30'].count}</div><div className="label">Expiring in 30 days</div></div>
-        <div className="stat"><div className="num">{data.expiring['60'].count}</div><div className="label">Expiring in 60 days</div></div>
-        <div className="stat"><div className="num">{data.expiring['90'].count}</div><div className="label">Expiring in 90 days</div></div>
-        <div className="stat"><div className="num">{data.failed_extractions.length}</div><div className="label"><Link to="/ingestion">Failed extractions</Link></div></div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED">{data.total_validated}</Link></div>
+          <div className="label">Active validated contracts</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED&expiring_days=30">{data.expiring['30'].count}</Link></div>
+          <div className="label">Expiring in 30 days</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED&expiring_days=60">{data.expiring['60'].count}</Link></div>
+          <div className="label">Expiring in 60 days</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/contracts?status=VALIDATED&expiring_days=90">{data.expiring['90'].count}</Link></div>
+          <div className="label">Expiring in 90 days</div>
+        </div>
+        <div className="stat">
+          <div className="num"><Link to="/ingestion?status=FAILED">{data.failed_extractions.length}</Link></div>
+          <div className="label">Failed extractions</div>
+        </div>
       </div>
 
       <div className="split">
@@ -199,7 +352,7 @@ export default function Dashboard() {
           />
         </div>
         <div className="pane card">
-          <h3>Contracts by department</h3>
+          <h3>Active contracts by department</h3>
           <BarChart
             data={(data.departments || []).map((d) => ({ label: d.name, value: d.contract_count }))}
           />
@@ -207,11 +360,52 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>Contract value by department</h3>
+        <h3>Active contract value by department</h3>
+        <p className="hint">Validated contracts whose end date has not passed.</p>
         <BarChart
           data={(data.departments || []).map((d) => ({ label: d.name, value: d.total_value }))}
           format={inr}
         />
+      </div>
+
+      <div className="split">
+        <div className="pane card">
+          <h3>Active contracts by signing entity</h3>
+          <BarChart
+            data={(data.entities || []).map((e) => ({ label: e.name, value: e.contract_count }))}
+          />
+        </div>
+        <div className="pane card">
+          <h3>Active contract value by signing entity</h3>
+          <BarChart
+            data={(data.entities || []).map((e) => ({ label: e.name, value: e.total_value }))}
+            format={inr}
+          />
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Active contracts &amp; value by signing entity</h3>
+        <p className="hint">Validated contracts whose end date has not passed.</p>
+        <table className="grid">
+          <thead><tr><th>Signing entity</th><th>Contracts</th><th>Total value</th></tr></thead>
+          <tbody>
+            {(data.entities || []).map((e) => (
+              <tr key={e.name}>
+                <td>{e.name}</td>
+                <td>
+                  {e.name === '(unspecified)'
+                    ? e.contract_count
+                    : <Link to={`/contracts?status=VALIDATED&signing_entity=${encodeURIComponent(e.name)}`}>{e.contract_count}</Link>}
+                </td>
+                <td>{e.total_value.toLocaleString('en-IN')}</td>
+              </tr>
+            ))}
+            {(data.entities || []).length === 0 && (
+              <tr><td colSpan="3" className="hint">No active contracts yet.</td></tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
       <div className="card">
@@ -225,9 +419,12 @@ export default function Dashboard() {
         </div>
         {Object.keys(expiring.by_department).length === 0 && <p className="hint">Nothing expiring in this window.</p>}
         {Object.entries(expiring.by_department).map(([dept, contracts]) => (
-          <div key={dept}>
+          <div key={dept} style={{ marginBottom: 14 }}>
             <strong>{dept}</strong> ({contracts.length})
             <table className="grid">
+              <thead>
+                <tr><th>#</th><th>Vendor</th><th>Service</th><th>End date</th></tr>
+              </thead>
               <tbody>
                 {contracts.map((c) => (
                   <tr key={c.sr_no}>
@@ -244,12 +441,16 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>Department-wise contracts &amp; value</h3>
+        <h3>Active contracts &amp; value by department</h3>
         <table className="grid">
           <thead><tr><th>Department</th><th>Contracts</th><th>Total value</th></tr></thead>
           <tbody>
             {data.departments.map((d) => (
-              <tr key={d.name}><td>{d.name}</td><td>{d.contract_count}</td><td>{d.total_value.toLocaleString('en-IN')}</td></tr>
+              <tr key={d.name}>
+                <td>{d.name}</td>
+                <td>{d.id ? <Link to={`/contracts?status=VALIDATED&department_id=${d.id}`}>{d.contract_count}</Link> : d.contract_count}</td>
+                <td>{d.total_value.toLocaleString('en-IN')}</td>
+              </tr>
             ))}
           </tbody>
         </table>

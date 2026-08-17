@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_admin
+from ..auth import require_admin, require_super_admin
 from ..database import get_db
 from ..models import (
     Contract,
@@ -93,13 +93,15 @@ def restore(payload: RetentionAction, db: Session = Depends(get_db), user: User 
 
 
 @router.post("/purge")
-def purge(payload: RetentionAction, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def purge(payload: RetentionAction, db: Session = Depends(get_db), user: User = Depends(require_super_admin)):
     """Permanently delete a soft-deleted record and its dependent rows. Guarded
     so a vendor/department still referenced by a live contract cannot be purged."""
     et, eid = payload.entity_type, payload.id
     row = _get_deleted(db, et, eid)
 
     if et == "contract":
+        if getattr(row, "legal_hold", False):
+            raise HTTPException(423, "Contract is under legal hold and cannot be purged. Release the hold first.")
         db.execute(contract_tags.delete().where(contract_tags.c.contract_id == eid))
         db.query(ContractAttachment).filter(ContractAttachment.contract_id == eid).delete()
         db.query(ContractNote).filter(ContractNote.contract_id == eid).delete()

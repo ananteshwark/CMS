@@ -40,4 +40,7 @@ class TestBuildExtractionPrompt:
     def test_document_text_truncated_even_with_org_prefix(self):
         template = "{document_text}"
         out = build_extraction_prompt(template, "x" * 500_000, ORG)
-        assert out.count("x") == 400_000  # body truncated; prefix adds the rest
+        # The document body is truncated to exactly 400k chars (prefix prose may
+        # itself contain letters, so assert on the contiguous body run).
+        assert "x" * 400_000 in out
+        assert "x" * 400_001 not in out

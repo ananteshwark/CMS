@@ -1,7 +1,9 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
@@ -21,13 +23,40 @@ router = APIRouter(prefix="/vendors", tags=["vendors"])
 @router.get("")
 def list_vendors(
     q: str | None = None,
+    sort: str = "name",
+    order: str = "asc",
     limit: int = 100,
+    offset: int = 0,
+    paginate: bool = False,
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    vendors = db.query(Vendor).filter(Vendor.deleted_at.is_(None)).all()
+    """List vendors with per-vendor contract counts.
+
+    Aliases are eager-loaded (``selectinload``) so serializing N rows costs one
+    extra query instead of N. By default the response is a flat list (kept for
+    the autocomplete/dashboard callers). Pass ``paginate=true`` to get a
+    ``{items, total, limit, offset}`` envelope with server-side sort + offset,
+    which is what the Vendor Master page uses so it never loads every vendor.
+    """
+    limit = max(1, min(limit, 500))
+    offset = max(0, offset)
+    counts = dict(
+        db.query(Contract.vendor_id, func.count(Contract.sr_no))
+        .filter(Contract.deleted_at.is_(None))
+        .group_by(Contract.vendor_id)
+        .all()
+    )
+
     if q:
-        # Fuzzy autocomplete against names and aliases
+        # Fuzzy autocomplete scores every vendor, so we must load them all —
+        # but eager-load aliases to avoid an N+1 over the alias table.
+        vendors = (
+            db.query(Vendor)
+            .filter(Vendor.deleted_at.is_(None))
+            .options(selectinload(Vendor.aliases))
+            .all()
+        )
         scored = []
         for v in vendors:
             names = [v.name] + [a.alias for a in v.aliases]
@@ -35,14 +64,47 @@ def list_vendors(
             if score >= 60 or q.lower() in v.name.lower():
                 scored.append((score, v))
         scored.sort(key=lambda t: -t[0])
-        vendors = [v for _, v in scored]
-    counts = dict(
-        db.query(Contract.vendor_id, func.count(Contract.sr_no))
-        .filter(Contract.deleted_at.is_(None))
-        .group_by(Contract.vendor_id)
-        .all()
-    )
-    return [vendor_out(v, counts.get(v.id, 0)) for v in vendors[:limit]]
+        matched = [v for _, v in scored]
+        if paginate:
+            page = matched[offset:offset + limit]
+            return {
+                "items": [vendor_out(v, counts.get(v.id, 0)) for v in page],
+                "total": len(matched), "limit": limit, "offset": offset,
+            }
+        return [vendor_out(v, counts.get(v.id, 0)) for v in matched[:limit]]
+
+    base = db.query(Vendor).filter(Vendor.deleted_at.is_(None))
+    descending = order == "desc"
+    if sort == "contracts":
+        # Order by contract count via a grouped subquery so paging is correct
+        # at the DB level rather than sorting a single loaded page.
+        cnt = (
+            db.query(Contract.vendor_id, func.count(Contract.sr_no).label("n"))
+            .filter(Contract.deleted_at.is_(None))
+            .group_by(Contract.vendor_id)
+            .subquery()
+        )
+        n = func.coalesce(cnt.c.n, 0)
+        base = base.outerjoin(cnt, Vendor.id == cnt.c.vendor_id).order_by(
+            n.desc() if descending else n.asc(), func.lower(Vendor.name).asc()
+        )
+    else:
+        name = func.lower(Vendor.name)
+        base = base.order_by(name.desc() if descending else name.asc())
+
+    if paginate:
+        total = (
+            db.query(func.count(Vendor.id)).filter(Vendor.deleted_at.is_(None)).scalar()
+        )
+        vendors = (
+            base.options(selectinload(Vendor.aliases)).offset(offset).limit(limit).all()
+        )
+        return {
+            "items": [vendor_out(v, counts.get(v.id, 0)) for v in vendors],
+            "total": total, "limit": limit, "offset": offset,
+        }
+    vendors = base.options(selectinload(Vendor.aliases)).limit(limit).all()
+    return [vendor_out(v, counts.get(v.id, 0)) for v in vendors]
 
 
 @router.post("")
@@ -231,6 +293,65 @@ def undo_merge(
     return {"restored": restored, "count": len(logs)}
 
 
+def _normalize_item(name: str) -> str:
+    """Loose key for matching the 'same' line item across a vendor's contracts:
+    lowercase, drop punctuation, collapse whitespace."""
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", (name or "").lower())).strip()
+
+
+def _line_item_rate_history(contracts) -> list[dict]:
+    """Year-on-year unit-rate history, matching line items by normalized name
+    across all of the vendor's contracts. `contracts` must be ordered oldest to
+    newest so the latest label/unit/rate wins for a given year.
+
+    Returns a list of {item, unit, rates_by_year, changes, latest_pct_change},
+    only for items that carry a unit rate in at least one year.
+    """
+    groups: dict[str, dict] = {}
+    for c in contracts:
+        if c.start_date is None:
+            continue
+        year = str(c.start_date.year)
+        for li in (c.line_items or []):
+            if not isinstance(li, dict):
+                continue
+            rate = li.get("unit_rate")
+            if rate is None:
+                continue
+            try:
+                rate = float(rate)
+            except (TypeError, ValueError):
+                continue
+            key = _normalize_item(li.get("item") or "")
+            if not key:
+                continue
+            g = groups.setdefault(key, {"item": None, "unit": None, "rates_by_year": {}})
+            g["item"] = li.get("item") or g["item"]      # newest label wins (ascending order)
+            g["unit"] = li.get("unit") or g["unit"]
+            g["rates_by_year"][year] = rate               # newest contract in the year wins
+
+    history = []
+    for g in groups.values():
+        years = sorted(g["rates_by_year"])
+        changes = []
+        for prev, curr in zip(years, years[1:]):
+            fr, to = g["rates_by_year"][prev], g["rates_by_year"][curr]
+            pct = round((to - fr) / fr * 100, 1) if fr else None
+            changes.append({"from_year": prev, "to_year": curr,
+                            "from_rate": fr, "to_rate": to, "pct_change": pct})
+        history.append({
+            "item": g["item"],
+            "unit": g["unit"],
+            "rates_by_year": g["rates_by_year"],
+            "changes": changes,
+            "latest_pct_change": changes[-1]["pct_change"] if changes else None,
+        })
+    # Items with the most recent movement first, then alphabetically
+    history.sort(key=lambda h: (h["latest_pct_change"] is None,
+                                -abs(h["latest_pct_change"] or 0), h["item"] or ""))
+    return history
+
+
 def _vendor_history(db: Session, vendor: Vendor) -> dict:
     contracts = (
         db.query(Contract)
@@ -282,6 +403,7 @@ def _vendor_history(db: Session, vendor: Vendor) -> dict:
             for c in contracts
         ],
         "totals_per_year": totals_per_year,
+        "line_item_rate_history": _line_item_rate_history(contracts),
         "renewal_chains": list(threads.values()),
         "audit": [
             {

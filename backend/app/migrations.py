@@ -22,12 +22,136 @@ _ADD_COLUMNS = [
     ("contracts", "contract_type", "VARCHAR(80)"),
     ("contracts", "assignee_id", "INTEGER"),
     ("contracts", "reminders_snoozed_until", "DATE"),
+    ("ingestion_files", "input_tokens", "INTEGER"),
+    ("ingestion_files", "output_tokens", "INTEGER"),
+    ("contracts", "payment_term", "VARCHAR(500)"),
+    ("contracts", "notice_period", "VARCHAR(255)"),
+    ("contracts", "line_items", "JSON"),
+    ("contracts", "group_id", "INTEGER"),
+    ("contracts", "escalation_after", "INTEGER"),
+    ("contracts", "escalation_email", "VARCHAR(255)"),
+    ("contracts", "learned_fields", "JSON"),
+    ("departments", "approval_require_legal", "BOOLEAN"),
+    ("departments", "approval_value_threshold", "NUMERIC(18,2)"),
+    ("departments", "default_signers", "JSON"),
+    ("vendor_share_links", "otp_failures", "INTEGER DEFAULT 0"),
+    ("contract_drafts", "rev", "INTEGER DEFAULT 0"),
+    ("contracts", "location", "VARCHAR(255)"),
+    ("clause_versions", "polished_text", "TEXT"),
+    ("clause_versions", "is_curated", "BOOLEAN DEFAULT FALSE"),
+    ("clause_versions", "curated_rank", "INTEGER"),
+    ("esign_envelopes", "certificate_path", "TEXT"),
+    ("esign_envelopes", "options", "JSON"),
+    ("vendor_share_links", "nudged_at", "TIMESTAMP"),
+    ("contract_drafts", "vendor_accepted_at", "TIMESTAMP"),
+    ("contracts", "phi_shared", "BOOLEAN"),
+    ("contract_drafts", "internal_reviewed_at", "TIMESTAMP"),
+    ("contract_drafts", "internal_reviewed_by_id", "INTEGER"),
+    ("draft_review_requests", "suggested_text", "TEXT"),
+    ("draft_review_requests", "resolution", "VARCHAR(20)"),
+    ("draft_review_requests", "resolved_at", "TIMESTAMP"),
+    ("users", "extra_roles", "JSON"),
+    ("clause_versions", "playbook_tier", "VARCHAR(20)"),
+    ("contracts", "ai_summary", "TEXT"),
+    ("contracts", "ai_key_terms", "JSON"),
+    ("contracts", "ai_indexed_at", "TIMESTAMP"),
+    ("contracts", "embedding", "JSON"),
+    ("contract_milestones", "obligation_type", "VARCHAR(60)"),
+    ("contract_milestones", "owner_party", "VARCHAR(20)"),
+    ("contract_milestones", "frequency", "VARCHAR(40)"),
+    ("contract_milestones", "source_text", "TEXT"),
+    ("contract_milestones", "ai_generated", "BOOLEAN DEFAULT FALSE"),
+    ("contract_milestones", "owner_user_id", "INTEGER"),
+    ("contracts", "savings_amount", "NUMERIC(18,2)"),
+    ("contracts", "custom_fields", "JSON"),
+    ("contracts", "legal_hold", "BOOLEAN DEFAULT FALSE"),
+    ("contracts", "legal_hold_reason", "TEXT"),
+    ("contracts", "legal_hold_by_id", "INTEGER"),
+    ("contracts", "legal_hold_at", "TIMESTAMP"),
+    ("contracts", "embedding_version", "INTEGER"),
+    ("contracts", "clause_attributes", "JSON"),
+    ("contracts", "risk_score", "INTEGER"),
+    ("contracts", "risk_level", "VARCHAR(10)"),
+    ("contracts", "risk_scored_at", "TIMESTAMP"),
+    ("vendors", "risk_rating", "VARCHAR(20)"),
+    ("vendors", "risk_notes", "TEXT"),
 ]
+
+# (table, column, Postgres type) column-type widenings applied on Postgres only.
+# SQLite ignores VARCHAR length (TEXT affinity), so it needs no change there.
+_WIDEN_COLUMNS = [
+    ("departments", "default_recipient_email", "VARCHAR(1000)"),
+]
+
+
+# (index name, table, column) trigram GIN indexes created on Postgres for
+# fast substring/full-text search over large tables.
+_TRGM_INDEXES = [
+    ("ix_clause_versions_text_trgm", "clause_versions", "text"),
+    ("ix_contracts_extracted_text_trgm", "contracts", "extracted_text"),
+]
+
+
+def _create_trgm_indexes(tables: set) -> None:
+    # pg_trgm may be unavailable without superuser; every step is best-effort.
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            try:
+                c.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+            except Exception:
+                log.warning("pg_trgm extension unavailable; skipping trigram indexes")
+                return
+            for name, table, column in _TRGM_INDEXES:
+                if table not in tables:
+                    continue
+                try:
+                    c.execute(text(
+                        f"CREATE INDEX IF NOT EXISTS {name} ON {table} "
+                        f"USING gin ({column} gin_trgm_ops)"
+                    ))
+                    log.info("Migration: ensured trigram index %s", name)
+                except Exception:
+                    log.exception("Migration failed creating trigram index %s", name)
+    except Exception:
+        log.exception("Trigram index migration failed")
+
+
+def _create_vector_index() -> None:
+    """Postgres-only ANN index for retrieval at scale (G2).
+
+    Brute-force cosine in Python is fine at hundreds of contracts and unusable at
+    tens of thousands. When pgvector is present we mirror each contract's vector
+    into a `vector` column and build an HNSW index; the application falls back to
+    the in-Python path whenever this is unavailable, so SQLite and pgvector-less
+    Postgres installs keep working unchanged.
+    """
+    from .services.embeddings import DIM
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            try:
+                c.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            except Exception:
+                log.info("pgvector unavailable; retrieval will use the in-process path")
+                return
+            try:
+                c.execute(text(
+                    f"ALTER TABLE contracts ADD COLUMN IF NOT EXISTS embedding_vec vector({DIM})"
+                ))
+                c.execute(text(
+                    "CREATE INDEX IF NOT EXISTS ix_contracts_embedding_hnsw "
+                    "ON contracts USING hnsw (embedding_vec vector_cosine_ops)"
+                ))
+                log.info("Migration: ensured pgvector HNSW index on contracts")
+            except Exception:
+                log.exception("Migration failed creating the pgvector index")
+    except Exception:
+        log.exception("pgvector migration failed")
 
 
 def run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
+    is_postgres = engine.dialect.name == "postgresql"
     with engine.begin() as conn:
         for table, column, ddl in _ADD_COLUMNS:
             if table not in tables:
@@ -40,3 +164,32 @@ def run_migrations() -> None:
                 log.info("Migration: added %s.%s", table, column)
             except Exception:
                 log.exception("Migration failed adding %s.%s", table, column)
+
+        if is_postgres:
+            for table, column, pg_type in _WIDEN_COLUMNS:
+                if table not in tables:
+                    continue
+                try:
+                    conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {pg_type}"))
+                    log.info("Migration: widened %s.%s to %s", table, column, pg_type)
+                except Exception:
+                    log.exception("Migration failed widening %s.%s", table, column)
+
+    # Full-text / substring search indexes for scale (Postgres only). Trigram GIN
+    # indexes make the clause-library `ILIKE '%q%'` search and the contract
+    # extracted-text search fast at 50k+ rows. SQLite needs no equivalent.
+    if is_postgres:
+        _create_trgm_indexes(tables)
+        if "contracts" in tables:
+            _create_vector_index()
+
+    # New enum labels for the pre-existing userrole type (Postgres native enum).
+    # ALTER TYPE ... ADD VALUE cannot run inside a transaction, so use autocommit.
+    if is_postgres:
+        for label in ("AUTHOR", "LEGAL", "APPROVER", "SUPER_ADMIN"):
+            try:
+                with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+                    c.execute(text(f"ALTER TYPE userrole ADD VALUE IF NOT EXISTS '{label}'"))
+                log.info("Migration: ensured userrole enum value %s", label)
+            except Exception:
+                log.exception("Migration failed adding userrole value %s", label)

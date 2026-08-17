@@ -27,6 +27,120 @@ def _base_query(db: Session):
     return db.query(Contract).filter(Contract.deleted_at.is_(None))
 
 
+def _stats(values: list[float]) -> dict:
+    """count / average / median / p90 for a list of day-durations."""
+    vals = sorted(v for v in values if v is not None)
+    n = len(vals)
+    if n == 0:
+        return {"count": 0, "avg_days": None, "median_days": None, "p90_days": None}
+    def pct(p):
+        i = min(n - 1, int(round((p / 100) * (n - 1))))
+        return round(vals[i], 1)
+    return {"count": n, "avg_days": round(sum(vals) / n, 1),
+            "median_days": pct(50), "p90_days": pct(90)}
+
+
+def _days(a, b) -> float | None:
+    if a is None or b is None:
+        return None
+    # Timestamps may be tz-aware (Postgres) or naive (SQLite); normalize to naive.
+    if a.tzinfo is not None:
+        a = a.replace(tzinfo=None)
+    if b.tzinfo is not None:
+        b = b.replace(tzinfo=None)
+    return max(0.0, (b - a).total_seconds() / 86400.0)
+
+
+@router.get("/reports/cycle-time")
+def cycle_time(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Process analytics: turnaround and time-in-stage across the funnel, plus
+    in-flight aging by draft stage (bottlenecks)."""
+    from ..models import (
+        Approval, AuditLog, ContractDraft, DraftStatus, ESignEnvelope,
+    )
+    from ..models import utcnow as _utcnow
+    now = _utcnow()
+
+    # 1. Validation turnaround: ingested/created → validated.
+    validated = (
+        db.query(Contract)
+        .filter(Contract.deleted_at.is_(None), Contract.validated_at.isnot(None))
+        .all()
+    )
+    validation = _stats([_days(c.created_at, c.validated_at) for c in validated])
+
+    # 2. Approval decision time, per gate.
+    appr_rows = db.query(Approval).filter(Approval.decided_at.isnot(None)).all()
+    by_gate: dict[str, list] = {}
+    for a in appr_rows:
+        by_gate.setdefault(a.gate, []).append(_days(a.created_at, a.decided_at))
+    approvals = {"overall": _stats([d for v in by_gate.values() for d in v]),
+                 "by_gate": {g: _stats(v) for g, v in sorted(by_gate.items())}}
+
+    # 3. Signature turnaround: envelope sent → completed.
+    envs = db.query(ESignEnvelope).filter(ESignEnvelope.completed_at.isnot(None)).all()
+    signature = _stats([_days(e.created_at, e.completed_at) for e in envs])
+
+    # 4. Authoring → execution: draft created → linked contract validated.
+    executed = (
+        db.query(ContractDraft)
+        .filter(ContractDraft.contract_id.isnot(None))
+        .all()
+    )
+    a2e = []
+    for d in executed:
+        c = db.get(Contract, d.contract_id)
+        if c is not None:
+            a2e.append(_days(d.created_at, c.validated_at or c.created_at))
+    authoring_to_execution = _stats(a2e)
+
+    # 5. Time-in-stage from recorded draft STATUS_CHANGE transitions.
+    events = (
+        db.query(AuditLog)
+        .filter(AuditLog.entity_type == "contract_draft", AuditLog.action == "STATUS_CHANGE")
+        .order_by(AuditLog.entity_id, AuditLog.created_at)
+        .all()
+    )
+    dwell: dict[str, list] = {}
+    per_draft: dict[int, list] = {}
+    for ev in events:
+        per_draft.setdefault(ev.entity_id, []).append(ev)
+    for did, evs in per_draft.items():
+        d = db.get(ContractDraft, did)
+        start = d.created_at if d else None
+        prev_status, prev_time = "DRAFT", start
+        for ev in evs:
+            if prev_time is not None:
+                dwell.setdefault(ev.old_value or prev_status, []).append(_days(prev_time, ev.created_at))
+            prev_status, prev_time = ev.new_value, ev.created_at
+    stage_durations = {s: _stats(v) for s, v in sorted(dwell.items())}
+
+    # 6. In-flight aging: open drafts by current stage, count + avg age.
+    open_drafts = (
+        db.query(ContractDraft)
+        .filter(ContractDraft.contract_id.is_(None), ContractDraft.deleted_at.is_(None),
+                ContractDraft.status.notin_([DraftStatus.EXECUTED, DraftStatus.ABANDONED]))
+        .all()
+    )
+    inflight: dict[str, list] = {}
+    for d in open_drafts:
+        inflight.setdefault(d.status.value, []).append(_days(d.updated_at, now) or 0.0)
+    in_flight = [
+        {"stage": s, "count": len(v), "avg_age_days": round(sum(v) / len(v), 1) if v else 0,
+         "max_age_days": round(max(v), 1) if v else 0}
+        for s, v in sorted(inflight.items(), key=lambda kv: -(sum(kv[1]) / len(kv[1]) if kv[1] else 0))
+    ]
+
+    return {
+        "validation": validation,
+        "approvals": approvals,
+        "signature": signature,
+        "authoring_to_execution": authoring_to_execution,
+        "stage_durations": stage_durations,
+        "in_flight": in_flight,
+    }
+
+
 @router.get("/reports/register")
 def register_export(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     contracts = _base_query(db).order_by(Contract.sr_no).all()
@@ -255,8 +369,48 @@ def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(requi
         {**contract_out(c), "snippet": make_snippet(c.extracted_text, q)}
         for c in text_hits
     ]
+    # F6: search reaches the rest of the system too — an in-flight draft, a
+    # clause in the library and an open obligation are all things people look for
+    # by name, and previously none of them were findable here.
+    from ..models import ClauseLibraryEntry, ClauseVersion, ContractDraft, ContractMilestone
+
+    drafts = (
+        db.query(ContractDraft)
+        .filter(ContractDraft.deleted_at.is_(None))
+        .filter(ContractDraft.title.ilike(like) | ContractDraft.contract_type.ilike(like))
+        .order_by(ContractDraft.updated_at.desc())
+        .limit(10)
+        .all()
+    )
+    clauses = (
+        db.query(ClauseVersion)
+        .join(ClauseLibraryEntry, ClauseLibraryEntry.id == ClauseVersion.entry_id)
+        .filter(ClauseVersion.deleted_at.is_(None), ClauseLibraryEntry.deleted_at.is_(None))
+        .filter(ClauseVersion.text.ilike(like) | ClauseLibraryEntry.clause_type.ilike(like))
+        .order_by(ClauseVersion.usage_count.desc())
+        .limit(10)
+        .all()
+    )
+    obligations = (
+        db.query(ContractMilestone)
+        .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
+        .filter(ContractMilestone.deleted_at.is_(None), Contract.deleted_at.is_(None))
+        .filter(ContractMilestone.title.ilike(like))
+        .order_by(ContractMilestone.due_date.is_(None), ContractMilestone.due_date)
+        .limit(10)
+        .all()
+    )
     return {
         "vendors": [vendor_out(v) for v in vendors],
         "contracts": [contract_out(c) for c in contracts],
         "text_matches": text_matches,
+        "drafts": [{"id": d.id, "title": d.title, "contract_type": d.contract_type,
+                    "status": d.status.value} for d in drafts],
+        "clauses": [{"id": v.id, "clause_type": v.entry.clause_type, "label": v.label,
+                     "playbook_tier": v.playbook_tier,
+                     "snippet": (v.text or "")[:180]} for v in clauses],
+        "obligations": [{"id": m.id, "contract_id": m.contract_id, "title": m.title,
+                         "obligation_type": m.obligation_type, "status": m.status.value,
+                         "due_date": m.due_date.isoformat() if m.due_date else None}
+                        for m in obligations],
     }

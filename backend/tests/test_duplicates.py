@@ -84,6 +84,36 @@ class TestRuleB_OverlapAndService:
         a, b = self._pair(signing_entity="Other Corp")
         assert not check_pair(a, b)[0]
 
+    def test_different_contract_type_not_duplicate(self):
+        a, b = self._pair()
+        a.contract_type, b.contract_type = "NDA", "MSA"
+        assert not check_pair(a, b)[0]
+
+    def test_same_contract_type_is_duplicate(self):
+        a, b = self._pair()
+        a.contract_type, b.contract_type = "MSA", "msa"  # case-insensitive
+        assert check_pair(a, b)[0]
+
+    def test_missing_contract_type_is_compatible(self):
+        a, b = self._pair()
+        a.contract_type, b.contract_type = None, "MSA"  # unknown never blocks
+        assert check_pair(a, b)[0]
+
+    def test_different_location_not_duplicate(self):
+        a, b = self._pair()
+        a.location, b.location = "Mumbai", "Bengaluru"  # distinct sites -> not a dup
+        assert not check_pair(a, b)[0]
+
+    def test_same_location_is_duplicate(self):
+        a, b = self._pair()
+        a.location, b.location = "Mumbai Office", "mumbai office"  # same, case-insensitive
+        assert check_pair(a, b)[0]
+
+    def test_missing_location_is_compatible(self):
+        a, b = self._pair()
+        a.location, b.location = None, "Pune"  # unknown never blocks
+        assert check_pair(a, b)[0]
+
 
 class TestDatesOverlap:
     def test_overlap(self):

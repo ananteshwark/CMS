@@ -21,6 +21,24 @@ Rules:
   vendor_signing_authority is the signatory for the vendor.
 - service_summary: write a 2-3 sentence plain-language summary of the scope of
   services covered by the contract.
+- payment_term: the payment terms stated in the contract, verbatim if possible
+  (e.g. "Net 30", "50% advance, 50% on delivery", "within 45 days of invoice").
+- notice_period: the notice period required to terminate or not renew the
+  contract, verbatim if possible (e.g. "30 days", "90 days written notice").
+- line_items: an array of the contract's priced line items / rate-card rows.
+  Each row is an object with "item" (what is being charged for), "unit" (the unit
+  of measure the rate applies to, e.g. "per licence", "per hour", "per month"),
+  "quantity", "unit_rate" (the price per unit), and "amount" (the line total,
+  usually quantity x unit_rate). Capture every priced row from pricing tables,
+  schedules, or annexures. Numbers must be plain numbers (no symbols or commas).
+  Use an empty array if the document has no itemized pricing.
+- contract_type: classify the document into the single best-fitting contract
+  category (e.g. NDA, MSA, SOW, Service Agreement, Purchase Order, Lease,
+  License, Amendment, Renewal). A preferred list is provided below; use null
+  if none fit.
+- tags: 2-5 short lowercase keyword labels that describe the contract (its
+  domain, nature, or notable attributes), reusing the existing tags provided
+  below where they apply.
 - For every field, also provide a confidence score between 0 and 1 in the
   "confidence" object (1 = explicitly and unambiguously stated, 0 = not found).
   Use the same key names as the data fields.
