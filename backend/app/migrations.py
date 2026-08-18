@@ -22,6 +22,8 @@ _ADD_COLUMNS = [
     ("contracts", "clause_risk", "TEXT"),
     ("contracts", "clause_risk_at", "TIMESTAMP"),
     ("contracts", "clause_risk_hash", "VARCHAR(64)"),
+    ("contracts", "content_sketch", "TEXT"),
+    ("contracts", "content_sketch_hash", "VARCHAR(64)"),
     ("contracts", "contract_type", "VARCHAR(80)"),
     ("contracts", "assignee_id", "INTEGER"),
     ("contracts", "reminders_snoozed_until", "DATE"),

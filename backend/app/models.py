@@ -318,6 +318,11 @@ class Contract(Base):
     clause_risk: Mapped[list | None] = mapped_column(JSON, nullable=True)
     clause_risk_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     clause_risk_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Shingle sketch of the document, for near-duplicate detection over content
+    # rather than over the fields someone typed. Stored so a validation compares
+    # small integer arrays instead of re-reading every contract body.
+    content_sketch: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    content_sketch_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Which embedding space `embedding` belongs to — a provider change makes
     # stored vectors stale, and mixing spaces silently degrades retrieval (G1).

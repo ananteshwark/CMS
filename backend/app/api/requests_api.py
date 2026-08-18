@@ -15,6 +15,7 @@ from ..audit import log_action
 from ..auth import get_current_user, require_viewer, user_roles
 from ..database import get_db
 from ..models import (
+    Contract,
     ContractDraft,
     ContractRequest,
     ContractTemplate,
@@ -195,11 +196,20 @@ def update_request(request_id: int, payload: RequestPatch, db: Session = Depends
 
 
 @router.post("/{request_id}/convert")
-def convert_request(request_id: int, db: Session = Depends(get_db),
+def convert_request(request_id: int, origin: str | None = None,
+                    template_id: int | None = None, source_contract_id: int | None = None,
+                    db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
-    """Convert a request into an authoring draft. Uses an active template matching
-    the requested contract type when one exists, otherwise a scaffold, pre-filled
-    from the request. Only triagers can convert."""
+    """Convert a request into an authoring draft, pre-filled from the request.
+
+    The starting point is the author's choice, the same four offered on the New
+    contract page: `scratch`, `template` (with `template_id`), `duplicate` (with
+    `source_contract_id`), and — because it needs a file upload — `import`, which
+    creates the draft through the authoring import endpoint and then calls
+    `link-draft` below. Converting used to silently pick a template by contract
+    type, which is still the default when no origin is given.
+
+    Only triagers can convert."""
     if not _can_triage(user):
         raise HTTPException(403, "Only legal / authors can convert requests")
     req = db.get(ContractRequest, request_id)
@@ -208,9 +218,21 @@ def convert_request(request_id: int, db: Session = Depends(get_db),
     if req.status == RequestStatus.CONVERTED and req.draft_id:
         raise HTTPException(409, f"Already converted into draft #{req.draft_id}")
 
-    # Pick an active template for the requested type, if any.
+    choice = (origin or "").strip().lower()
+    if choice and choice not in ("scratch", "template", "duplicate"):
+        raise HTTPException(400, "origin must be scratch, template or duplicate "
+                                 "(use the import endpoint then link-draft for a file)")
+
+    # Pick an active template: the one asked for, or — when no choice was made —
+    # the newest active one matching the requested type, as before.
     tpl = None
-    if req.contract_type:
+    if choice == "template":
+        if not template_id:
+            raise HTTPException(400, "template_id is required to start from a template")
+        tpl = db.get(ContractTemplate, template_id)
+        if tpl is None or tpl.deleted_at is not None:
+            raise HTTPException(404, "Template not found")
+    elif choice in ("", None) and req.contract_type:
         tpl = (
             db.query(ContractTemplate)
             .filter(ContractTemplate.contract_type == req.contract_type,
@@ -220,7 +242,21 @@ def convert_request(request_id: int, db: Session = Depends(get_db),
             .first()
         )
 
+    source = None
+    if choice == "duplicate":
+        if not source_contract_id:
+            raise HTTPException(400, "source_contract_id is required to duplicate")
+        source = db.get(Contract, source_contract_id)
+        if source is None or source.deleted_at is not None:
+            raise HTTPException(404, "Source contract not found")
+
     fields: dict = dict(tpl.field_defaults or {}) if tpl else {"currency": req.currency or "INR"}
+    if source is not None:
+        # Carry the body and the stable register values; instance values (dates,
+        # PO, signatures) belong to the contract being copied, not to this one.
+        from ..services import authoring as _authoring
+        fields.update({k: v for k, v in (_authoring.fields_from_contract(source) or {}).items()
+                       if v not in (None, "")})
     if req.counterparty_name:
         fields.setdefault("vendor", req.counterparty_name)
     if req.estimated_value is not None:
@@ -228,7 +264,9 @@ def convert_request(request_id: int, db: Session = Depends(get_db),
     fields.setdefault("currency", req.currency or "INR")
     fields.setdefault("contract_type", req.contract_type)
     authoring.recompute_fields(fields)
-    document = (tpl.body if tpl else None) or authoring.scaffold_document(req.contract_type)
+    document = ((source.extracted_text and authoring.document_from_text(source.extracted_text))
+                if source is not None else None) \
+        or (tpl.body if tpl else None) or authoring.scaffold_document(req.contract_type)
 
     draft = ContractDraft(
         title=req.title, contract_type=req.contract_type, status=DraftStatus.DRAFT,
@@ -250,5 +288,37 @@ def convert_request(request_id: int, db: Session = Depends(get_db),
                new_value=f"draft #{draft.id}")
     log_action(db, "contract_draft", draft.id, "CREATE", user_id=user.id,
                new_value=f"request #{req.id}: {req.title}")
+    db.commit()
+    return {"draft_id": draft.id, "request": _out(req)}
+
+
+@router.post("/{request_id}/link-draft")
+def link_draft(request_id: int, draft_id: int, db: Session = Depends(get_db),
+               user: User = Depends(get_current_user)):
+    """Mark a request converted into a draft that already exists.
+
+    Starting from an uploaded Word/PDF needs a file, so that draft is created by
+    the authoring import endpoint; this attaches it to the request so the two
+    do not drift apart. Without it, choosing "import" from a request would leave
+    the request sitting in the queue next to the draft it produced.
+    """
+    if not _can_triage(user):
+        raise HTTPException(403, "Only legal / authors can convert requests")
+    req = db.get(ContractRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Request not found")
+    if req.status == RequestStatus.CONVERTED and req.draft_id:
+        raise HTTPException(409, f"Already converted into draft #{req.draft_id}")
+    draft = db.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(404, "Draft not found")
+
+    req.status = RequestStatus.CONVERTED
+    req.draft_id = draft.id
+    req.assigned_to_id = req.assigned_to_id or user.id
+    if not draft.department_id and req.department_id:
+        draft.department_id = req.department_id
+    log_action(db, "contract_request", req.id, "CONVERT", user_id=user.id,
+               new_value=f"draft #{draft.id} (imported document)")
     db.commit()
     return {"draft_id": draft.id, "request": _out(req)}

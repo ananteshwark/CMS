@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import { confirmDialog, promptDialog } from '../confirm'
+import { StartContractModal } from '../components/StartContractOptions'
+import { promptDialog } from '../confirm'
 
 const PRIORITY = ['low', 'normal', 'high']
 const EMPTY = { title: '', counterparty_name: '', contract_type: '', department_id: '',
@@ -25,6 +26,7 @@ export default function ContractRequests() {
   const [interpreting, setInterpreting] = useState(false)
   const [hint, setHint] = useState(null)
   const [error, setError] = useState(null)
+  const [starting, setStarting] = useState(null)   // four-option chooser
 
   // H3: read a plain-language ask into the form. Nothing is submitted — the
   // requester reviews and corrects every field first.
@@ -86,13 +88,35 @@ export default function ContractRequests() {
       { title: 'Decline request', confirmLabel: 'Decline', danger: true, required: true })
     if (reason && reason.trim()) triage(id, { status: 'REJECTED', decision_reason: reason.trim() })
   }
-  async function convert(id) {
-    if (!await confirmDialog('Convert this request into an authoring draft? A template is used if one matches the contract type.')) return
-    setError(null)
-    try {
-      const res = await api.post(`/requests/${id}/convert`)
-      navigate(`/authoring/drafts/${res.draft_id}`)
-    } catch (e) { setError(e.message) }
+  // Converting silently picked a template matching the contract type. The
+  // requester's answers still pre-fill the draft whichever starting point the
+  // author chooses — the choice is theirs now, not the type's.
+  function convert(r) {
+    setStarting({
+      title: `Convert request: ${r.title}`,
+      context: {
+        contractType: r.contract_type || '',
+        create: async (body) => {
+          const origin = body.origin === 'scratch' ? 'scratch' : body.origin
+          const p = new URLSearchParams({ origin })
+          if (body.template_id) p.set('template_id', String(body.template_id))
+          if (body.source_contract_id) p.set('source_contract_id', String(body.source_contract_id))
+          const res = await api.post(`/requests/${r.id}/convert?${p}`)
+          return { id: res.draft_id }
+        },
+        // An upload has to create the draft first, then be attached to the request.
+        importDraft: async (file, { contractType, thirdParty }) => {
+          const fd = new FormData()
+          fd.append('file', file)
+          const p = new URLSearchParams()
+          if (contractType) p.set('contract_type', contractType)
+          if (thirdParty) p.set('third_party', 'true')
+          const draft = await api.post(`/authoring/drafts/import${p.toString() ? `?${p}` : ''}`, fd)
+          await api.post(`/requests/${r.id}/link-draft?draft_id=${draft.id}`)
+          return draft
+        },
+      },
+    })
   }
 
   const canTriage = data.can_triage
@@ -145,7 +169,7 @@ export default function ContractRequests() {
                   {canTriage && r.status !== 'CONVERTED' && r.status !== 'REJECTED' && (
                     <>
                       {r.status === 'SUBMITTED' && <button className="secondary" onClick={() => triage(r.id, { status: 'IN_REVIEW' })}>Review</button>}
-                      <button onClick={() => convert(r.id)}>Convert →</button>
+                      <button onClick={() => convert(r)}>Convert →</button>
                       <button className="danger" onClick={() => reject(r.id)}>Decline</button>
                     </>
                   )}
@@ -207,6 +231,15 @@ export default function ContractRequests() {
             </div>
           </div>
         </div>
+      )}
+
+      {starting && (
+        <StartContractModal
+          title={starting.title}
+          context={starting.context}
+          onClose={() => setStarting(null)}
+          onCreated={(d) => { setStarting(null); navigate(`/authoring/drafts/${d.id}`) }}
+        />
       )}
     </div>
   )

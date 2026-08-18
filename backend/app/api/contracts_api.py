@@ -1389,12 +1389,19 @@ def release_legal_hold(sr_no: int, db: Session = Depends(get_db), user: User = D
 
 @router.get("/{sr_no}/field-suggestions")
 def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    """Suggested field values learned from this vendor's validated history.
+    """Suggested field values for the validation screen, from two sources.
 
-    Powers the "Suggestions from history" panel on the validation screen: the
-    modal value validators have historically recorded for this vendor, for
-    fields whose current value is blank or disagrees with that history.
+    History knows what this vendor usually agrees; the document knows what *this*
+    contract says. History alone left the validator to find the PO number, term
+    dates and payment terms by reading the paper — so document-derived
+    suggestions are offered alongside, each carrying the sentence it came from,
+    and the validator checks a quote rather than trusting a value.
+
+    Where the two disagree both are shown. Which is right is a judgement for the
+    person validating, and hiding one of them would be making it for them.
     """
+    from ..models import InternalEntity
+    from ..services.document_suggestions import suggest_from_document
     from ..services.field_learning import suggest_for_contract, vendor_history
 
     contract = _get_contract(db, sr_no)
@@ -1418,11 +1425,28 @@ def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depen
         items.append(item)
     # Blanks first, then most confident.
     items.sort(key=lambda s: (not s["current_empty"], -s["confidence"], -s["support"]))
+    for item in items:
+        item.setdefault("source", "history")
+
+    entities = [e.name for e in db.query(InternalEntity)
+                .filter(InternalEntity.deleted_at.is_(None)).all()]
+    from_doc = []
+    for s in suggest_from_document(contract.extracted_text or "", signing_entities=entities):
+        current = getattr(contract, s["field"], None)
+        s["current"] = current.isoformat() if hasattr(current, "isoformat") else current
+        s["current_empty"] = current in (None, "")
+        # Nothing to suggest when the record already says the same thing.
+        if not s["current_empty"] and str(current) == str(s["suggested"]):
+            continue
+        from_doc.append(s)
+    from_doc.sort(key=lambda s: not s["current_empty"])
+
     return {
         "vendor_id": contract.vendor_id,
         "vendor_name": (contract.vendor.name if contract.vendor else contract.vendor_name_raw),
         "history_count": len(history),
         "suggestions": items,
+        "document_suggestions": from_doc,
     }
 
 
@@ -1443,6 +1467,40 @@ def suggest_department_endpoint(sr_no: int, db: Session = Depends(get_db), _: Us
     return result
 
 
+def _content_sketch(db: Session, contract: Contract) -> list[int]:
+    """The contract's document sketch, computed and stored on first need."""
+    from ..services.document_dupes import sketch, text_fingerprint
+    text = contract.extracted_text or ""
+    fingerprint = text_fingerprint(text)
+    if contract.content_sketch is None or contract.content_sketch_hash != fingerprint:
+        contract.content_sketch = sketch(text)
+        contract.content_sketch_hash = fingerprint
+        db.flush()
+    return contract.content_sketch or []
+
+
+def _content_duplicate_hits(db: Session, contract: Contract) -> dict[int, float]:
+    """Validated contracts whose *document* is the same paper as this one.
+
+    The record-level check compares what was captured, so it finds nothing when
+    the same document is ingested twice before anyone has typed anything, or
+    when a field was mis-keyed. This compares the text instead.
+    """
+    from ..services.document_dupes import find_content_duplicates
+    mine = _content_sketch(db, contract)
+    if not mine:
+        return {}
+    others = (
+        db.query(Contract.sr_no, Contract.content_sketch)
+        .filter(Contract.status == ContractStatus.VALIDATED,
+                Contract.deleted_at.is_(None),
+                Contract.sr_no != contract.sr_no,
+                Contract.content_sketch.isnot(None))
+        .all()
+    )
+    return dict(find_content_duplicates(mine, [(sr, sk) for sr, sk in others]))
+
+
 def _run_duplicate_detection(db: Session, contract: Contract) -> list[dict]:
     existing = (
         db.query(Contract)
@@ -1451,6 +1509,14 @@ def _run_duplicate_detection(db: Session, contract: Contract) -> list[dict]:
         .all()
     )
     hits = find_duplicates(_facts(contract), [_facts(e) for e in existing])
+    by_record = {facts.sr_no for facts, _, _ in hits}
+    for sr_no, score in _content_duplicate_hits(db, contract).items():
+        if sr_no not in by_record:
+            match = next((e for e in existing if e.sr_no == sr_no), None)
+            if match is not None:
+                hits.append((_facts(match),
+                             f"Near-identical document ({score * 100:.0f}% of the text matches)",
+                             round(score * 100, 1)))
     results = []
     for facts, reason, score in hits:
         candidate = (

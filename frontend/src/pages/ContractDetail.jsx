@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
+import { StartContractModal } from '../components/StartContractOptions'
 
 // Split the document text into plain + highlighted segments for each flagged
 // (not-in-the-company's-favour) clause.
@@ -194,6 +195,7 @@ export default function ContractDetail() {
   const navigate = useNavigate()
   const { canValidate, user, isAdmin, isSuperAdmin, isLegal } = useAuth()
   const [c, setC] = useState(null)
+  const [starting, setStarting] = useState(null)   // four-option chooser
   const [audit, setAudit] = useState([])
   const [reminderLog, setReminderLog] = useState([])
   const [rules, setRules] = useState([])
@@ -415,11 +417,17 @@ export default function ContractDetail() {
     } catch (e) { setError(e.message) }
   }
 
-  async function renew() {
-    try {
-      const draft = await api.post(`/contracts/${srNo}/renew`)
-      navigate(`/validation/${draft.sr_no}`)
-    } catch (e) { setError(e.message) }
+  // Renewing sent you straight into a duplicate awaiting validation. The same
+  // four starting points are now offered, with duplicate pre-selected.
+  function renew() {
+    setStarting({
+      title: `Renew contract #${srNo}`,
+      context: {
+        sourceContract: { sr_no: Number(srNo), vendor_name: c?.vendor_name, contract_type: c?.contract_type },
+        linkAs: 'renewal',
+        contractType: c?.contract_type || '',
+      },
+    })
   }
 
   async function deleteContract() {
@@ -1100,6 +1108,15 @@ export default function ContractDetail() {
           </tbody>
         </table>
       </div>
+
+      {starting && (
+        <StartContractModal
+          title={starting.title}
+          context={starting.context}
+          onClose={() => setStarting(null)}
+          onCreated={(d) => { setStarting(null); navigate(`/authoring/drafts/${d.id}`) }}
+        />
+      )}
     </div>
   )
 }

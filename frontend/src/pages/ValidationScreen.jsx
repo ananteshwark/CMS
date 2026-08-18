@@ -76,6 +76,13 @@ export default function ValidationScreen() {
     setApplied((a) => [...new Set([...a, ...pending.map((s) => s.field)])])
   }
 
+  function applyAllDocSuggestions() {
+    const pending = (suggest?.document_suggestions || []).filter((s) => !applied.includes(s.field))
+    if (pending.length === 0) return
+    setForm((f) => { const n = { ...f }; pending.forEach((s) => { n[s.field] = s.suggested }); return n })
+    setApplied((a) => [...new Set([...a, ...pending.map((s) => s.field)])])
+  }
+
   async function save(validate, force = false) {
     setBusy(true)
     setError(null)
@@ -140,7 +147,7 @@ export default function ValidationScreen() {
             {suggest && suggest.suggestions.length > 0 && (
               <div className="card" style={{ background: '#f3f8ff', borderColor: '#bcd6f5', marginBottom: 12 }}>
                 <div className="toolbar" style={{ margin: 0 }}>
-                  <strong>Suggestions from history</strong>
+                  <strong>Suggestions from this vendor's history</strong>
                   <span className="hint">
                     learned from {suggest.history_count} validated contract(s) for {suggest.vendor_name || 'this vendor'}
                   </span>
@@ -176,6 +183,38 @@ export default function ValidationScreen() {
                 <p className="hint" style={{ margin: '6px 0 0' }}>
                   Applying only fills the form — review and Save/Validate to commit. Blank fields may already have been auto-filled from history.
                 </p>
+              </div>
+            )}
+            {suggest && (suggest.document_suggestions || []).length > 0 && (
+              <div className="card" style={{ background: 'var(--derived-bg)', borderColor: 'var(--derived-border)', marginBottom: 12 }}>
+                <div className="toolbar" style={{ margin: 0 }}>
+                  <strong>Read from this document</strong>
+                  <span className="hint">values found in the contract text — check the quote before applying</span>
+                  <span className="spacer" />
+                  <button type="button" className="secondary"
+                    disabled={suggest.document_suggestions.every((s) => applied.includes(s.field))}
+                    onClick={applyAllDocSuggestions}>Apply all</button>
+                </div>
+                <table className="grid" style={{ marginTop: 8 }}>
+                  <thead>
+                    <tr><th>Field</th><th>Current</th><th>Found in document</th><th>Where it says so</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {suggest.document_suggestions.map((s) => (
+                      <tr key={`doc-${s.field}`}>
+                        <td>{s.label}</td>
+                        <td>{s.current_empty ? <span className="hint">empty</span> : String(s.current)}</td>
+                        <td><strong>{String(s.suggested)}</strong></td>
+                        <td className="hint" style={{ maxWidth: 320 }}>“{s.evidence}”</td>
+                        <td>
+                          {applied.includes(s.field)
+                            ? <span className="badge VALIDATED">applied</span>
+                            : <button type="button" className="secondary" onClick={() => applySuggestion(s)}>Apply</button>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
             <ContractForm mandatory={mandatory} contract={contract} form={form} setForm={setForm} departments={departments} types={types}
