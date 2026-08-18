@@ -524,6 +524,23 @@ def contract_types(db: Session = Depends(get_db), _: User = Depends(require_view
     return {"types": types}
 
 
+@router.get("/mandatory-fields")
+def mandatory_fields(_: User = Depends(require_viewer)):
+    """Which fields block validation, so the form can mark them.
+
+    Served from `MANDATORY_FIELDS` rather than restated in the client: the two
+    lists drifting apart is how a form ends up marking a field the server does
+    not require, or worse, staying silent about one it does. `form_field` is the
+    name the validation form uses, which differs from the column for the vendor
+    (picked by name, stored by id).
+    """
+    form_names = {"vendor": "vendor_name_raw"}
+    return {"mandatory": [
+        {"field": f, "form_field": form_names.get(f, f), "label": label}
+        for f, label in MANDATORY_FIELDS
+    ]}
+
+
 @router.get("/signing-entities")
 def signing_entities(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     """Distinct signing-entity values across live contracts, for the entity filter."""
@@ -861,14 +878,48 @@ def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(re
 
 
 @router.get("/{sr_no}/clause-risk")
-def contract_clause_risk(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def contract_clause_risk(sr_no: int, refresh: bool = False, db: Session = Depends(get_db),
+                         _: User = Depends(require_viewer)):
     """Clauses in the contract that are not in the company's favour, with reasons,
-    plus the document text so the page can highlight them inline."""
+    plus the document text and the span of each one so the page can highlight
+    them inline.
+
+    Spans are resolved here rather than in the browser. The page used to locate
+    each flag with an exact substring search, which works for the rule-based
+    flags — cut from the text verbatim — and fails for AI-suggested ones, because
+    a model re-flows whitespace when it quotes. Those risks were listed under the
+    document and never highlighted in it.
+
+    The analysis is cached on the contract. It used to run on every page view,
+    so simply opening a contract called the model again — repeatedly, for an
+    answer that cannot change unless the document does. The cache is keyed on a
+    hash of the text, so a re-extraction invalidates it without anyone having to
+    remember; `refresh=true` forces a fresh pass.
+    """
+    import hashlib
+
     from ..services.contract_risk import analyze_contract_risk
+    from ..services.text_anchor import anchor_all
     contract = _get_contract(db, sr_no)
     text = contract.extracted_text or ""
+    fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    cached = contract.clause_risk if contract.clause_risk_hash == fingerprint else None
+    if cached is not None and not refresh:
+        unlocatable = sum(1 for f in cached if f.get("start") is None)
+        return {"text": text, "flagged": cached, "count": len(cached),
+                "unlocatable": unlocatable, "cached": True,
+                "analyzed_at": contract.clause_risk_at.isoformat() if contract.clause_risk_at else None}
+
     flagged = analyze_contract_risk(text, db=db)
-    return {"text": text, "flagged": flagged, "count": len(flagged)}
+    flagged, unlocatable = anchor_all(text, flagged)
+    contract.clause_risk = flagged
+    contract.clause_risk_hash = fingerprint
+    contract.clause_risk_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"text": text, "flagged": flagged, "count": len(flagged),
+            "unlocatable": unlocatable, "cached": False,
+            "analyzed_at": contract.clause_risk_at.isoformat()}
 
 
 @router.delete("/{sr_no}")

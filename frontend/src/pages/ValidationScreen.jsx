@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
-import ContractForm from '../components/ContractForm'
+import ContractForm, { useMandatoryFields } from '../components/ContractForm'
 
 const FORM_FIELDS = [
   'signing_entity', 'vendor_id', 'vendor_address', 'start_date', 'end_date',
@@ -35,6 +35,7 @@ export default function ValidationScreen() {
   const [doc, setDoc] = useState(null)  // { url, contentType } — fetched with auth
   const [suggest, setSuggest] = useState(null)   // { history_count, suggestions: [...] }
   const [applied, setApplied] = useState([])      // field names applied this session
+  const mandatory = useMandatoryFields()
 
   // The document endpoint requires auth, which an <iframe src> can't send, so
   // fetch it as an authenticated blob and preview the object URL instead.
@@ -177,7 +178,7 @@ export default function ValidationScreen() {
                 </p>
               </div>
             )}
-            <ContractForm contract={contract} form={form} setForm={setForm} departments={departments} types={types}
+            <ContractForm mandatory={mandatory} contract={contract} form={form} setForm={setForm} departments={departments} types={types}
               signingEntities={signingEntities} currencies={currencies} businessUnits={businessUnits}
               onSuggestDepartment={() => api.get(`/contracts/${srNo}/suggest-department`)} />
             <div className="toolbar" style={{ marginTop: 16 }}>

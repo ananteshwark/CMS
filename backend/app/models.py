@@ -312,6 +312,12 @@ class Contract(Base):
     ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     ai_key_terms: Mapped[list | None] = mapped_column(JSON, nullable=True)
     ai_indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Cached clause-risk analysis. Recomputing it per page view meant opening a
+    # contract cost a model call every time; the hash lets a changed document
+    # invalidate the cache without anyone remembering to.
+    clause_risk: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    clause_risk_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    clause_risk_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Which embedding space `embedding` belongs to — a provider change makes
     # stored vectors stale, and mixing spaces silently degrades retrieval (G1).

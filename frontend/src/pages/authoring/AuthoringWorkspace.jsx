@@ -47,6 +47,7 @@ const FIELDS = [
   ['Payment Term', 'payment_term', 'text'],
   ['Notice Period', 'notice_period', 'text'],
   ['Business Unit (BU)', 'location', 'text'],
+  ['Any PHI Shared', 'phi_shared', 'bool'],
 ]
 
 export default function AuthoringWorkspace() {
@@ -1067,6 +1068,14 @@ export default function AuthoringWorkspace() {
                 <label>{label}{['contract_value', 'contract_tenure'].includes(key) && fields[`${key}_in_words`] ? <span className="hint"> · {fields[`${key}_in_words`]}</span> : null}{locked(key) ? <span className="hint" title="Editable only by Legal"> · 🔒 Legal</span> : null}</label>
                 {kind === 'area'
                   ? <textarea id={`fld-${key}`} rows={2} value={fields[key] || ''} disabled={locked(key)} onChange={(e) => setField(key, e.target.value)} />
+                  : kind === 'bool'
+                  ? <select id={`fld-${key}`} disabled={locked(key)}
+                      value={fields[key] === true ? 'yes' : fields[key] === false ? 'no' : ''}
+                      onChange={(e) => setField(key, e.target.value === '' ? null : e.target.value === 'yes')}>
+                      <option value="">— not set —</option>
+                      <option value="yes">Yes</option>
+                      <option value="no">No</option>
+                    </select>
                   : <input id={`fld-${key}`} type={kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text'} disabled={locked(key)}
                       value={fields[key] ?? ''} onChange={(e) => setField(key, kind === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} />}
               </div>

@@ -5,20 +5,29 @@ import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
 
 // Split the document text into plain + highlighted segments for each flagged
-// (not-in-the-company's-favour) clause. Overlapping ranges are skipped.
+// (not-in-the-company's-favour) clause.
+//
+// Spans come from the server, which matches a quoted clause against the document
+// allowing for re-flowed whitespace. Searching for the text here instead missed
+// every AI-suggested risk, because a model does not echo the document's line
+// breaks — those clauses were listed but never highlighted.
+//
+// Where two risks overlap the later one is trimmed rather than dropped, so both
+// stay visible; dropping it was the second reason a listed risk could have no
+// highlight.
 function highlightSegments(text, flagged) {
-  const ranges = []
-  for (const f of flagged || []) {
-    const idx = (text || '').indexOf(f.text)
-    if (idx >= 0) ranges.push({ start: idx, end: idx + f.text.length, reasons: f.reasons, clause_type: f.clause_type })
-  }
-  ranges.sort((a, b) => a.start - b.start)
+  const ranges = (flagged || [])
+    .filter((f) => Number.isInteger(f.start) && Number.isInteger(f.end) && f.end > f.start)
+    .map((f) => ({ start: f.start, end: f.end, reasons: f.reasons, clause_type: f.clause_type }))
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+
   const segs = []
   let pos = 0
   for (const r of ranges) {
-    if (r.start < pos) continue
-    if (r.start > pos) segs.push({ text: text.slice(pos, r.start) })
-    segs.push({ text: text.slice(r.start, r.end), flag: r })
+    const start = Math.max(r.start, pos)
+    if (start >= r.end) continue           // wholly inside a highlight already drawn
+    if (start > pos) segs.push({ text: text.slice(pos, start) })
+    segs.push({ text: text.slice(start, r.end), flag: r })
     pos = r.end
   }
   if (pos < (text || '').length) segs.push({ text: text.slice(pos) })
@@ -33,12 +42,23 @@ function ContractDocument({ srNo, contractLink }) {
   const [fileUrl, setFileUrl] = useState(null)
   const [tip, setTip] = useState(null)         // { reasons, clause_type, x, y }
 
+  const [reanalysing, setReanalysing] = useState(false)
+
   useEffect(() => {
     let alive = true
     api.get(`/contracts/${srNo}/clause-risk`).then((d) => { if (alive) setData(d) })
       .catch(() => { if (alive) setData({ text: '', flagged: [] }) })
     return () => { alive = false }
   }, [srNo])
+
+  // The analysis is stored, so opening a contract costs nothing. Re-reading the
+  // document is an explicit action rather than a side effect of viewing.
+  async function reanalyse() {
+    setReanalysing(true)
+    try { setData(await api.get(`/contracts/${srNo}/clause-risk?refresh=true`)) }
+    catch { /* keep what is on screen */ }
+    finally { setReanalysing(false) }
+  }
 
   // Load the original file (with auth) only when the user switches to it.
   useEffect(() => {
@@ -59,6 +79,12 @@ function ContractDocument({ srNo, contractLink }) {
         <h3 style={{ margin: 0 }}>Contract document</h3>
         <span className="spacer" />
         {flagged.length > 0 && <span className="badge REJECTED" title="Clauses not in the company's favour">⚠ {flagged.length} risk(s)</span>}
+        {view === 'risks' && (
+          <button className="secondary" style={{ padding: '2px 8px' }} disabled={reanalysing} onClick={reanalyse}
+            title={data?.analyzed_at ? `Analysed ${new Date(data.analyzed_at).toLocaleString()} — stored, so opening this page does not re-run it` : 'Re-read the document for risky clauses'}>
+            {reanalysing ? 'Analysing…' : '↻ Re-analyse'}
+          </button>
+        )}
         <button className={`secondary${view === 'risks' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('risks')}>Risks</button>
         {contractLink && <button className={`secondary${view === 'original' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('original')}>Original file</button>}
       </div>
@@ -85,8 +111,23 @@ function ContractDocument({ srNo, contractLink }) {
             <div className="card" style={{ background: '#fff6f4', marginTop: 10 }}>
               <strong>Clauses not in the company's favour ({flagged.length})</strong>
               <ul style={{ margin: '6px 0 0' }}>
-                {flagged.map((f, i) => (<li key={i} className="hint"><b>{f.clause_type}</b>: {f.reasons.join('; ')}</li>))}
+                {flagged.map((f, i) => (
+                  <li key={i} className="hint">
+                    <b>{f.clause_type}</b>: {f.reasons.join('; ')}
+                    {f.start == null && (
+                      <span title="This clause could not be matched to a passage in the extracted text">
+                        {' '}· not highlighted above
+                      </span>
+                    )}
+                  </li>
+                ))}
               </ul>
+              {data.unlocatable > 0 && (
+                <p className="hint" style={{ margin: '6px 0 0' }}>
+                  {data.unlocatable} of these could not be located in the extracted text and so
+                  are listed without a highlight.
+                </p>
+              )}
             </div>
           )}
         </>

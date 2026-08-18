@@ -6,6 +6,7 @@
   --btn-secondary-bg:#e4e9ee; --btn-secondary-bg-hover:#d6dde4;
   --menu-bg:#ffffff; --row-selected:#eaf2fe;
   --warn-bg:#fff8ec; --warn-border:#e8a13c; --derived-bg:#f6f1ff; --derived-border:#9b7ede;
+  --required:#a3341f; --required-border:#d8735a;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -16,6 +17,7 @@
     --btn-secondary-bg:#28353f; --btn-secondary-bg-hover:#33414d;
     --menu-bg:#1c2836; --row-selected:#1b3350;
     --warn-bg:#3a2f16; --warn-border:#a97e2e; --derived-bg:#2a2340; --derived-border:#7e63c0;
+    --required:#e8917a; --required-border:#b25e45;
   }
 }
 :root[data-theme="dark"] {
@@ -26,6 +28,7 @@
   --btn-secondary-bg:#28353f; --btn-secondary-bg-hover:#33414d;
   --menu-bg:#1c2836; --row-selected:#1b3350;
   --warn-bg:#3a2f16; --warn-border:#a97e2e; --derived-bg:#2a2340; --derived-border:#7e63c0;
+    --required:#e8917a; --required-border:#b25e45;
 }
 
 * { box-sizing: border-box; }
@@ -406,3 +409,11 @@ mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #
 .gutter-item:hover { background: #f0f4f8; }
 .gutter-item.heading { font-weight: 600; color: #223; }
 .gutter-item.clause { color: #14508a; }
+
+/* Fields that block validation. The bare asterisk read as decoration, so a
+   validator only discovered what was required by being refused on save. */
+.req-mark { color: var(--required); font-weight: 700; }
+.field-mandatory > label { color: var(--required); }
+.field-mandatory input, .field-mandatory select, .field-mandatory textarea {
+  border-left: 3px solid var(--required-border);
+}
