@@ -53,7 +53,14 @@ shall may not no nor if then than there so but do does done
 
 # Bump when a provider's output space changes so stale vectors are re-indexed.
 # concept: 2 = single hashed bag, 4 = two-channel (see embed_concept).
-EMBEDDING_VERSIONS = {"hashing": 1, "concept": 4, "sentence_transformers": 3}
+#
+# Also bumped when the *text fed to the index* changes shape, which is the case
+# here: the counterparty used to resolve to our own signing entity, so both the
+# stored abstracts and the vectors built from them describe the wrong party.
+# Bumping makes every contract stale, and re-index regenerates the abstract as
+# well as the vector — otherwise the corrected code would only ever apply to
+# contracts indexed after the upgrade.
+EMBEDDING_VERSIONS = {"hashing": 2, "concept": 5, "sentence_transformers": 4}
 
 _st_model = None
 _st_failed = False

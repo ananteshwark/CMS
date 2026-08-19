@@ -3,6 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
+import { Color, FontFamily, FontSize, LineHeight, TextStyle } from '@tiptap/extension-text-style'
+import TextAlign from '@tiptap/extension-text-align'
+import Highlight from '@tiptap/extension-highlight'
+import Subscript from '@tiptap/extension-subscript'
+import Superscript from '@tiptap/extension-superscript'
+import EditorToolbar from '../../authoring/EditorToolbar'
 import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
@@ -121,6 +127,14 @@ export default function AuthoringWorkspace() {
     extensions: [
       StarterKit, MergeField,
       Table.configure({ resizable: true }), TableRow, TableHeader, TableCell,
+      // Contract paper is formatted paper: schedules get centred headings, rate
+      // tables get sized text, defined terms get emphasis. StarterKit covers
+      // bold/italic/underline/strike/lists/headings/quote/rule/link; these are
+      // the rest of what the toolbar offers.
+      TextStyle, Color, FontFamily, FontSize, LineHeight,
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      Highlight.configure({ multicolor: true }),
+      Subscript, Superscript,
     ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editable: true,
@@ -983,28 +997,7 @@ export default function AuthoringWorkspace() {
         <div className="pane doc-pane">
           <div className="toolbar" style={{ margin: '0 0 8px' }}>
             <strong>Document</strong>
-            {editor && !finalized && !preview && (
-              <span className="fmt-bar">
-                <button className={`secondary${editor.isActive('bold') ? ' active' : ''}`} title="Bold (Ctrl/Cmd+B)" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleBold().run() }}><b>B</b></button>
-                <button className={`secondary${editor.isActive('italic') ? ' active' : ''}`} title="Italic (Ctrl/Cmd+I)" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleItalic().run() }}><i>I</i></button>
-                <button className={`secondary${editor.isActive('heading', { level: 2 }) ? ' active' : ''}`} title="Heading" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleHeading({ level: 2 }).run() }}>H</button>
-                <button className={`secondary${editor.isActive('bulletList') ? ' active' : ''}`} title="Bulleted list" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleBulletList().run() }}>• List</button>
-                <button className={`secondary${editor.isActive('orderedList') ? ' active' : ''}`} title="Numbered list" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleOrderedList().run() }}>1. List</button>
-                <span className="fmt-sep" />
-                <button className="secondary" title="Insert table (3×3)"
-                  onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() }}>▦ Table</button>
-                {editor.isActive('table') && (
-                  <>
-                    <button className="secondary" title="Add column" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().addColumnAfter().run() }}>+Col</button>
-                    <button className="secondary" title="Add row" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().addRowAfter().run() }}>+Row</button>
-                    <button className="secondary" title="Delete column" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().deleteColumn().run() }}>−Col</button>
-                    <button className="secondary" title="Delete row" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().deleteRow().run() }}>−Row</button>
-                    <button className="secondary" title="Toggle header row" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().toggleHeaderRow().run() }}>Header</button>
-                    <button className="danger" title="Delete table" onMouseDown={(e) => { e.preventDefault(); editor.chain().focus().deleteTable().run() }}>Delete table</button>
-                  </>
-                )}
-              </span>
-            )}
+            {editor && !finalized && !preview && <EditorToolbar editor={editor} />}
             <span className="hint">clause-aware · bound values are chips</span>
             <span className="spacer" />
             <button className={`secondary${showOutline ? ' active' : ''}`} title="Toggle clause outline" onClick={() => setShowOutline((s) => !s)}>☰ Outline</button>

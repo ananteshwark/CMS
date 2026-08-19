@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
 import { StartContractModal } from '../components/StartContractOptions'
+
+// PDF.js is by far the largest thing on this page and only matters once
+// someone opens the original file, so it is fetched at that moment rather
+// than on every contract view.
+const PdfRiskOverlay = lazy(() => import('../components/PdfRiskOverlay'))
 
 // Split the document text into plain + highlighted segments for each flagged
 // (not-in-the-company's-favour) clause.
@@ -42,6 +47,7 @@ function ContractDocument({ srNo, contractLink }) {
   const [view, setView] = useState('risks')   // 'risks' | 'original'
   const [fileUrl, setFileUrl] = useState(null)
   const [tip, setTip] = useState(null)         // { reasons, clause_type, x, y }
+  const [activeRisk, setActiveRisk] = useState(null)
 
   const [reanalysing, setReanalysing] = useState(false)
 
@@ -74,6 +80,19 @@ function ContractDocument({ srNo, contractLink }) {
   const segs = data ? highlightSegments(data.text || '', flagged) : []
   const showTip = (e, f) => setTip({ reasons: f.reasons, clause_type: f.clause_type, x: e.clientX, y: e.clientY })
 
+  const isPdf = /\.pdf$/i.test(contractLink || '')
+  // The risk spans index the extracted text, which is not the text PDF.js reads
+  // off the page — so the overlay gets the quoted passage and finds it again.
+  // `id` is the index in `flagged`, not in this filtered list, so hovering an
+  // entry in the list below lights up the right box on the page.
+  const quotes = useMemo(() => flagged
+    .map((f, i) => ({
+      id: i, quote: (data?.text || '').slice(f.start, f.end),
+      clause_type: f.clause_type, reasons: f.reasons,
+      placeable: Number.isInteger(f.start) && Number.isInteger(f.end) && f.end > f.start,
+    }))
+    .filter((q) => q.placeable), [flagged, data])
+
   return (
     <div>
       <div className="toolbar" style={{ marginTop: 0 }}>
@@ -86,14 +105,49 @@ function ContractDocument({ srNo, contractLink }) {
             {reanalysing ? 'Analysing…' : '↻ Re-analyse'}
           </button>
         )}
-        <button className={`secondary${view === 'risks' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('risks')}>Risks</button>
+        <button className={`secondary${view === 'risks' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('risks')}>Extracted text</button>
         {contractLink && <button className={`secondary${view === 'original' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('original')}>Original file</button>}
       </div>
 
       {view === 'original' && contractLink && (
-        fileUrl
-          ? <iframe src={fileUrl} title="Original document" style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
-          : <p className="hint">Loading original file…</p>
+        !fileUrl ? <p className="hint">Loading original file…</p>
+          // A PDF is rendered here rather than handed to the browser's viewer,
+          // which gives us no page to draw on. Anything else (a Word file, a
+          // scan) still goes to the viewer — the flags stay on the extracted
+          // text for those.
+          : isPdf
+            ? <>
+                {quotes.length > 0 && (
+                  <p className="hint" style={{ marginTop: 0 }}>
+                    {quotes.length} flagged clause{quotes.length > 1 ? 's are' : ' is'} shaded on the pages below.
+                    Hover one for the reasons.
+                  </p>
+                )}
+                <Suspense fallback={<p className="hint">Loading document viewer…</p>}>
+                  <PdfRiskOverlay url={fileUrl} quotes={quotes} activeId={activeRisk} />
+                </Suspense>
+              </>
+            : <>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  Risk shading is drawn on PDFs. For this format, use “Extracted text” to see the
+                  flagged clauses in place.
+                </p>
+                <iframe src={fileUrl} title="Original document" style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
+              </>
+      )}
+
+      {view === 'original' && flagged.length > 0 && (
+        <div className="card" style={{ background: 'var(--risk-bg)', marginTop: 10 }}>
+          <strong>Clauses not in the company&apos;s favour ({flagged.length})</strong>
+          <ul style={{ margin: '6px 0 0' }}>
+            {flagged.map((f, i) => (
+              <li key={i} className="hint"
+                  onMouseEnter={() => setActiveRisk(i)} onMouseLeave={() => setActiveRisk(null)}>
+                <b>{f.clause_type}</b>: {f.reasons.join('; ')}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {view === 'risks' && (

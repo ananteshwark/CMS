@@ -392,6 +392,19 @@ class Contract(Base):
     tags: Mapped[list["Tag"]] = relationship(secondary="contract_tags")
     assignee: Mapped["User | None"] = relationship(foreign_keys=[assignee_id])
 
+    @property
+    def counterparty_name(self) -> str | None:
+        """The other side of the agreement.
+
+        `signing_entity` is *our* entity, not theirs. Several summaries and
+        listings used to read `signing_entity or vendor_name_raw`, which meant
+        the abstract introduced us as our own counterparty on every contract
+        where the internal entity was filled in — which is most of them. The
+        master vendor record wins over the raw name lifted from the document,
+        matching how the register itself resolves the name.
+        """
+        return (self.vendor.name if self.vendor else None) or self.vendor_name_raw
+
 
 # Many-to-many link between contracts and tags.
 contract_tags = Table(

@@ -28,7 +28,8 @@ def _money(contract: Contract) -> str | None:
 def key_terms(contract: Contract) -> list[dict]:
     """Deterministic key-terms card: the fields that matter at a glance."""
     pairs = [
-        ("Counterparty", contract.signing_entity or contract.vendor_name_raw),
+        ("Counterparty", contract.counterparty_name),
+        ("Internal entity", contract.signing_entity),
         ("Type", contract.contract_type),
         ("Service", contract.contract_service),
         ("Value", _money(contract)),
@@ -41,9 +42,11 @@ def key_terms(contract: Contract) -> list[dict]:
 
 
 def _fallback_summary(contract: Contract, terms: list[dict]) -> str:
-    who = contract.signing_entity or contract.vendor_name_raw or "the counterparty"
+    who = contract.counterparty_name or "the counterparty"
     kind = contract.contract_type or "agreement"
     bits = [f"This {kind} is with {who}"]
+    if contract.signing_entity:
+        bits[0] += f", on behalf of {contract.signing_entity}"
     if contract.contract_service:
         bits.append(f"for {contract.contract_service}")
     val = _money(contract)
@@ -97,7 +100,7 @@ def _index_text(contract: Contract) -> str:
     """Text fed to the embedding: the abstract + key facts + a slice of body."""
     parts = [contract.ai_summary or "",
              contract.contract_service or "", contract.service_summary or "",
-             contract.signing_entity or contract.vendor_name_raw or "",
+             contract.counterparty_name or "", contract.signing_entity or "",
              contract.contract_type or "",
              (contract.extracted_text or "")[:4000]]
     return "\n".join(p for p in parts if p)

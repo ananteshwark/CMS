@@ -227,3 +227,62 @@ class TestCounterpartyTemplate:
     def test_missing_document_is_a_404_not_a_crash(self, client, admin_headers):
         req = self._submit(client, admin_headers)
         assert client.get(f"/api/requests/{req['id']}/template", headers=admin_headers).status_code == 404
+
+
+class TestDraftDeletionReopensTheRequest:
+    """Converting a request stores the draft id, but nothing put the edge back:
+    deleting the draft left the request CONVERTED and pointing at a draft that
+    no longer existed, so it never returned to anyone's queue."""
+
+    def _converted(self, client, admin_headers):
+        r = client.post("/api/requests", headers=admin_headers, json={
+            "title": "MSA with Globex", "counterparty_name": "Globex",
+            "contract_type": "MSA",
+        }).json()
+        conv = client.post(f"/api/requests/{r['id']}/convert", headers=admin_headers)
+        assert conv.status_code == 200, conv.text
+        return r["id"], conv.json()["draft_id"]
+
+    def test_deleting_the_draft_returns_the_request_to_triage(self, client, admin_headers):
+        rid, draft_id = self._converted(client, admin_headers)
+
+        gone = client.delete(f"/api/authoring/drafts/{draft_id}", headers=admin_headers)
+        assert gone.status_code == 200, gone.text
+        assert gone.json()["requests_reopened"] == [rid]
+
+        req = next(x for x in client.get("/api/requests", headers=admin_headers).json()["requests"]
+                   if x["id"] == rid)
+        assert req["status"] == "IN_REVIEW"
+        assert req["draft_id"] is None
+
+    def test_the_request_can_then_be_converted_again(self, client, admin_headers):
+        rid, draft_id = self._converted(client, admin_headers)
+        client.delete(f"/api/authoring/drafts/{draft_id}", headers=admin_headers)
+
+        again = client.post(f"/api/requests/{rid}/convert", headers=admin_headers)
+        assert again.status_code == 200, again.text
+        assert again.json()["draft_id"] != draft_id
+        assert again.json()["request"]["status"] == "CONVERTED"
+
+    def test_restoring_the_draft_relinks_the_request(self, client, admin_headers):
+        rid, draft_id = self._converted(client, admin_headers)
+        client.delete(f"/api/authoring/drafts/{draft_id}", headers=admin_headers)
+
+        back = client.post(f"/api/authoring/drafts/{draft_id}/restore-deleted", headers=admin_headers)
+        assert back.status_code == 200, back.text
+        req = next(x for x in client.get("/api/requests", headers=admin_headers).json()["requests"]
+                   if x["id"] == rid)
+        assert req["status"] == "CONVERTED"
+        assert req["draft_id"] == draft_id
+
+    def test_restore_does_not_steal_a_request_converted_since(self, client, admin_headers):
+        """If the request was re-converted into a newer draft while the old one
+        sat in retention, restoring the old draft must not pull it back."""
+        rid, old_draft = self._converted(client, admin_headers)
+        client.delete(f"/api/authoring/drafts/{old_draft}", headers=admin_headers)
+        new_draft = client.post(f"/api/requests/{rid}/convert", headers=admin_headers).json()["draft_id"]
+
+        client.post(f"/api/authoring/drafts/{old_draft}/restore-deleted", headers=admin_headers)
+        req = next(x for x in client.get("/api/requests", headers=admin_headers).json()["requests"]
+                   if x["id"] == rid)
+        assert req["draft_id"] == new_draft

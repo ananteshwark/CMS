@@ -499,6 +499,10 @@ def restore_deleted_draft(draft_id: int, db: Session = Depends(get_db),
         raise HTTPException(404, "No deleted draft with that id")
     draft.deleted_at = None
     log_action(db, "contract_draft", draft.id, "RESTORE", user_id=user.id)
+    from ..services.request_linkage import on_draft_restored
+    for request_id in on_draft_restored(db, draft):
+        log_action(db, "contract_request", request_id, "CONVERT", user_id=user.id,
+                   new_value=f"draft #{draft.id} restored")
     db.commit()
     return _draft_out(draft, detail=True)
 
@@ -612,8 +616,15 @@ def delete_draft(draft_id: int, db: Session = Depends(get_db), user: User = Depe
                  "ledger is retained and the draft cannot be deleted.")
     draft.deleted_at = datetime.now(timezone.utc)
     log_action(db, "contract_draft", draft.id, "DELETE", user_id=user.id)
+    # A request that was converted into this draft must not be left pointing at
+    # it — see services/request_linkage.
+    from ..services.request_linkage import on_draft_deleted
+    unlinked = on_draft_deleted(db, draft)
+    for request_id in unlinked:
+        log_action(db, "contract_request", request_id, "UNCONVERT", user_id=user.id,
+                   new_value=f"draft #{draft.id} deleted")
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "requests_reopened": unlinked}
 
 
 # ---------------------------------------------------------------------------
