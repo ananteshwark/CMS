@@ -621,7 +621,7 @@ export default function ContractDetail() {
           <table className="grid">
             <tbody>
               <F label="Signing entity" value={c.signing_entity} />
-              <F label="Vendor" value={c.vendor_id ? <Link to={`/vendors/${c.vendor_id}`}>{c.vendor_name}</Link> : c.vendor_name} />
+              <F label="Counterparty" value={c.vendor_id ? <Link to={`/vendors/${c.vendor_id}`}>{c.vendor_name}</Link> : c.vendor_name} />
               <F label="Vendor address" value={c.vendor_address} />
               <F label="Start date" value={c.start_date} />
               <F label="End date" value={c.end_date} />
@@ -1003,7 +1003,7 @@ export default function ContractDetail() {
         </p>
         <table className="grid">
           <thead>
-            <tr><th>Type</th><th>#</th><th>Vendor</th><th>Start</th><th>End</th><th>Status</th><th></th></tr>
+            <tr><th>Type</th><th>#</th><th>Counterparty</th><th>Start</th><th>End</th><th>Status</th><th></th></tr>
           </thead>
           <tbody>
             {(group?.members || []).map((m) => (

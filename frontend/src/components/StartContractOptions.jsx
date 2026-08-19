@@ -147,7 +147,7 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
             <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
             {results.length > 0 && (
               <table className="grid" style={{ marginTop: 8 }}>
-                <thead><tr><th>#</th><th>Vendor</th><th>Service</th><th>Type</th><th /></tr></thead>
+                <thead><tr><th>#</th><th>Counterparty</th><th>Service</th><th>Type</th><th /></tr></thead>
                 <tbody>
                   {results.map((c) => (
                     <tr key={c.sr_no}>

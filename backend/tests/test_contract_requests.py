@@ -139,3 +139,91 @@ class TestConvertOffersEveryStartingPoint:
         client.post(f"/api/requests/{rid}/convert?origin=scratch", headers=admin_headers)
         again = client.post(f"/api/requests/{rid}/convert?origin=scratch", headers=admin_headers)
         assert again.status_code == 409
+
+
+class TestIntakeFields:
+    """What the requester already knows, asked once on the request rather than
+    chased during triage and re-keyed into the draft."""
+
+    def _submit(self, client, headers, **over):
+        body = {"title": "Radiology reporting", "contract_type": "MSA",
+                "counterparty_name": "Acme Radiology LLP", **over}
+        r = client.post("/api/requests", headers=headers, json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def test_every_field_round_trips(self, client, admin_headers):
+        out = self._submit(client, admin_headers,
+                           internal_entity="IKS Health Solutions Private Limited",
+                           purpose="Outsourced night-time reporting cover",
+                           counterparty_address="12 Marine Drive\nMumbai 400020",
+                           phi_shared=True, spoc_name="Priya Nair",
+                           start_date="2026-04-01", tenure="2 Years")
+        assert out["internal_entity"] == "IKS Health Solutions Private Limited"
+        assert out["purpose"].startswith("Outsourced")
+        assert "Marine Drive" in out["counterparty_address"]
+        assert out["phi_shared"] is True
+        assert out["spoc_name"] == "Priya Nair"
+        assert out["tenure"] == "2 Years"
+
+    def test_end_date_is_derived_from_the_tenure(self, client, admin_headers):
+        """The register treats end dates as inclusive, so two years from
+        1 April 2026 ends 31 March 2028 — the request must not disagree with the
+        contract it becomes."""
+        out = self._submit(client, admin_headers, start_date="2026-04-01", tenure="2 Years")
+        assert out["start_date"] == "2026-04-01"
+        assert out["end_date"] == "2028-03-31"
+
+    def test_an_explicit_end_date_is_not_overridden(self, client, admin_headers):
+        out = self._submit(client, admin_headers, start_date="2026-04-01",
+                           tenure="2 Years", end_date="2027-06-30")
+        assert out["end_date"] == "2027-06-30"
+
+    def test_spoc_defaults_to_the_person_raising_it(self, client, admin_headers):
+        out = self._submit(client, admin_headers)
+        assert out["spoc_name"], "the SPOC should default to the signed-in user"
+        assert out["spoc_name"] == "Test Admin"
+
+    def test_intake_detail_carries_into_the_draft(self, client, admin_headers):
+        out = self._submit(client, admin_headers,
+                           internal_entity="IKS Entity Ltd", purpose="Night reporting",
+                           counterparty_address="12 Marine Drive", phi_shared=True,
+                           start_date="2026-04-01", tenure="2 Years")
+        conv = client.post(f"/api/requests/{out['id']}/convert?origin=scratch", headers=admin_headers)
+        assert conv.status_code == 200, conv.text
+        fields = client.get(f"/api/authoring/drafts/{conv.json()['draft_id']}",
+                            headers=admin_headers).json()["fields"]
+        assert fields["signing_entity"] == "IKS Entity Ltd"
+        assert fields["vendor_address"] == "12 Marine Drive"
+        assert fields["service_summary"] == "Night reporting"
+        assert fields["phi_shared"] is True
+        assert fields["end_date"] == "2028-03-31"
+
+
+class TestCounterpartyTemplate:
+    def _submit(self, client, headers):
+        r = client.post("/api/requests", headers=headers,
+                        json={"title": "With their paper", "contract_type": "MSA"})
+        return r.json()
+
+    def test_attach_and_download(self, client, admin_headers):
+        req = self._submit(client, admin_headers)
+        body = b"%PDF-1.4 counterparty template"
+        up = client.post(f"/api/requests/{req['id']}/template", headers=admin_headers,
+                         files={"file": ("their-template.pdf", body, "application/pdf")})
+        assert up.status_code == 200, up.text
+        assert up.json()["template_filename"] == "their-template.pdf"
+
+        got = client.get(f"/api/requests/{req['id']}/template", headers=admin_headers)
+        assert got.status_code == 200
+        assert got.content == body
+
+    def test_executables_are_refused(self, client, admin_headers):
+        req = self._submit(client, admin_headers)
+        bad = client.post(f"/api/requests/{req['id']}/template", headers=admin_headers,
+                          files={"file": ("payload.exe", b"MZ", "application/octet-stream")})
+        assert bad.status_code == 415
+
+    def test_missing_document_is_a_404_not_a_crash(self, client, admin_headers):
+        req = self._submit(client, admin_headers)
+        assert client.get(f"/api/requests/{req['id']}/template", headers=admin_headers).status_code == 404

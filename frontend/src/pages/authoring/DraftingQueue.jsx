@@ -62,7 +62,7 @@ export default function DraftingQueue() {
       {error && <div className="error">{error}</div>}
       <table className="grid">
         <thead>
-          <tr><th>Title</th><th>Type</th><th>Vendor</th><th>Stage</th><th>Updated</th><th></th></tr>
+          <tr><th>Title</th><th>Type</th><th>Counterparty</th><th>Stage</th><th>Updated</th><th></th></tr>
         </thead>
         <tbody>
           {visible.map((d) => (

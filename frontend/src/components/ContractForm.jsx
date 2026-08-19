@@ -27,7 +27,7 @@ function _tenureToMonths(numStr, unit) {
   if (!n || n <= 0) return null
   return unit === 'Years' ? Math.round(n * 12) : Math.round(n)
 }
-function _monthsFromTenureStr(s) {
+export function monthsFromTenure(s) {
   const m = /(\d+(?:\.\d+)?)\s*(year|month)/i.exec(s || '')
   if (!m) return null
   return _tenureToMonths(m[1], /year/i.test(m[2]) ? 'Years' : 'Months')
@@ -38,7 +38,7 @@ function _formatMonths(total) {
   return `${total} Month${total !== 1 ? 's' : ''}`
 }
 // End date from start + N months (inclusive), as an ISO string.
-function endFromStartMonths(startISO, months) {
+export function endFromStartMonths(startISO, months) {
   const s = _parseISO(startISO)
   if (!s || !months) return null
   return _iso(_addDays(_addMonths(s, months), -1))
@@ -254,7 +254,7 @@ export default function ContractForm({
       if (start && f.end_date) {
         const t = tenureFromDates(start, f.end_date); if (t) next.contract_tenure = t
       } else if (start && f.contract_tenure) {
-        const end = endFromStartMonths(start, _monthsFromTenureStr(f.contract_tenure)); if (end) next.end_date = end
+        const end = endFromStartMonths(start, monthsFromTenure(f.contract_tenure)); if (end) next.end_date = end
       }
       return next
     })
@@ -293,7 +293,7 @@ export default function ContractForm({
         <span className="hint">Pick a predefined entity. To change an entity’s display name for every contract, rename it in Admin Settings → Internal entities (editing it here just re-points this contract to the chosen entity).</span>
       </Field>
 
-      <Field mandatory={mandatory} contract={contract} field="vendor_name_raw" label="Vendor" threshold={threshold}>
+      <Field mandatory={mandatory} contract={contract} field="vendor_name_raw" label="Counterparty" threshold={threshold}>
         <VendorPicker
           value={form.vendor_id}
           rawName={contract.vendor_name}

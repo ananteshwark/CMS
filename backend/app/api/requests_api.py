@@ -7,7 +7,7 @@ the request. Requesters see only their own requests; triagers see them all.
 """
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -48,6 +48,16 @@ class RequestIn(BaseModel):
     currency: str | None = "INR"
     needed_by: str | None = None      # ISO date
     priority: str | None = "normal"
+    # Intake detail — what the requester already knows, asked once here instead
+    # of being chased during triage.
+    internal_entity: str | None = None
+    purpose: str | None = None
+    counterparty_address: str | None = None
+    spoc_name: str | None = None      # defaults to the signed-in user
+    phi_shared: bool | None = None
+    start_date: str | None = None     # ISO date
+    end_date: str | None = None       # ISO date; derived from tenure when absent
+    tenure: str | None = None
 
 
 class RequestPatch(BaseModel):
@@ -65,6 +75,12 @@ def _out(r: ContractRequest) -> dict:
         "currency": r.currency,
         "needed_by": r.needed_by.isoformat() if r.needed_by else None,
         "priority": r.priority, "status": r.status.value,
+        "internal_entity": r.internal_entity, "purpose": r.purpose,
+        "counterparty_address": r.counterparty_address, "spoc_name": r.spoc_name,
+        "phi_shared": r.phi_shared, "tenure": r.tenure,
+        "start_date": r.start_date.isoformat() if r.start_date else None,
+        "end_date": r.end_date.isoformat() if r.end_date else None,
+        "template_filename": r.template_filename,
         "requested_by_id": r.requested_by_id,
         "requested_by_name": r.requested_by.name if r.requested_by else None,
         "assigned_to_id": r.assigned_to_id,
@@ -73,6 +89,20 @@ def _out(r: ContractRequest) -> dict:
         "created_at": r.created_at.isoformat() if r.created_at else None,
         "updated_at": r.updated_at.isoformat() if r.updated_at else None,
     }
+
+
+def _term(payload) -> dict:
+    """Start/end dates for a request, filling in the end from the tenure.
+
+    Uses the same derivation as the register, so a request saying "2 Years from
+    1 April" and the contract it becomes agree on when it ends rather than
+    differing by a day over who counts the last one.
+    """
+    from ..services.dates import derive_dates
+    start = _parse_date(payload.start_date)
+    end = _parse_date(payload.end_date)
+    start, end, _ = derive_dates(start, end, payload.tenure)
+    return {"start_date": start, "end_date": end}
 
 
 def _parse_date(s):
@@ -114,6 +144,14 @@ def create_request(payload: RequestIn, db: Session = Depends(get_db),
         needed_by=_parse_date(payload.needed_by),
         priority=payload.priority if payload.priority in ("low", "normal", "high") else "normal",
         status=RequestStatus.SUBMITTED, requested_by_id=user.id,
+        internal_entity=(payload.internal_entity or "").strip() or None,
+        purpose=(payload.purpose or "").strip() or None,
+        counterparty_address=(payload.counterparty_address or "").strip() or None,
+        # The SPOC is whoever is raising the request unless they name someone else.
+        spoc_name=(payload.spoc_name or "").strip() or user.name or user.email,
+        phi_shared=payload.phi_shared,
+        tenure=(payload.tenure or "").strip() or None,
+        **_term(payload),
     )
     db.add(req)
     db.flush()
@@ -263,6 +301,16 @@ def convert_request(request_id: int, origin: str | None = None,
         fields.setdefault("contract_value", req.estimated_value)
     fields.setdefault("currency", req.currency or "INR")
     fields.setdefault("contract_type", req.contract_type)
+    # Everything the requester already told us, so the author is not asked again.
+    for key, value in (("signing_entity", req.internal_entity),
+                       ("vendor_address", req.counterparty_address),
+                       ("service_summary", req.purpose),
+                       ("contract_tenure", req.tenure),
+                       ("start_date", req.start_date.isoformat() if req.start_date else None),
+                       ("end_date", req.end_date.isoformat() if req.end_date else None),
+                       ("phi_shared", req.phi_shared)):
+        if value not in (None, ""):
+            fields.setdefault(key, value)
     authoring.recompute_fields(fields)
     document = ((source.extracted_text and authoring.document_from_text(source.extracted_text))
                 if source is not None else None) \
@@ -290,6 +338,58 @@ def convert_request(request_id: int, origin: str | None = None,
                new_value=f"request #{req.id}: {req.title}")
     db.commit()
     return {"draft_id": draft.id, "request": _out(req)}
+
+
+@router.post("/{request_id}/template")
+def upload_request_template(request_id: int, file: UploadFile = File(...),
+                            db: Session = Depends(get_db),
+                            user: User = Depends(get_current_user)):
+    """Attach the counterparty's own template to a request.
+
+    Requesters often already have the other side's paper. Without somewhere to
+    put it, it gets emailed separately and re-attached later — or lost, and the
+    draft starts from a template nobody wanted.
+    """
+    from pathlib import Path
+
+    from ..config import settings
+    from ..services.upload_guard import DOC_EXTS, save_upload
+    req = db.get(ContractRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Request not found")
+    # The requester or a triager — nobody else needs to change someone's request.
+    if req.requested_by_id != user.id and not _can_triage(user):
+        raise HTTPException(403, "Only the requester or legal can attach a document")
+
+    dest_dir = Path(settings.ATTACHMENTS_DIR) / "requests" / str(req.id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(file.filename or "template").name
+    dest = dest_dir / safe_name
+    save_upload(file, dest, allowed_exts=DOC_EXTS)
+
+    req.template_filename = safe_name
+    req.template_path = str(dest.resolve())
+    log_action(db, "contract_request", req.id, "ATTACH_TEMPLATE", user_id=user.id, new_value=safe_name)
+    db.commit()
+    return _out(req)
+
+
+@router.get("/{request_id}/template")
+def download_request_template(request_id: int, db: Session = Depends(get_db),
+                              _: User = Depends(get_current_user)):
+    """The counterparty template attached to a request."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+    req = db.get(ContractRequest, request_id)
+    if req is None or not req.template_path:
+        raise HTTPException(404, "No document attached to this request")
+    path = Path(req.template_path)
+    if not path.exists():
+        raise HTTPException(404, "The attached document is no longer on disk")
+    media = ("application/pdf" if path.suffix.lower() == ".pdf"
+             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    return FileResponse(str(path), media_type=media, filename=req.template_filename or path.name)
 
 
 @router.post("/{request_id}/link-draft")

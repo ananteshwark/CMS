@@ -628,6 +628,22 @@ class ContractRequest(Base):
     assigned_to_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     draft_id: Mapped[int | None] = mapped_column(ForeignKey("contract_drafts.id"), nullable=True)
     decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Intake detail the requester can give up front, so triage and the resulting
+    # draft do not start by asking questions the requester already knew.
+    internal_entity: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
+    counterparty_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    spoc_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    phi_shared: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    tenure: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # A counterparty-supplied template, attached at request time rather than
+    # emailed around and re-attached later.
+    template_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    template_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

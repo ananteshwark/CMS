@@ -1054,7 +1054,7 @@ export default function AuthoringWorkspace() {
             <label>Signing Entity</label>
             <input id="fld-signing_entity" value={fields.signing_entity || ''} onChange={(e) => setField('signing_entity', e.target.value)} />
 
-            <label>Vendor</label>
+            <label>Counterparty</label>
             <div id="fld-vendor"><VendorPicker value={draft.vendor_id} rawName={fields.vendor} onPick={onVendor} onCreate={(name) => onVendor({ id: 'new', name })} /></div>
 
             <label>Department</label>
