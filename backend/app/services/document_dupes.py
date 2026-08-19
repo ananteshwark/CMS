@@ -71,8 +71,15 @@ def sketch(text: str) -> list[int]:
     return sorted(hashes)[:SKETCH_SIZE]
 
 
-def similarity(a: list[int] | None, b: list[int] | None) -> float:
-    """Estimated Jaccard overlap of two documents from their sketches."""
+def similarity(a, b) -> float:
+    """Estimated Jaccard overlap of two documents from their sketches.
+
+    Sketches are decoded on the way in: a database whose column was created as
+    TEXT hands back a JSON string, and `set("[123, 456]")` is a set of
+    characters, which then cannot be ordered against a set of integers.
+    """
+    from .json_compat import as_json
+    a, b = as_json(a, []), as_json(b, [])
     if not a or not b:
         return 0.0
     sa, sb = set(a), set(b)

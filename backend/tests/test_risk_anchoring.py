@@ -145,3 +145,34 @@ class TestAnalysisIsCached:
 
         out = client.get(f"/api/contracts/{sr}/clause-risk", headers=admin_headers).json()
         assert out["cached"] is False, "a changed document must not serve a stale analysis"
+
+
+class TestCachedAnalysisStoredAsText:
+    """Same upgrade hazard as the sketch column: a database whose clause_risk
+    column was created as TEXT returns a JSON string, and iterating it as a list
+    of dicts fails — a 500 on opening any contract with a cached analysis."""
+
+    def test_a_cached_analysis_stored_as_a_string_is_read_back(self, client, admin_headers):
+        import hashlib
+        import json
+        import uuid
+
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw=f"Txt-{uuid.uuid4().hex[:5]}", contract_type="MSA",
+                     status=ContractStatus.VALIDATED, extracted_text=DOC,
+                     raw_extracted={}, confidence={})
+        db.add(c); db.commit()
+        # Exactly what a TEXT column hands back.
+        c.clause_risk = json.dumps([{"clause_type": "Indemnity", "reasons": ["one-sided"],
+                                     "text": "x", "start": None, "end": None}])
+        c.clause_risk_hash = hashlib.sha256(DOC.encode()).hexdigest()
+        db.commit(); sr = c.sr_no; db.close()
+
+        out = client.get(f"/api/contracts/{sr}/clause-risk", headers=admin_headers)
+        assert out.status_code == 200, out.text
+        body = out.json()
+        assert body["cached"] is True
+        assert body["flagged"][0]["clause_type"] == "Indemnity"
+        assert body["unlocatable"] == 1

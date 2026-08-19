@@ -110,3 +110,69 @@ class TestValidationFlagsIt:
             db.close()
         assert original in hits, "the same document should be flagged"
         assert hits[original] >= SIMILARITY_THRESHOLD
+
+
+class TestColumnsCreatedAsText:
+    """A database upgraded by the first version of this migration has these
+    columns as TEXT, not JSON. Postgres then returns a *string* where a value
+    computed in the same process is a list, and comparing the two raised
+    TypeError from inside the validate endpoint — a 500 on Save & Validate.
+    Invisible on SQLite, where JSON is TEXT and the round-trip is identical.
+    """
+
+    def test_a_sketch_stored_as_a_json_string_still_compares(self):
+        import json
+        mine = sketch(BASE)
+        as_text = json.dumps(sketch(REFORMATTED))          # what the TEXT column returns
+        assert isinstance(as_text, str)
+        assert similarity(mine, as_text) >= SIMILARITY_THRESHOLD
+
+    def test_find_handles_string_sketches(self):
+        import json
+        hits = find_content_duplicates(
+            sketch(BASE),
+            [(1, json.dumps(sketch(UNRELATED))), (2, json.dumps(sketch(REFORMATTED)))],
+        )
+        assert [sr for sr, _ in hits] == [2]
+
+    def test_unparseable_content_is_ignored_not_raised(self):
+        assert similarity(sketch(BASE), "not json at all") == 0.0
+        assert similarity(sketch(BASE), None) == 0.0
+
+    def test_the_migration_declares_these_columns_as_json(self):
+        """The DDL was TEXT while the model said JSON, which is what created the
+        mismatch. Every other JSON column in this table is declared JSON."""
+        from app.migrations import _ADD_COLUMNS
+        ddl = {(t, c): d for t, c, d in _ADD_COLUMNS}
+        assert ddl[("contracts", "content_sketch")] == "JSON"
+        assert ddl[("contracts", "clause_risk")] == "JSON"
+
+
+class TestBackfill:
+    def test_contracts_validated_earlier_become_comparable(self, client, admin_headers):
+        """Without this the check finds nothing on an existing repository: every
+        contract predating the feature has no sketch, so there is nothing to
+        compare a new one against."""
+        import uuid
+
+        from app.api.contracts_api import _content_duplicate_hits
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus
+        db = SessionLocal()
+        old = Contract(vendor_name_raw=f"Old-{uuid.uuid4().hex[:5]}", contract_type="MSA",
+                       status=ContractStatus.VALIDATED, extracted_text=BASE,
+                       raw_extracted={}, confidence={})
+        incoming = Contract(vendor_name_raw=f"New-{uuid.uuid4().hex[:5]}", contract_type="MSA",
+                            status=ContractStatus.PENDING_VALIDATION, extracted_text=REFORMATTED,
+                            raw_extracted={}, confidence={})
+        db.add_all([old, incoming]); db.commit()
+        old_sr, new_sr = old.sr_no, incoming.sr_no
+        assert db.get(Contract, old_sr).content_sketch is None, "precondition: no sketch yet"
+
+        hits = _content_duplicate_hits(db, db.get(Contract, new_sr))
+        db.commit()
+        try:
+            assert old_sr in hits, "an existing contract must be backfilled and compared"
+            assert db.get(Contract, old_sr).content_sketch, "its sketch should now be stored"
+        finally:
+            db.close()

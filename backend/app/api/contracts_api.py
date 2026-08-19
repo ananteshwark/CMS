@@ -904,7 +904,8 @@ def contract_clause_risk(sr_no: int, refresh: bool = False, db: Session = Depend
     text = contract.extracted_text or ""
     fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
-    cached = contract.clause_risk if contract.clause_risk_hash == fingerprint else None
+    from ..services.json_compat import as_json
+    cached = as_json(contract.clause_risk) if contract.clause_risk_hash == fingerprint else None
     if cached is not None and not refresh:
         unlocatable = sum(1 for f in cached if f.get("start") is None)
         return {"text": text, "flagged": cached, "count": len(cached),
@@ -1467,6 +1468,11 @@ def suggest_department_endpoint(sr_no: int, db: Session = Depends(get_db), _: Us
     return result
 
 
+# How many older contracts get a sketch computed per validation. Bounded so one
+# validation never pays for the whole repository.
+_SKETCH_BACKFILL_BATCH = 200
+
+
 def _content_sketch(db: Session, contract: Contract) -> list[int]:
     """The contract's document sketch, computed and stored on first need."""
     from ..services.document_dupes import sketch, text_fingerprint
@@ -1486,10 +1492,32 @@ def _content_duplicate_hits(db: Session, contract: Contract) -> dict[int, float]
     the same document is ingested twice before anyone has typed anything, or
     when a field was mis-keyed. This compares the text instead.
     """
-    from ..services.document_dupes import find_content_duplicates
+    from ..services.document_dupes import find_content_duplicates, sketch, text_fingerprint
     mine = _content_sketch(db, contract)
     if not mine:
         return {}
+
+    # Contracts validated before this existed have no sketch, so there would be
+    # nothing to compare against and the check would quietly do nothing on an
+    # existing repository. Fill them in a batch at a time, oldest first, so the
+    # backfill completes over a few validations without any one of them paying
+    # for the whole repository.
+    pending = (
+        db.query(Contract)
+        .filter(Contract.status == ContractStatus.VALIDATED,
+                Contract.deleted_at.is_(None),
+                Contract.content_sketch.is_(None),
+                Contract.extracted_text.isnot(None))
+        .order_by(Contract.sr_no)
+        .limit(_SKETCH_BACKFILL_BATCH)
+        .all()
+    )
+    for row in pending:
+        row.content_sketch = sketch(row.extracted_text or "")
+        row.content_sketch_hash = text_fingerprint(row.extracted_text or "")
+    if pending:
+        db.flush()
+
     others = (
         db.query(Contract.sr_no, Contract.content_sketch)
         .filter(Contract.status == ContractStatus.VALIDATED,
