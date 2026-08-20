@@ -48,11 +48,16 @@ function ContractDocument({ srNo, contractLink }) {
   const [fileUrl, setFileUrl] = useState(null)
   const [tip, setTip] = useState(null)         // { reasons, clause_type, x, y }
   const [activeRisk, setActiveRisk] = useState(null)
+  // Set when our own PDF renderer cannot start. Risk shading is the
+  // enhancement; showing the contract is the point, so we hand the file to
+  // the browser's viewer instead of leaving an error and no document.
+  const [pdfRenderFailed, setPdfRenderFailed] = useState(false)
 
   const [reanalysing, setReanalysing] = useState(false)
 
   useEffect(() => {
     let alive = true
+    setPdfRenderFailed(false)
     api.get(`/contracts/${srNo}/clause-risk`).then((d) => { if (alive) setData(d) })
       .catch(() => { if (alive) setData({ text: '', flagged: [] }) })
     return () => { alive = false }
@@ -79,6 +84,13 @@ function ContractDocument({ srNo, contractLink }) {
   const flagged = data?.flagged || []
   const segs = data ? highlightSegments(data.text || '', flagged) : []
   const showTip = (e, f) => setTip({ reasons: f.reasons, clause_type: f.clause_type, x: e.clientX, y: e.clientY })
+
+  const onPdfUnavailable = useCallback((message) => {
+    // Logged, not shown as an error: the reader gets the document either way,
+    // and the console line is what makes a deployment problem diagnosable.
+    console.warn('PDF renderer unavailable, using the browser viewer:', message)
+    setPdfRenderFailed(true)
+  }, [])
 
   const isPdf = /\.pdf$/i.test(contractLink || '')
   // The risk spans index the extracted text, which is not the text PDF.js reads
@@ -115,7 +127,7 @@ function ContractDocument({ srNo, contractLink }) {
           // which gives us no page to draw on. Anything else (a Word file, a
           // scan) still goes to the viewer — the flags stay on the extracted
           // text for those.
-          : isPdf
+          : isPdf && !pdfRenderFailed
             ? <>
                 {quotes.length > 0 && (
                   <p className="hint" style={{ marginTop: 0 }}>
@@ -124,13 +136,15 @@ function ContractDocument({ srNo, contractLink }) {
                   </p>
                 )}
                 <Suspense fallback={<p className="hint">Loading document viewer…</p>}>
-                  <PdfRiskOverlay url={fileUrl} quotes={quotes} activeId={activeRisk} />
+                  <PdfRiskOverlay url={fileUrl} quotes={quotes} activeId={activeRisk}
+                    onUnavailable={onPdfUnavailable} />
                 </Suspense>
               </>
             : <>
                 <p className="hint" style={{ marginTop: 0 }}>
-                  Risk shading is drawn on PDFs. For this format, use “Extracted text” to see the
-                  flagged clauses in place.
+                  {pdfRenderFailed
+                    ? 'Showing the document in the browser’s viewer, which cannot be shaded. Use “Extracted text” to see the flagged clauses in place.'
+                    : 'Risk shading is drawn on PDFs. For this format, use “Extracted text” to see the flagged clauses in place.'}
                 </p>
                 <iframe src={fileUrl} title="Original document" style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
               </>

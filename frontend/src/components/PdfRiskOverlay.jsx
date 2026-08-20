@@ -1,10 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
-import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
 
 // The worker is bundled and served from our own origin — nothing is fetched
 // from a CDN, so this renders on an air-gapped server.
-pdfjs.GlobalWorkerOptions.workerSrc = workerSrc
+//
+// `?worker` rather than `?url` on purpose. Loading it by URL made the worker
+// the only `.mjs` file in the build, and nginx's stock mime.types has no entry
+// for that extension: it went out as application/octet-stream, and because we
+// send X-Content-Type-Options: nosniff the browser refused the module import —
+// "Failed to fetch dynamically imported module". Every other asset was fine,
+// being `.js`. Vite bundles this form as an ordinary worker script instead, so
+// the deployment no longer depends on the server knowing a MIME type it may
+// not have been told about.
+//
+// Constructed on first use rather than at import: a throw at module scope would
+// reject this lazily-imported chunk and take the whole contract page with it,
+// which is a poor trade for an optional overlay. Failing here just means the
+// caller shows the browser's own viewer.
+let workerPort = null
+
+function ensureWorker() {
+  if (workerPort === null) {
+    workerPort = new PdfWorker()
+    pdfjs.GlobalWorkerOptions.workerPort = workerPort
+  }
+  return workerPort
+}
 
 // Risk spans arrive as offsets into the *extracted* text, which is not the text
 // PDF.js reads off the page: the extractor and the renderer disagree about line
@@ -162,7 +184,12 @@ function Page({ pdf, pageNumber, quotes, width, onHover, activeId }) {
 // The extracted-text view already highlights every located risk, but that is a
 // transcription — people want to see the flag on the page they will actually be
 // signing. `quotes` are {id, quote, clause_type, reasons}.
-export default function PdfRiskOverlay({ url, quotes, activeId }) {
+//
+// `onUnavailable` fires when this renderer cannot run at all. Shading is the
+// enhancement; seeing the contract is the point, so the caller falls back to
+// the browser's own viewer rather than leaving the reader with an error and no
+// document.
+export default function PdfRiskOverlay({ url, quotes, activeId, onUnavailable }) {
   const [pdf, setPdf] = useState(null)
   const [error, setError] = useState(null)
   const [width, setWidth] = useState(760)
@@ -173,14 +200,29 @@ export default function PdfRiskOverlay({ url, quotes, activeId }) {
     let cancelled = false
     let doc = null
     setError(null); setPdf(null)
-    const task = pdfjs.getDocument({ url })
+    const fail = (e) => {
+      if (cancelled) return
+      const message = e?.message || String(e) || 'Could not read this PDF'
+      setError(message)
+      onUnavailable?.(message)
+    }
+    let task
+    try {
+      ensureWorker()
+      task = pdfjs.getDocument({ url })
+    } catch (e) {
+      // Worker construction and document setup both throw synchronously when
+      // the worker script cannot be loaded at all.
+      fail(e)
+      return undefined
+    }
     task.promise.then((d) => {
       doc = d
       if (cancelled) d.destroy()
       else setPdf(d)
-    }).catch((e) => { if (!cancelled) setError(e?.message || 'Could not read this PDF') })
+    }).catch(fail)
     return () => { cancelled = true; if (doc) doc.destroy(); task.destroy?.() }
-  }, [url])
+  }, [url, onUnavailable])
 
   // Fit the page to the pane, and keep fitting it as the pane changes size.
   useEffect(() => {
@@ -198,7 +240,7 @@ export default function PdfRiskOverlay({ url, quotes, activeId }) {
 
   return (
     <div ref={wrapRef} className="pdf-risk-wrap">
-      {error && <p className="hint">Could not render this PDF here ({error}). Use Download to open it.</p>}
+      {error && <p className="hint">Falling back to the browser viewer — {error}</p>}
       {!pdf && !error && <p className="hint">Rendering document…</p>}
       {pages.map((n) => (
         <Page key={n} pdf={pdf} pageNumber={n} quotes={quotes} width={width}
