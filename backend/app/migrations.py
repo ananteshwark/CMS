@@ -34,6 +34,7 @@ _ADD_COLUMNS = [
     ("contract_requests", "tenure", "VARCHAR(40)"),
     ("contract_requests", "template_filename", "VARCHAR(255)"),
     ("contract_requests", "template_path", "TEXT"),
+    ("ai_runs", "error", "TEXT"),
     ("contracts", "contract_type", "VARCHAR(80)"),
     ("contracts", "assignee_id", "INTEGER"),
     ("contracts", "reminders_snoozed_until", "DATE"),
@@ -163,6 +164,40 @@ def _create_vector_index() -> None:
         log.exception("pgvector migration failed")
 
 
+# Model names the provider has withdrawn, mapped to the current equivalent.
+# A saved setting outlives the model it names: the app keeps sending
+# "gemini-1.5-pro" long after Google removed the 1.5 series from the Gemini API,
+# and every call comes back 404. Since the old value cannot work, rewriting it
+# preserves nothing, and leaving it alone means the provider stays silently
+# broken until someone opens Settings and notices.
+_WITHDRAWN_MODELS = {
+    "gemini_model": {
+        "gemini-1.5-pro": "gemini-2.5-pro",
+        "gemini-1.5-pro-latest": "gemini-2.5-pro",
+        "gemini-1.5-flash": "gemini-2.5-flash",
+        "gemini-1.5-flash-latest": "gemini-2.5-flash",
+        "gemini-pro": "gemini-2.5-pro",
+    },
+}
+
+
+def _retire_withdrawn_models() -> None:
+    for key, replacements in _WITHDRAWN_MODELS.items():
+        for old, new in replacements.items():
+            try:
+                with engine.begin() as conn:
+                    res = conn.execute(
+                        text("UPDATE app_settings SET value = :new "
+                             "WHERE key = :key AND value = :old"),
+                        {"new": new, "key": key, "old": old},
+                    )
+                if res.rowcount:
+                    log.warning("Migration: %s was set to the withdrawn model %s; "
+                                "switched to %s", key, old, new)
+            except Exception:
+                log.exception("Migration failed retiring %s=%s", key, old)
+
+
 def run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
@@ -197,6 +232,9 @@ def run_migrations() -> None:
         _create_trgm_indexes(tables)
         if "contracts" in tables:
             _create_vector_index()
+
+    if "app_settings" in tables:
+        _retire_withdrawn_models()
 
     # New enum labels for the pre-existing userrole type (Postgres native enum).
     # ALTER TYPE ... ADD VALUE cannot run inside a transaction, so use autocommit.

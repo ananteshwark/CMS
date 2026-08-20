@@ -83,6 +83,25 @@ def email_test(payload: EmailTestRequest, db: Session = Depends(get_db), _: User
             "detail": "Dry-run mode is on — the email was logged, not sent." if dry_run else "Test email sent."}
 
 
+@router.post("/ai-test")
+def ai_test(db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Call the configured AI provider once and report what came back.
+
+    Every AI feature falls back silently when the provider fails, which is the
+    right behaviour for the feature and leaves an administrator with no way to
+    tell a wrong key from a retired model from a blocked network. This is the
+    equivalent of the "send test email" button for the model.
+    """
+    from ..services.ai_diagnostics import probe_provider
+
+    result = probe_provider(db)
+    log_action(db, "settings", 0, "AI_TEST", user_id=user.id,
+               new_value=f"{result['provider']}/{result['model']}: "
+                         f"{'ok' if result['ok'] else result['error']}"[:500])
+    db.commit()
+    return result
+
+
 @router.get("/system-status")
 def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Operational snapshot of the background services for the admin panel:

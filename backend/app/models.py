@@ -1219,6 +1219,11 @@ class AiRun(Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # citation check
+    # Why the model was not used, when it was not. `ai_used=False` alone cannot
+    # distinguish "AI is switched off" from "the key was rejected" from "the
+    # model no longer exists", which is the difference between working as
+    # designed and being broken.
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # The human verdict — the part that makes this an audit trail rather than a log.
     outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)  # accepted/rejected/edited
     outcome_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)

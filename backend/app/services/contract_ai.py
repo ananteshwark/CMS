@@ -85,8 +85,13 @@ def build_summary(db, contract: Contract) -> dict:
                 summary = llm_text(db, prompt, system="Reply with the paragraph only.",
                                    max_tokens=300).strip()
                 run["ai_used"] = True
-            except AIUnavailable:
+            except AIUnavailable as exc:
+                # Falling back is correct; falling back without a trace is how a
+                # broken API key goes unnoticed for weeks.
                 summary = None
+                run["error"] = str(exc)
+        else:
+            run["error"] = "AI enhancements are switched off or no key is configured"
         if not summary:
             summary = _fallback_summary(contract, terms)
         run["output"] = summary

@@ -70,7 +70,7 @@ DEFAULTS = {
     "openai_model": "gpt-4o",
     # Google Gemini API
     "gemini_api_key": "",
-    "gemini_model": "gemini-1.5-pro",
+    "gemini_model": "gemini-2.5-pro",
     # Custom / self-hosted OpenAI-compatible LLM (vLLM, Ollama, LM Studio,
     # LocalAI, text-generation-inference, …). Base URL points at the server's
     # OpenAI-compatible endpoint, e.g. http://localhost:8000/v1

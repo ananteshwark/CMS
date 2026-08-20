@@ -10,7 +10,9 @@ const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', '
 const MODEL_OPTIONS = {
   claude: ['claude-opus-4-8', 'claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'],
   openai: ['gpt-4o', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4.1-mini'],
-  gemini: ['gemini-1.5-pro', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-flash'],
+  // The 1.5 series was withdrawn from the Gemini API — offering it here only
+  // gets a 404 back at extraction time.
+  gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
 }
 
 // Admin Settings is split into tabs so each configuration area is uncluttered.
@@ -313,6 +315,8 @@ export default function SettingsPage() {
   const [resetFor, setResetFor] = useState(null)   // user object being password-reset
   const [resetPw, setResetPw] = useState('')
   const [emailTestTo, setEmailTestTo] = useState('')
+  const [aiTest, setAiTest] = useState(null)     // result of the last provider probe
+  const [aiTesting, setAiTesting] = useState(false)
   const [systemStatus, setSystemStatus] = useState(null)
   const [driveReport, setDriveReport] = useState(null)
   const [tags, setTags] = useState([])
@@ -491,6 +495,18 @@ export default function SettingsPage() {
       const res = await api.post('/settings/email-test', { to: emailTestTo })
       setMessage(res.detail || 'Test email sent')
     } catch (e) { setError(e.message) }
+  }
+
+  // The AI features fall back silently when the provider fails, which leaves an
+  // administrator unable to tell a bad key from a withdrawn model from a
+  // firewalled network. This asks the provider directly and shows its answer.
+  async function testAiProvider() {
+    setError(null); setAiTest(null); setAiTesting(true)
+    try {
+      setAiTest(await api.post('/settings/ai-test'))
+    } catch (e) {
+      setAiTest({ ok: false, provider: values.extraction_provider, model: '', error: e.message })
+    } finally { setAiTesting(false) }
   }
 
   async function createTag() {
@@ -912,6 +928,22 @@ export default function SettingsPage() {
           </>
         )}
         <p className="hint">API keys are stored server-side only and never returned to the browser.</p>
+
+        <div className="toolbar" style={{ marginTop: 6 }}>
+          <button className="secondary" disabled={aiTesting} onClick={testAiProvider}
+            title="Send one short prompt to the configured provider and report what comes back">
+            {aiTesting ? 'Testing…' : 'Test AI connection'}
+          </button>
+          <span className="hint">Save first — the test uses the stored settings.</span>
+        </div>
+        {aiTest && (
+          <div className={aiTest.ok ? 'success' : 'error'} style={{ marginTop: 6 }}>
+            <strong>{aiTest.ok ? '✓ Reached' : '✗ Failed'}: {aiTest.provider} / {aiTest.model || '(no model)'}</strong>
+            {aiTest.error && <div style={{ marginTop: 4, fontFamily: 'monospace', fontSize: 12, wordBreak: 'break-word' }}>{aiTest.error}</div>}
+            {aiTest.hint && <div style={{ marginTop: 4 }}>{aiTest.hint}</div>}
+            {aiTest.ok && aiTest.reply && <div className="hint" style={{ marginTop: 4 }}>Replied: “{aiTest.reply}”</div>}
+          </div>
+        )}
 
         <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
           <label>
