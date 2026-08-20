@@ -35,6 +35,7 @@ _ADD_COLUMNS = [
     ("contract_requests", "template_filename", "VARCHAR(255)"),
     ("contract_requests", "template_path", "TEXT"),
     ("ai_runs", "error", "TEXT"),
+    ("clause_versions", "original_text", "TEXT"),
     ("contracts", "contract_type", "VARCHAR(80)"),
     ("contracts", "assignee_id", "INTEGER"),
     ("contracts", "reminders_snoozed_until", "DATE"),

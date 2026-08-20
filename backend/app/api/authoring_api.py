@@ -1095,7 +1095,11 @@ def insert_clause(draft_id: int, payload: InsertClause, db: Session = Depends(ge
         if v is None or v.deleted_at is not None:
             raise HTTPException(404, "Clause version not found")
         clause_type = v.entry.clause_type
-        text = v.text
+        # Polished wording wins. Saving a polish now promotes it into `text`,
+        # but versions polished before that still carry it only in
+        # `polished_text` — inserting the un-polished original there would put
+        # wording into a contract that the author had already replaced.
+        text = v.polished_text or v.text
         v.usage_count = (v.usage_count or 0) + 1
     if not text:
         raise HTTPException(400, "Nothing to insert")
@@ -1144,9 +1148,10 @@ def swap_clause(draft_id: int, payload: SwapClause, db: Session = Depends(get_db
     if block.get("type") != "paragraph":
         raise HTTPException(400, "That block is not a clause paragraph")
     old_text = "".join(t.get("text", "") for t in (block.get("content") or []) if t.get("type") == "text")
+    new_text = v.polished_text or v.text   # see insert_clause: polished wording wins
     new_block = {
         **block,
-        "content": [{"type": "text", "text": v.text}],
+        "content": [{"type": "text", "text": new_text}],
         "attrs": {**(block.get("attrs") or {}), "clauseVersionId": v.id, "clauseType": v.entry.clause_type},
     }
     content[payload.block_index] = new_block
@@ -1157,7 +1162,7 @@ def swap_clause(draft_id: int, payload: SwapClause, db: Session = Depends(get_db
     _snapshot(db, draft, user.id, note=f"swap clause: {v.entry.clause_type} → {v.label}")
     log_action(db, "contract_draft", draft.id, "SWAP_CLAUSE", user_id=user.id, new_value=v.entry.clause_type)
     db.commit()
-    return {"draft": _draft_out(draft, detail=True), "old_text": old_text, "new_text": v.text}
+    return {"draft": _draft_out(draft, detail=True), "old_text": old_text, "new_text": new_text}
 
 
 def _renumber_sections(content: list[dict]) -> list[dict]:

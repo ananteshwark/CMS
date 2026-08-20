@@ -1063,6 +1063,11 @@ class ClauseVersion(Base):
     normalized: Mapped[str | None] = mapped_column(Text, nullable=True)  # for similarity matching
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)     # plain-language difference
     polished_text: Mapped[str | None] = mapped_column(Text, nullable=True)  # AI-enhanced, author-editable
+    # The wording as first learned from a real contract, kept when an author
+    # promotes polished wording over it. `text` is what the library *serves*;
+    # this is what it was before anyone edited it, so a promotion is reversible
+    # and the provenance of a learned clause is not lost.
+    original_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_curated: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # in the top-N curated set
     curated_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)      # 1..N by usage
     # Playbook tier for negotiation: preferred 'standard' wording, acceptable
