@@ -52,6 +52,7 @@ function ContractDocument({ srNo, contractLink }) {
   // enhancement; showing the contract is the point, so we hand the file to
   // the browser's viewer instead of leaving an error and no document.
   const [pdfRenderFailed, setPdfRenderFailed] = useState(false)
+  const [fileError, setFileError] = useState(null)
 
   const [reanalysing, setReanalysing] = useState(false)
 
@@ -73,13 +74,35 @@ function ContractDocument({ srNo, contractLink }) {
   }
 
   // Load the original file (with auth) only when the user switches to it.
+  //
+  // `fileUrl` must NOT be a dependency. It used to be, and the cleanup revokes
+  // the object URL: setting it re-ran the effect, whose cleanup then revoked
+  // the URL that had just been handed to the viewer, in the same tick. Whether
+  // the document appeared came down to whether the consumer had already started
+  // reading the blob. An <iframe src> usually won that race; PDF.js, which
+  // fetches only after its worker has started, reliably lost it — the file
+  // stopped opening at all.
   useEffect(() => {
-    let url = null
-    if (view === 'original' && contractLink && !fileUrl) {
-      api.blobUrl(`/contracts/${srNo}/file`).then(({ url: u }) => { url = u; setFileUrl(u) }).catch(() => {})
+    if (view !== 'original' || !contractLink) return undefined
+    let cancelled = false
+    let objectUrl = null
+    setFileError(null)
+    api.blobUrl(`/contracts/${srNo}/file`)
+      .then(({ url }) => {
+        if (cancelled) { URL.revokeObjectURL(url); return }
+        objectUrl = url
+        setFileUrl(url)
+      })
+      // Swallowing this left "Loading original file…" on screen forever when
+      // the document was genuinely missing from disk. The server says exactly
+      // what is wrong; show it.
+      .catch((e) => { if (!cancelled) setFileError(e?.message || 'Could not load the document') })
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      setFileUrl(null)
     }
-    return () => { if (url) URL.revokeObjectURL(url) }
-  }, [view, contractLink, srNo, fileUrl])
+  }, [view, contractLink, srNo])
 
   const flagged = data?.flagged || []
   const segs = data ? highlightSegments(data.text || '', flagged) : []
@@ -122,7 +145,17 @@ function ContractDocument({ srNo, contractLink }) {
       </div>
 
       {view === 'original' && contractLink && (
-        !fileUrl ? <p className="hint">Loading original file…</p>
+        fileError ? (
+          <div className="error">
+            {fileError}
+            <div className="hint" style={{ marginTop: 4 }}>
+              The register still has a path for this contract, but nothing is there. Re-upload the
+              document, or use “Extracted text” — the text and the risk flags are stored separately
+              and are unaffected.
+            </div>
+          </div>
+        )
+          : !fileUrl ? <p className="hint">Loading original file…</p>
           // A PDF is rendered here rather than handed to the browser's viewer,
           // which gives us no page to draw on. Anything else (a Word file, a
           // scan) still goes to the viewer — the flags stay on the extracted
