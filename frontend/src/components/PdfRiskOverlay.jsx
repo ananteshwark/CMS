@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
 
@@ -37,17 +37,42 @@ function ensureWorker() {
 // whitespace-normalized quote, then its longest distinctive fragment. Anything
 // that still cannot be placed is reported rather than silently dropped, exactly
 // as the extracted-text view does.
-const MIN_FRAGMENT_CHARS = 24
+// The two extractors disagree in small, predictable ways. Measured on a plain
+// generated contract, pypdf produced "vendor's" where PDF.js produced
+// "vendor’s" — one curly apostrophe, and an exact match over a whole clause is
+// lost. Real documents add ligatures, non-breaking spaces and dash variants.
+// Folding these to their plain equivalents removes most of the disagreement
+// before matching.
+//
+// Every fold must keep the character map aligned, so a substitution that
+// lengthens the text (the ﬁ ligature becoming two characters) records one map
+// entry per output character. See pageIndex.
+const FOLD = {
+  '\u2018': "'", '\u2019': "'", '\u201A': "'", '\u201B': "'", '\u02BC': "'",
+  '\u201C': '"', '\u201D': '"', '\u201E': '"', '\u2033': '"',
+  '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-',
+  '\u2015': '-', '\u2212': '-',
+  '\u00A0': ' ', '\u2007': ' ', '\u202F': ' ', '\u200B': '',
+  '\uFB00': 'ff', '\uFB01': 'fi', '\uFB02': 'fl', '\uFB03': 'ffi', '\uFB04': 'ffl',
+  '\u2026': '...',
+}
 
-function normalize(s) {
-  return (s || '').replace(/\s+/g, ' ').trim().toLowerCase()
+export function fold(ch) {
+  const mapped = FOLD[ch]
+  return mapped === undefined ? ch.toLowerCase() : mapped
+}
+
+export function normalize(s) {
+  let out = ''
+  for (const ch of (s || '')) out += /\s/.test(ch) ? ' ' : fold(ch)
+  return out.replace(/\s+/g, ' ').trim()
 }
 
 // Concatenate a page's text items into one normalized string, remembering which
 // item (and which offset inside it) each character came from.
-function pageIndex(items) {
+export function pageIndex(items) {
   let text = ''
-  const map = []                       // map[i] = { item, offset } for text[i]
+  const map = []                       // map[i] = { itemIndex, offset } for text[i]
   let lastWasSpace = true
   items.forEach((item, itemIndex) => {
     const raw = item.str || ''
@@ -57,7 +82,12 @@ function pageIndex(items) {
         if (lastWasSpace) continue
         text += ' '; map.push({ itemIndex, offset: k }); lastWasSpace = true
       } else {
-        text += ch.toLowerCase(); map.push({ itemIndex, offset: k }); lastWasSpace = false
+        const folded = fold(ch)
+        // One map entry per emitted character keeps map.length === text.length
+        // even when a ligature expands.
+        for (const _ of folded) map.push({ itemIndex, offset: k })
+        text += folded
+        if (folded) lastWasSpace = false
       }
     }
     // PDF.js marks a line break with hasEOL rather than a newline character.
@@ -68,32 +98,58 @@ function pageIndex(items) {
   return { text, map }
 }
 
-// The longest run of the quote that is distinctive enough to search for on its
-// own — used when the whole quote does not survive the round trip through two
-// different text extractors.
-function longestFragment(needle) {
-  const parts = needle.split(/[.;:]\s+/).filter((p) => p.length >= MIN_FRAGMENT_CHARS)
-  if (!parts.length) return null
-  return parts.reduce((a, b) => (b.length > a.length ? b : a))
+// Words per anchor when the whole quote cannot be found in one piece. Short
+// enough to survive a stray character, long enough not to match by accident.
+const ANCHOR_WORDS = 6
+const MIN_ANCHOR_CHARS = 18
+// Anchors closer than this are one highlight; the gap is the text between them
+// that failed to match, and shading it keeps the clause visually whole.
+const MERGE_GAP = 80
+
+function mergeRanges(ranges) {
+  if (!ranges.length) return []
+  const sorted = [...ranges].sort((a, b) => a.start - b.start)
+  const out = [sorted[0]]
+  for (const r of sorted.slice(1)) {
+    const last = out[out.length - 1]
+    if (r.start - last.end <= MERGE_GAP) last.end = Math.max(last.end, r.end)
+    else out.push({ ...r })
+  }
+  return out
 }
 
-function findRange(haystack, quote) {
+// Every part of the quote that can be located on this page.
+//
+// This used to return a single range and give up entirely if the clause could
+// not be matched in one piece — so one mismatched character anywhere in a
+// clause meant no highlight at all for it. Matching a sequence of short runs
+// instead degrades gracefully: the parts that are found still get shaded.
+export function findRanges(haystack, quote) {
   const needle = normalize(quote)
-  if (needle.length < 8) return null
-  let at = haystack.indexOf(needle)
-  if (at >= 0) return { start: at, end: at + needle.length }
-  const frag = longestFragment(needle)
-  if (frag) {
-    at = haystack.indexOf(frag)
-    if (at >= 0) return { start: at, end: at + frag.length }
+  if (needle.length < 8) return []
+  const whole = haystack.indexOf(needle)
+  if (whole >= 0) return [{ start: whole, end: whole + needle.length }]
+
+  const words = needle.split(' ').filter(Boolean)
+  const hits = []
+  let from = 0
+  for (let i = 0; i < words.length; i += ANCHOR_WORDS) {
+    const run = words.slice(i, i + ANCHOR_WORDS).join(' ')
+    if (run.length < MIN_ANCHOR_CHARS) continue
+    // Anchors are searched in order, so a repeated phrase cannot drag the
+    // highlight backwards into an earlier part of the page.
+    const at = haystack.indexOf(run, from)
+    if (at < 0) continue
+    hits.push({ start: at, end: at + run.length })
+    from = at + run.length
   }
-  return null
+  return mergeRanges(hits)
 }
 
 // Turn a character range into one rectangle per text item it covers. Splitting
 // per item is what keeps a highlight that wraps across lines or columns from
 // being drawn as one box swallowing everything between them.
-function rangeToRects(range, index, items, viewport) {
+export function rangeToRects(range, index, items, viewport) {
   const touched = new Map()
   for (let i = range.start; i < range.end && i < index.map.length; i++) {
     const { itemIndex } = index.map[i]
@@ -118,7 +174,7 @@ function rangeToRects(range, index, items, viewport) {
   return rects
 }
 
-function Page({ pdf, pageNumber, quotes, width, onHover, activeId }) {
+function Page({ pdf, pageNumber, quotes, width, onHover, activeId, onPageMatched }) {
   const canvasRef = useRef(null)
   const [boxes, setBoxes] = useState([])
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -152,17 +208,23 @@ function Page({ pdf, pageNumber, quotes, width, onHover, activeId }) {
       if (cancelled) return
       const index = pageIndex(content.items)
       const found = []
+      const placed = new Set()
       for (const q of quotes) {
-        const range = findRange(index.text, q.quote)
-        if (!range) continue
-        for (const r of rangeToRects(range, index, content.items, viewport)) {
-          found.push({ ...r, risk: q })
+        for (const range of findRanges(index.text, q.quote)) {
+          placed.add(q.id)
+          for (const r of rangeToRects(range, index, content.items, viewport)) {
+            found.push({ ...r, risk: q })
+          }
         }
       }
       setBoxes(found)
+      // Reported upward so the page can say how many risks it could place, and
+      // whether the PDF carries a text layer at all — a scan carries none, and
+      // no amount of matching will shade it.
+      onPageMatched?.({ page: pageNumber, placed, hasText: index.text.length > 0 })
     })()
     return () => { cancelled = true; if (task) task.cancel() }
-  }, [pdf, pageNumber, quotes, width])
+  }, [pdf, pageNumber, quotes, width, onPageMatched])
 
   return (
     <div className="pdf-page" style={{ width: size.width || width, height: size.height || undefined }}>
@@ -194,7 +256,26 @@ export default function PdfRiskOverlay({ url, quotes, activeId, onUnavailable })
   const [error, setError] = useState(null)
   const [width, setWidth] = useState(760)
   const [tip, setTip] = useState(null)
+  // Which risks were actually placed, and whether any page had a text layer.
+  // Silence about this was the whole problem: a scanned contract renders
+  // perfectly and shades nothing, and there was no way to tell that from the
+  // feature being broken.
+  const [coverage, setCoverage] = useState({ placed: new Set(), textPages: 0, pages: 0 })
   const wrapRef = useRef(null)
+
+  const onPageMatched = useCallback(({ placed, hasText }) => {
+    setCoverage((prev) => {
+      const merged = new Set(prev.placed)
+      placed.forEach((id) => merged.add(id))
+      return {
+        placed: merged,
+        textPages: prev.textPages + (hasText ? 1 : 0),
+        pages: prev.pages + 1,
+      }
+    })
+  }, [])
+
+  useEffect(() => { setCoverage({ placed: new Set(), textPages: 0, pages: 0 }) }, [url, quotes])
 
   useEffect(() => {
     let cancelled = false
@@ -238,13 +319,33 @@ export default function PdfRiskOverlay({ url, quotes, activeId, onUnavailable })
 
   const pages = useMemo(() => (pdf ? Array.from({ length: pdf.numPages }, (_, i) => i + 1) : []), [pdf])
 
+  // Only meaningful once every page has reported.
+  const scanned = coverage.pages > 0 && coverage.pages === pages.length && coverage.textPages === 0
+  const unplaced = coverage.pages === pages.length && pages.length > 0
+    ? quotes.filter((q) => !coverage.placed.has(q.id))
+    : []
+
   return (
     <div ref={wrapRef} className="pdf-risk-wrap">
       {error && <p className="hint">Falling back to the browser viewer — {error}</p>}
       {!pdf && !error && <p className="hint">Rendering document…</p>}
+      {scanned && quotes.length > 0 && (
+        <p className="hint" style={{ margin: 0 }}>
+          This PDF has no text layer — it is a scan, so there is nothing on the page to shade.
+          The flags are listed below and shown in place under “Extracted text”, which uses the
+          text read by OCR.
+        </p>
+      )}
+      {!scanned && unplaced.length > 0 && (
+        <p className="hint" style={{ margin: 0 }}>
+          {unplaced.length} of {quotes.length} flagged clause{quotes.length > 1 ? 's' : ''} could not
+          be located on the page ({unplaced.map((q) => q.clause_type).join(', ')}) — the wording in
+          the file differs too much from the extracted text. They are listed below.
+        </p>
+      )}
       {pages.map((n) => (
         <Page key={n} pdf={pdf} pageNumber={n} quotes={quotes} width={width}
-          activeId={activeId} onHover={setTip} />
+          activeId={activeId} onHover={setTip} onPageMatched={onPageMatched} />
       ))}
       {tip && (
         <div className="risk-tip" style={{ left: Math.min(tip.x + 14, window.innerWidth - 320), top: tip.y + 16 }}>
