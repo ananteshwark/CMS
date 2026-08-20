@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 
 // Google-Docs-style review inbox: every request you're tagged in, the section in
@@ -136,9 +136,15 @@ function SuggestionDiff({ r }) {
   )
 }
 
-function ReviewCard({ r, mine, onChange }) {
+function ReviewCard({ r, mine, onChange, focused }) {
   const [busy, setBusy] = useState(false)
   const [ctx, setCtx] = useState(false)
+  const ref = useRef(null)
+  // Notification links carry ?request=<id>. Without this the recipient
+  // lands on every thread they are tagged in and has to find theirs.
+  useEffect(() => {
+    if (focused && ref.current) ref.current.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [focused])
   async function act(kind) {
     setBusy(true)
     try { await api.post(`/authoring/review-requests/${r.id}/${kind}`); onChange() }
@@ -149,7 +155,7 @@ function ReviewCard({ r, mine, onChange }) {
   const canDecideSuggestion = isAuthor && r.status === 'reviewed' && r.suggested_text && open
 
   return (
-    <div className="review-card">
+    <div className={`review-card${focused ? ' focused' : ''}`} ref={ref}>
       <div className="toolbar" style={{ margin: 0 }}>
         <Link to={`/authoring/drafts/${r.draft_id}`}><strong>{r.draft_title || `Draft #${r.draft_id}`}</strong></Link>
         <StatusBadge r={r} />
@@ -207,6 +213,8 @@ function ReviewCard({ r, mine, onChange }) {
 export default function Reviews() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  const [params] = useSearchParams()
+  const focusId = Number(params.get('request')) || null
   const load = useCallback(() => {
     api.get('/authoring/my-reviews').then(setData).catch((e) => setError(e.message))
   }, [])
@@ -218,6 +226,9 @@ export default function Reviews() {
   const reviewer = data.as_reviewer || []
   const author = data.as_author || []
   const pending = reviewer.filter((r) => r.status === 'pending').length
+  // A link can outlive its thread — cancelled, or the draft deleted. Say so
+  // rather than dropping the reader on an unexplained list.
+  const missing = focusId && ![...reviewer, ...author].some((r) => r.id === focusId)
 
   return (
     <div>
@@ -227,16 +238,22 @@ export default function Reviews() {
         the author replies, resolves, or accepts — accepting merges the suggestion into the draft.
       </p>
 
+      {missing && (
+        <div className="error">
+          That review is no longer available — it may have been cancelled, or the draft removed.
+        </div>
+      )}
+
       <div className="card">
         <h3>Assigned to me {pending > 0 && <span className="badge warn">{pending} to review</span>}</h3>
         {reviewer.length === 0 && <p className="hint">Nothing assigned to you.</p>}
-        {reviewer.map((r) => <ReviewCard key={r.id} r={r} mine onChange={load} />)}
+        {reviewer.map((r) => <ReviewCard key={r.id} r={r} mine onChange={load} focused={r.id === focusId} />)}
       </div>
 
       <div className="card">
         <h3>My review requests</h3>
         {author.length === 0 && <p className="hint">You haven’t requested any reviews.</p>}
-        {author.map((r) => <ReviewCard key={r.id} r={r} mine={false} onChange={load} />)}
+        {author.map((r) => <ReviewCard key={r.id} r={r} mine={false} onChange={load} focused={r.id === focusId} />)}
       </div>
     </div>
   )

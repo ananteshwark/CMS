@@ -193,6 +193,79 @@ class TestInternalReviewGate:
         assert "Review requested" in subject
 
 
+class TestReviewLinksLandOnTheReviewsPage:
+    """The review emails and notifications used to point at the authoring
+    workspace. Everything a review needs — replying, suggesting, approving,
+    accepting — is on the Reviews page, and a reviewer dropped into the full
+    editor had no indication of what they had been asked to look at."""
+
+    def _capture(self, monkeypatch):
+        sent = []
+        from app.services import notifications as N
+
+        class _Cap:
+            def send(self, to, subject, body, cc=None):
+                sent.append((to, subject, body))
+        monkeypatch.setitem(N.CHANNELS, "email", _Cap())
+        return sent
+
+    def _request_review(self, client, admin_headers):
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        reviewers = [r for r in reviewers if r["email"] == "admin@example.com"] or reviewers
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [reviewers[0]["id"]], "excerpt": "Indemnity"}).json()
+        return d, rr["requests"][0]["id"]
+
+    def test_the_request_email_links_to_the_reviewers_own_thread(self, client, admin_headers, monkeypatch):
+        sent = self._capture(monkeypatch)
+        _d, req_id = self._request_review(client, admin_headers)
+        body = sent[0][2]
+        assert f"/reviews?request={req_id}" in body
+        assert "/authoring/drafts/" not in body
+
+    def test_the_request_notification_links_to_the_reviews_page(self, client, admin_headers):
+        _d, req_id = self._request_review(client, admin_headers)
+        rows = client.get("/api/notifications", headers=admin_headers).json()
+        mine = [n for n in rows if n["type"] == "review_request"]
+        assert mine, "no review_request notification was created"
+        assert mine[0]["link"] == f"/reviews?request={req_id}"
+
+    def test_the_completion_email_takes_the_author_to_the_review(self, client, admin_headers, monkeypatch):
+        """The author's next step — accept, reject, resolve — is on the Reviews
+        page too."""
+        _d, req_id = self._request_review(client, admin_headers)
+        sent = self._capture(monkeypatch)
+        done = client.post(f"/api/authoring/review-requests/{req_id}/complete", headers=admin_headers,
+                           json={"outcome": "changes_requested", "comment": "net-30 not net-60"})
+        assert done.status_code == 200, done.text
+        assert sent, "no completion email was sent"
+        body = sent[0][2]
+        assert f"/reviews?request={req_id}" in body
+        assert "/authoring/drafts/" not in body
+
+    def test_each_reviewer_gets_their_own_thread(self, client, admin_headers, monkeypatch):
+        """Two reviewers on one draft are two separate threads; sending both the
+        same link would put one reviewer on the other's review."""
+        client.post("/api/auth/users", headers=admin_headers, json={
+            "email": "legal-rev@example.com", "name": "Legal Rev",
+            "password": "password123", "roles": ["LEGAL"]})
+        reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        ids = [r["id"] for r in reviewers][:2]
+        assert len(ids) == 2, "need two eligible reviewers"
+
+        sent = self._capture(monkeypatch)
+        d = client.post("/api/authoring/drafts", headers=admin_headers,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": ids, "excerpt": "Liability"}).json()
+        req_ids = sorted(r["id"] for r in rr["requests"])
+        assert len(sent) == 2
+        linked = sorted(int(b.split("/reviews?request=")[1].split('"')[0]) for _to, _s, b in sent)
+        assert linked == req_ids
+
+
 class TestVersionCompare:
     def test_compare_version_to_current(self, client, admin_headers):
         d = client.post("/api/authoring/drafts", headers=admin_headers,

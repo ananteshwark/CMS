@@ -1327,6 +1327,21 @@ def set_internal_review(draft_id: int, reviewed: bool = True,
 REVIEWER_ROLES = (UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.LEGAL, UserRole.APPROVER)
 
 
+def _review_link(request_id: int) -> str:
+    """Where a review notification should land.
+
+    These all used to point at the authoring workspace, which is the wrong
+    destination for a review: replying in the thread, suggesting a change,
+    approving, and accepting or rejecting a suggestion all live on the Reviews
+    page. A reviewer following the link arrived in the full editor with no
+    indication of what they had been asked to look at.
+
+    The request id is carried through so the recipient lands on their own
+    thread rather than a list of everything they are tagged in.
+    """
+    return f"/reviews?request={request_id}"
+
+
 def _email(to: list[str], subject: str, html: str) -> None:
     """Best-effort email via the configured SMTP channel (same path as test mail);
     never lets a mail failure break the request."""
@@ -1401,7 +1416,9 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
             excerpt=excerpt, note=note, status="pending", requested_at=utcnow(),
         )
         db.add(req)
-        created.append(reviewer)
+        # The request itself is carried alongside the reviewer: each one gets a
+        # link to their own thread, which needs the row's id.
+        created.append((reviewer, req))
     if not created:
         raise HTTPException(400, "None of the selected users are eligible reviewers (need Legal/Approver/Admin).")
 
@@ -1409,26 +1426,29 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
         draft.status = DraftStatus.INTERNAL_REVIEW
     db.flush()
     from ..config import settings
-    url = f"{settings.APP_BASE_URL}/authoring/drafts/{draft.id}"
     section_html = (
         f"<p><b>Section under review:</b></p><blockquote>{excerpt}</blockquote>"
         if excerpt else "<p>The whole draft is under review.</p>"
     )
     note_html = f"<p><b>Note from {user.name}:</b> {note}</p>" if note else ""
-    body = (
+    intro = (
         f"<p>Hi,</p><p><b>{user.name}</b> has asked you to review the contract "
         f"draft <b>“{draft.title}”</b>.</p>{section_html}{note_html}"
-        f"<p><a href=\"{url}\">Open the draft to review</a></p>"
-        f"<p style=\"color:#888;font-size:12px\">Contract Management System</p>"
     )
-    for reviewer in created:
+    outro = "<p style=\"color:#888;font-size:12px\">Contract Management System</p>"
+    for reviewer, req in created:
+        # Each reviewer gets a link to their own thread, so the body is built
+        # per recipient rather than shared.
+        link = _review_link(req.id)
         create_notification(
             db, reviewer.id, "review_request",
             f"You’ve been asked to review “{draft.title}”"
             + (f" — “{excerpt[:60]}…”" if excerpt else ""),
-            link=f"/authoring/drafts/{draft.id}",
+            link=link,
         )
-        _email([reviewer.email], f"Review requested: {draft.title}", body)
+        url = f"{settings.APP_BASE_URL}{link}"
+        _email([reviewer.email], f"Review requested: {draft.title}",
+               f"{intro}<p><a href=\"{url}\">Open your review</a></p>{outro}")
     log_action(db, "contract_draft", draft.id, "REVIEW_REQUESTED", user_id=user.id,
                new_value=f"{len(created)} reviewer(s)")
     db.commit()
@@ -1461,17 +1481,19 @@ def complete_review_request(request_id: int, payload: dict, db: Session = Depend
         create_notification(
             db, req.requested_by_id, "review_done",
             f"{user.name} {verb} a section of “{draft.title if draft else 'a draft'}”",
-            link=f"/authoring/drafts/{req.draft_id}",
+            link=_review_link(req.id),
         )
         requester = db.get(User, req.requested_by_id)
         if requester is not None:
             from ..config import settings
-            url = f"{settings.APP_BASE_URL}/authoring/drafts/{req.draft_id}"
+            # The author's next step — accept, reject or resolve — is on the
+            # Reviews page, not in the editor.
+            url = f"{settings.APP_BASE_URL}{_review_link(req.id)}"
             comment_html = f"<p><b>Comment:</b> {req.reviewer_comment}</p>" if req.reviewer_comment else ""
             body = (
                 f"<p><b>{user.name}</b> {verb} a section of the draft "
                 f"<b>“{draft.title if draft else ''}”</b>.</p>{comment_html}"
-                f"<p><a href=\"{url}\">Open the draft</a></p>"
+                f"<p><a href=\"{url}\">Open the review</a></p>"
             )
             _email([requester.email], f"Review {outcome.replace('_', ' ')}: {draft.title if draft else 'draft'}", body)
     log_action(db, "contract_draft", req.draft_id, "REVIEW_COMPLETED", user_id=user.id,
@@ -1559,7 +1581,7 @@ def accept_suggestion(request_id: int, db: Session = Depends(get_db),
     if req.reviewer_id:
         create_notification(db, req.reviewer_id, "review_accepted",
                             f"{user.name} accepted your suggestion on “{draft.title}”",
-                            link=f"/authoring/drafts/{draft.id}")
+                            link=_review_link(req.id))
     log_action(db, "contract_draft", draft.id, "REVIEW_SUGGESTION_ACCEPTED", user_id=user.id,
                new_value=("applied to document" if applied else "excerpt not found — marked accepted"))
     db.commit()
@@ -1585,7 +1607,7 @@ def reject_suggestion(request_id: int, db: Session = Depends(get_db),
     if req.reviewer_id:
         create_notification(db, req.reviewer_id, "review_rejected",
                             f"{user.name} did not apply your suggestion on “{draft.title if draft else 'a draft'}”",
-                            link=f"/authoring/drafts/{req.draft_id}")
+                            link=_review_link(req.id))
     log_action(db, "contract_draft", req.draft_id, "REVIEW_SUGGESTION_REJECTED", user_id=user.id)
     db.commit()
     return _review_out(req)

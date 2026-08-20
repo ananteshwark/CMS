@@ -453,3 +453,7 @@ mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #
 .doc-surface .ProseMirror pre code { background: none; border: 0; padding: 0; }
 .doc-surface .ProseMirror mark { border-radius: 2px; padding: 0 1px; color: inherit; }
 .doc-surface .ProseMirror a { color: var(--accent); text-decoration: underline; }
+
+/* The thread a notification link points at, so the recipient can see which of
+   their reviews they were sent to. */
+.review-card.focused { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
