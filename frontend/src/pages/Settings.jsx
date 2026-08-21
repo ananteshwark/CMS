@@ -1235,6 +1235,13 @@ export default function SettingsPage() {
       {tab === 'workflow' && (<>
       <div className="card">
         <h3>Validation &amp; reminders</h3>
+        {values.reminders_include_unvalidated === 'true' && (
+          <p className="hint" style={{ marginTop: 0 }}>
+            Reminders will also go out for contracts still awaiting validation. Their end dates
+            come from automatic extraction and nobody has confirmed them, so those emails carry a
+            notice saying so. Rejected and archived contracts are never reminded about.
+          </p>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
             <label>Low-confidence highlight threshold (0–1)</label>
@@ -1249,6 +1256,14 @@ export default function SettingsPage() {
             <select value={values.rule_change_scope} onChange={set('rule_change_scope')}>
               <option value="existing_and_new">Existing and new contracts</option>
               <option value="new_only">New contracts only</option>
+            </select>
+          </div>
+          <div>
+            <label>Expiry reminders cover</label>
+            <select value={values.reminders_include_unvalidated}
+                    onChange={set('reminders_include_unvalidated')}>
+              <option value="false">Validated contracts only</option>
+              <option value="true">Validated and not-yet-validated</option>
             </select>
           </div>
           <div>

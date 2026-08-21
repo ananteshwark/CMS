@@ -1,7 +1,8 @@
 """Expiry reminder engine (Module 6).
 
 Pure offset logic lives in `is_reminder_due` (unit-tested); `run_daily_check`
-evaluates every VALIDATED, non-archived contract against its applicable rule.
+evaluates every in-scope, non-archived contract against its applicable rule.
+Which statuses are in scope is an admin setting — see `reminder_statuses`.
 """
 import logging
 from datetime import date, datetime
@@ -145,6 +146,24 @@ def _render(template: str, context: dict) -> str:
     return out
 
 
+def reminder_statuses(db: Session) -> list[ContractStatus]:
+    """Which contract statuses expiry reminders cover.
+
+    Validated only by default: an unvalidated record's end date is whatever the
+    extractor read, and nobody has confirmed it. Some registers would rather be
+    warned from an unconfirmed date than miss a real expiry while the record
+    sits in the validation queue, so it is a setting.
+
+    REJECTED and ARCHIVED are never included under either setting. Those are
+    deliberate decisions to stop tracking a contract, not a backlog.
+    """
+    from .settings_store import get_setting
+    statuses = [ContractStatus.VALIDATED]
+    if get_setting(db, "reminders_include_unvalidated") == "true":
+        statuses.append(ContractStatus.PENDING_VALIDATION)
+    return statuses
+
+
 def send_contract_reminder(
     db: Session, contract: Contract, rule: ReminderRule | None, days_remaining: int
 ) -> None:
@@ -205,8 +224,21 @@ def send_contract_reminder(
     from .contract_actions import mint_token
     tok = mint_token(db, contract)
     context["renewal_link"] = f"{settings.APP_BASE_URL}/contract-action/{tok.token}"
+    context["status"] = contract.status.value
+    context["validated"] = "yes" if contract.status == ContractStatus.VALIDATED else "no"
     subject = _render(subject_tpl, context)
     body = _render(body_tpl, context)
+    if contract.status != ContractStatus.VALIDATED:
+        # Prepended rather than templated: the body template is admin-editable,
+        # and a customised one would not carry a placeholder we added later.
+        # Acting on an unconfirmed end date without knowing it is unconfirmed is
+        # the one way this setting could do harm.
+        body = (
+            '<p style="padding:8px 10px;border-left:4px solid #e8a13c;background:#fff8ec">'
+            "<b>This contract has not been validated yet.</b> Its end date comes "
+            "from automatic extraction and nobody has confirmed it — check the "
+            "record before acting on this reminder.</p>"
+        ) + body
 
     channels = (rule.channels if rule and rule.channels else ["email"])
     for channel_name in channels:
@@ -266,7 +298,7 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
 
     contracts = (
         db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED)
+        .filter(Contract.status.in_(reminder_statuses(db)))
         .filter(Contract.deleted_at.is_(None))
         .filter(Contract.end_date.isnot(None))
         # Renewed/terminated contracts stop reminding automatically

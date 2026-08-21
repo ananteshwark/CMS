@@ -48,6 +48,12 @@ DEFAULTS = {
     "file_stability_seconds": str(settings.FILE_STABILITY_SECONDS),
     "supported_extensions": ",".join(settings.SUPPORTED_EXTENSIONS),
     "reminder_run_time": settings.REMINDER_RUN_TIME,
+    # Expiry reminders normally cover validated contracts only, on the grounds
+    # that nobody has confirmed an unvalidated contract's end date. Turning this
+    # on also reminds for contracts still awaiting validation, so a real expiry
+    # is not missed just because the record has not been checked yet. Rejected
+    # and archived contracts are never reminded about either way.
+    "reminders_include_unvalidated": "false",
     "confidence_threshold": str(settings.CONFIDENCE_THRESHOLD),
     # Suggested contract-type vocabulary (comma/newline separated) for the
     # type dropdown; contracts may still hold any value.
