@@ -485,3 +485,91 @@ class TestReviewersCanBeAnyone:
         assert client.delete(f"/api/authoring/review-requests/{req_id}", headers=h).status_code == 403
         assert client.delete(f"/api/authoring/review-requests/{req_id}",
                              headers=admin_headers).status_code == 200
+
+
+class TestReviewsAreOnlyVisibleToTheirParticipants:
+    """A review is a conversation between the person who asked for it and the
+    person asked. The draft's review panel listed every thread on a draft to
+    anyone holding an authoring role — the private note to the reviewer, their
+    comment back, and the whole reply thread."""
+
+    def _user(self, client, admin_headers, email, role):
+        client.post("/api/auth/users", headers=admin_headers, json={
+            "email": email, "name": email.split("@")[0].title(),
+            "password": "password123", "roles": [role]})
+        tok = client.post("/api/auth/login",
+                          json={"email": email, "password": "password123"}).json()["token"]
+        uid = next(u["id"] for u in client.get("/api/auth/users-lite", headers=admin_headers).json()
+                   if u["email"] == email)
+        return uid, {"Authorization": f"Bearer {tok}"}
+
+    def _seed(self, client, admin_headers, prefix):
+        """A draft with one review, requested by an author, assigned to someone
+        else, plus an uninvolved third author."""
+        author_id, author_h = self._user(client, admin_headers, f"{prefix}-author@example.com", "AUTHOR")
+        rev_id, rev_h = self._user(client, admin_headers, f"{prefix}-reviewer@example.com", "VIEWER")
+        out_id, out_h = self._user(client, admin_headers, f"{prefix}-outsider@example.com", "AUTHOR")
+        d = client.post("/api/authoring/drafts", headers=author_h,
+                        json={"origin": "scratch", "contract_type": "MSA"}).json()
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=author_h,
+                         json={"reviewer_ids": [rev_id],
+                               "excerpt": "Confidential liability wording",
+                               "note": "private note to the reviewer"}).json()
+        return d, rr["requests"][0]["id"], (author_h, rev_h, out_h), (author_id, rev_id, out_id)
+
+    def test_an_uninvolved_author_sees_no_threads_on_the_draft(self, client, admin_headers):
+        d, _req, (_a, _r, out_h), _ids = self._seed(client, admin_headers, "vis1")
+        panel = client.get(f"/api/authoring/drafts/{d['id']}/review-requests", headers=out_h)
+        assert panel.status_code == 200, panel.text
+        assert panel.json()["requests"] == []
+        assert panel.json()["summary"] == {"total": 0, "pending": 0, "reviewed": 0}
+
+    def test_the_private_note_and_thread_do_not_leak(self, client, admin_headers):
+        d, req_id, (_a, rev_h, out_h), _ids = self._seed(client, admin_headers, "vis2")
+        client.post(f"/api/authoring/review-requests/{req_id}/messages", headers=rev_h,
+                    json={"body": "a private thread reply"})
+        body = client.get(f"/api/authoring/drafts/{d['id']}/review-requests", headers=out_h).text
+        assert "private note to the reviewer" not in body
+        assert "a private thread reply" not in body
+        assert "Confidential liability wording" not in body
+
+    def test_the_requesting_author_still_sees_their_own(self, client, admin_headers):
+        d, req_id, (author_h, _r, _o), _ids = self._seed(client, admin_headers, "vis3")
+        panel = client.get(f"/api/authoring/drafts/{d['id']}/review-requests", headers=author_h).json()
+        assert [r["id"] for r in panel["requests"]] == [req_id]
+        assert panel["summary"]["pending"] == 1
+
+    def test_the_assigned_reviewer_still_sees_their_own(self, client, admin_headers):
+        d, req_id, (_a, rev_h, _o), _ids = self._seed(client, admin_headers, "vis4")
+        panel = client.get(f"/api/authoring/drafts/{d['id']}/review-requests", headers=rev_h).json()
+        assert [r["id"] for r in panel["requests"]] == [req_id]
+
+    def test_one_author_does_not_see_another_authors_thread_on_a_shared_draft(self, client, admin_headers):
+        """Two authors each request a review on the same draft: each sees only
+        the one they asked for."""
+        _d, req_a, (author_h, _r, other_h), _ids = self._seed(client, admin_headers, "vis5")
+        d_id = _d["id"]
+        rev2, _rev2_h = self._user(client, admin_headers, "vis5-reviewer2@example.com", "VIEWER")
+        second = client.post(f"/api/authoring/drafts/{d_id}/review-requests", headers=other_h,
+                             json={"reviewer_ids": [rev2], "excerpt": "Payment terms"})
+        assert second.status_code == 200, second.text
+        req_b = second.json()["requests"][0]["id"]
+        assert req_a != req_b
+
+        mine = client.get(f"/api/authoring/drafts/{d_id}/review-requests", headers=author_h).json()
+        theirs = client.get(f"/api/authoring/drafts/{d_id}/review-requests", headers=other_h).json()
+        assert [r["id"] for r in mine["requests"]] == [req_a]
+        assert [r["id"] for r in theirs["requests"]] == [req_b]
+
+    def test_an_admin_still_sees_every_thread(self, client, admin_headers):
+        """Admins can already act on any review; being able to act on something
+        you cannot see would be worse than seeing it."""
+        d, req_id, _hs, _ids = self._seed(client, admin_headers, "vis6")
+        panel = client.get(f"/api/authoring/drafts/{d['id']}/review-requests",
+                           headers=admin_headers).json()
+        assert req_id in [r["id"] for r in panel["requests"]]
+
+    def test_the_reviews_page_is_already_scoped(self, client, admin_headers):
+        _d, _req, (_a, _r, out_h), _ids = self._seed(client, admin_headers, "vis7")
+        mine = client.get("/api/authoring/my-reviews", headers=out_h).json()
+        assert mine["as_reviewer"] == [] and mine["as_author"] == []

@@ -103,8 +103,29 @@ def _review_out(r: DraftReviewRequest) -> dict:
     }
 
 
-def _review_summary(db: Session, draft_id: int) -> dict:
-    rows = db.query(DraftReviewRequest).filter(DraftReviewRequest.draft_id == draft_id).all()
+def _visible_reviews(db: Session, draft_id: int, user: User) -> list[DraftReviewRequest]:
+    """The review threads on a draft this user is part of.
+
+    A review is a conversation between the person who asked for it and the
+    person asked. It was listed to anyone holding an authoring role, so opening
+    someone else's draft showed every thread on it — the private note to the
+    reviewer, their comment back, and the whole reply thread. Admins still see
+    all of them, because they can already act on any review and being able to
+    act on something you cannot see is worse than seeing it.
+    """
+    rows = (
+        db.query(DraftReviewRequest)
+        .filter(DraftReviewRequest.draft_id == draft_id)
+        .order_by(DraftReviewRequest.requested_at.desc())
+        .all()
+    )
+    if _is_admin(user):
+        return rows
+    return [r for r in rows
+            if user.id in (r.reviewer_id, r.requested_by_id)]
+
+
+def _review_summary(rows: list[DraftReviewRequest]) -> dict:
     pending = sum(1 for r in rows if r.status == "pending")
     return {"total": len(rows), "pending": pending, "reviewed": len(rows) - pending}
 
@@ -1391,15 +1412,16 @@ def list_reviewers(db: Session = Depends(get_db), _: User = Depends(require_auth
 
 @router.get("/drafts/{draft_id}/review-requests")
 def list_review_requests(draft_id: int, db: Session = Depends(get_db),
-                         _: User = Depends(require_author)):
+                         user: User = Depends(require_viewer)):
+    """The review threads on this draft that the caller is part of.
+
+    Open to any reader because the response is scoped to them: a reviewer who
+    holds no authoring role still needs to see their own thread when they open
+    the draft they were asked to look at.
+    """
     _get_draft(db, draft_id)
-    rows = (
-        db.query(DraftReviewRequest)
-        .filter(DraftReviewRequest.draft_id == draft_id)
-        .order_by(DraftReviewRequest.requested_at.desc())
-        .all()
-    )
-    return {"requests": [_review_out(r) for r in rows], "summary": _review_summary(db, draft_id)}
+    rows = _visible_reviews(db, draft_id, user)
+    return {"requests": [_review_out(r) for r in rows], "summary": _review_summary(rows)}
 
 
 @router.post("/drafts/{draft_id}/review-requests")
