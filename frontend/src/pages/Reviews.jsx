@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import MentionInput from '../components/MentionInput'
 
 // Google-Docs-style review inbox: every request you're tagged in, the section in
 // context (highlighted), a reply thread, a reviewer suggestion you can edit, and
@@ -75,8 +76,8 @@ function Thread({ r, onChange }) {
       ))}
       {!r.draft_finalized && (
         <div className="toolbar" style={{ margin: '6px 0 0' }}>
-          <input placeholder="Reply… (@name to notify someone)" value={body} onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') send() }} style={{ flex: 1 }} />
+          <MentionInput value={body} onChange={setBody} onSubmit={send}
+            placeholder="Reply… type @ to mention someone" />
           <button className="secondary" disabled={busy || !body.trim()} onClick={send}>Reply</button>
         </div>
       )}
@@ -113,14 +114,21 @@ function ReviewerForm({ r, onDone }) {
   }
   return (
     <div className="review-respond">
-      <label>Edit the highlighted text to suggest a change (suggesting mode)</label>
+      <label>
+        {r.status === 'pending'
+          ? 'Edit the highlighted text to suggest a change (suggesting mode)'
+          : 'Revise your suggestion — sending again replaces your previous response'}
+      </label>
       <textarea rows={3} value={suggested} onChange={(e) => setSuggested(e.target.value)} />
-      <label>Comment (optional)</label>
-      <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)}
-        placeholder="Explain your suggestion…" />
+      <label>Comment to the author (optional)</label>
+      <MentionInput rows={2} value={comment} onChange={setComment}
+        placeholder="Explain your suggestion… type @ to mention someone" />
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button disabled={busy} onClick={() => submit('approved')}>Approve as-is</button>
         <button className="danger" disabled={busy} onClick={() => submit('changes_requested')}>Suggest change</button>
+        <Link className="linklike" to={`/authoring/drafts/${r.draft_id}/review-edit`}>
+          or edit the whole document →
+        </Link>
       </div>
     </div>
   )
@@ -183,12 +191,7 @@ function ReviewCard({ r, mine, onChange, focused }) {
       <Thread r={r} onChange={onChange} />
 
       {/* Reviewer: respond to the section, or edit the whole document */}
-      {mine && open && (
-        <Link className="linklike" to={`/authoring/drafts/${r.draft_id}/review-edit`}>
-          ✎ Suggest edits on the whole document (suggesting mode) →
-        </Link>
-      )}
-      {mine && r.status === 'pending' && open && <ReviewerForm r={r} onDone={onChange} />}
+      {mine && open && <ReviewerForm r={r} onDone={onChange} />}
 
       {/* Author decisions */}
       {isAuthor && open && (

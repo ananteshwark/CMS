@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from ..audit import log_action
-from ..auth import require_author, require_viewer
+from ..auth import get_current_user, require_author, require_viewer
 from ..database import get_db
 from ..models import (
     Contract,
@@ -1324,7 +1324,32 @@ def set_internal_review(draft_id: int, reviewed: bool = True,
     return _draft_out(draft, detail=True)
 
 
-REVIEWER_ROLES = (UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.LEGAL, UserRole.APPROVER)
+# Anyone signed in can be asked to review. This used to be a fixed set of
+# roles, matched against the user's PRIMARY role only, and it was the reason a
+# draft could not be sent to more than one reviewer: in most installs exactly
+# one person holds a primary role of Legal, Approver or Admin, so the picker
+# offered exactly one name. A review is a request for someone's opinion, not a
+# privilege — the person who knows the clinical detail is often the requester.
+def _reviewer_query(db: Session):
+    return (
+        db.query(User)
+        .filter(User.is_active.is_(True), User.deleted_at.is_(None))
+        .order_by(User.name)
+    )
+
+
+def _is_admin(user: User) -> bool:
+    from ..auth import user_roles
+    return bool(user_roles(user) & {UserRole.ADMIN, UserRole.SUPER_ADMIN})
+
+
+_AUTHORING_ROLES = {UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.VALIDATOR,
+                    UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER}
+
+
+def _can_author(user: User) -> bool:
+    from ..auth import user_roles
+    return bool(user_roles(user) & _AUTHORING_ROLES)
 
 
 def _review_link(request_id: int) -> str:
@@ -1359,13 +1384,8 @@ def _email(to: list[str], subject: str, html: str) -> None:
 
 @router.get("/reviewers")
 def list_reviewers(db: Session = Depends(get_db), _: User = Depends(require_author)):
-    """Users eligible to be internal reviewers (Legal / Approver / Admin)."""
-    rows = (
-        db.query(User)
-        .filter(User.role.in_(REVIEWER_ROLES), User.is_active.is_(True))
-        .order_by(User.name)
-        .all()
-    )
+    """Everyone who can be asked to review — every active user."""
+    rows = _reviewer_query(db).all()
     return [{"id": u.id, "name": u.name, "role": u.role.value, "email": u.email} for u in rows]
 
 
@@ -1401,11 +1421,7 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
     excerpt = (payload.get("excerpt") or "").strip() or None
     note = (payload.get("note") or "").strip() or None
 
-    valid = {
-        u.id: u for u in db.query(User).filter(
-            User.id.in_(reviewer_ids), User.role.in_(REVIEWER_ROLES)
-        ).all()
-    }
+    valid = {u.id: u for u in _reviewer_query(db).filter(User.id.in_(reviewer_ids)).all()}
     created = []
     for rid in reviewer_ids:
         reviewer = valid.get(rid)
@@ -1420,7 +1436,7 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
         # link to their own thread, which needs the row's id.
         created.append((reviewer, req))
     if not created:
-        raise HTTPException(400, "None of the selected users are eligible reviewers (need Legal/Approver/Admin).")
+        raise HTTPException(400, "None of the selected users are active.")
 
     if draft.status == DraftStatus.DRAFT:
         draft.status = DraftStatus.INTERNAL_REVIEW
@@ -1457,7 +1473,7 @@ def create_review_requests(draft_id: int, payload: dict, db: Session = Depends(g
 
 @router.post("/review-requests/{request_id}/complete")
 def complete_review_request(request_id: int, payload: dict, db: Session = Depends(get_db),
-                            user: User = Depends(require_author)):
+                            user: User = Depends(get_current_user)):
     """The assigned reviewer records their verdict + comment on their section."""
     from ..models import utcnow
     from ..services.user_notifications import create_notification
@@ -1504,10 +1520,14 @@ def complete_review_request(request_id: int, payload: dict, db: Session = Depend
 
 @router.delete("/review-requests/{request_id}")
 def cancel_review_request(request_id: int, db: Session = Depends(get_db),
-                          user: User = Depends(require_author)):
+                          user: User = Depends(get_current_user)):
     req = db.get(DraftReviewRequest, request_id)
     if req is None:
         raise HTTPException(404, "Review request not found")
+    # This had no check at all: any author could cancel anyone's review. It
+    # matters more now that a reviewer can be any user.
+    if req.requested_by_id not in (user.id, None) and not _is_admin(user):
+        raise HTTPException(403, "Only the author who requested the review can cancel it")
     db.delete(req)
     log_action(db, "contract_draft", req.draft_id, "REVIEW_CANCELLED", user_id=user.id)
     db.commit()
@@ -1523,7 +1543,7 @@ def _review_row_out(r: DraftReviewRequest, draft: ContractDraft | None, my_role:
 
 
 @router.get("/my-reviews")
-def my_reviews(db: Session = Depends(get_db), user: User = Depends(require_author)):
+def my_reviews(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Every review request the signed-in user is tagged in — as a reviewer (to
     respond to) or as the author who requested it (to accept/reject suggestions).
     Powers the dedicated Reviews screen."""
@@ -1550,7 +1570,7 @@ def my_reviews(db: Session = Depends(get_db), user: User = Depends(require_autho
 
 @router.post("/review-requests/{request_id}/accept")
 def accept_suggestion(request_id: int, db: Session = Depends(get_db),
-                      user: User = Depends(require_author)):
+                      user: User = Depends(get_current_user)):
     """Author accepts the reviewer's suggested revision: apply it to the draft
     document (replacing the highlighted excerpt) and mark the request resolved."""
     from ..models import utcnow
@@ -1590,7 +1610,7 @@ def accept_suggestion(request_id: int, db: Session = Depends(get_db),
 
 @router.post("/review-requests/{request_id}/reject")
 def reject_suggestion(request_id: int, db: Session = Depends(get_db),
-                      user: User = Depends(require_author)):
+                      user: User = Depends(get_current_user)):
     """Author rejects the reviewer's suggestion: leave the document unchanged and
     mark the request resolved as rejected."""
     from ..models import utcnow
@@ -1615,13 +1635,21 @@ def reject_suggestion(request_id: int, db: Session = Depends(get_db),
 
 @router.post("/drafts/{draft_id}/reviewer-suggest-inline")
 def reviewer_suggest_inline(draft_id: int, payload: dict, db: Session = Depends(get_db),
-                            user: User = Depends(require_author)):
+                            user: User = Depends(get_current_user)):
     """An internal reviewer submits an edited copy of the whole document; the
     block-level diff against the current draft becomes tracked changes attributed
     to the reviewer — the same suggesting-mode redline vendors get. The author
     then accepts (merges) or rejects each change from the normal changes view."""
-    if user.role not in REVIEWER_ROLES:
-        raise HTTPException(403, "Only Legal/Approver/Admin reviewers can suggest edits")
+    # Gated on being asked to review this draft, not on holding a particular
+    # role. Reviewers can be any user now, and a reviewer who cannot suggest an
+    # edit can only describe it in prose — which is the thing the suggesting
+    # flow exists to avoid.
+    invited = db.query(DraftReviewRequest).filter(
+        DraftReviewRequest.draft_id == draft_id,
+        DraftReviewRequest.reviewer_id == user.id,
+    ).first()
+    if invited is None and not _is_admin(user) and not _can_author(user):
+        raise HTTPException(403, "You have not been asked to review this draft")
     draft = _get_draft(db, draft_id)
     if draft.contract_id is not None:
         raise HTTPException(409, "Draft has been finalized")
@@ -1642,7 +1670,7 @@ def reviewer_suggest_inline(draft_id: int, payload: dict, db: Session = Depends(
 
 @router.post("/review-requests/{request_id}/messages")
 def add_review_message(request_id: int, payload: dict, db: Session = Depends(get_db),
-                       user: User = Depends(require_author)):
+                       user: User = Depends(get_current_user)):
     """Add a reply to a review-request thread. Either the reviewer or the author
     (or an admin) can reply; the other party is notified."""
     from ..config import settings
@@ -1681,7 +1709,7 @@ def add_review_message(request_id: int, payload: dict, db: Session = Depends(get
 
 @router.post("/review-requests/{request_id}/resolve")
 def resolve_review(request_id: int, db: Session = Depends(get_db),
-                   user: User = Depends(require_author)):
+                   user: User = Depends(get_current_user)):
     """Author closes a review thread without applying a suggestion (Google-Docs
     'Resolve'). Re-opening is possible by the reviewer replying again."""
     from ..models import utcnow

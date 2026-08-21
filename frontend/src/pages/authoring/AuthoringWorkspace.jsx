@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -65,6 +65,9 @@ export default function AuthoringWorkspace() {
   // Internal section-review workflow
   const [reviewOpen, setReviewOpen] = useState(false)
   const [reviewers, setReviewers] = useState([])
+  // Any active user can be a reviewer now, so the list can be long enough
+  // to need filtering.
+  const [reviewerFilter, setReviewerFilter] = useState('')
   const [reviewSel, setReviewSel] = useState([])       // selected reviewer ids
   const [reviewNote, setReviewNote] = useState('')
   const [reviewExcerpt, setReviewExcerpt] = useState('')
@@ -628,10 +631,16 @@ export default function AuthoringWorkspace() {
       if (to > from) excerpt = editor.state.doc.textBetween(from, to, ' ').trim()
     } catch { /* no selection */ }
     setReviewExcerpt(excerpt)
-    setReviewSel([]); setReviewNote('')
+    setReviewSel([]); setReviewNote(''); setReviewerFilter('')
     api.get('/authoring/reviewers').then(setReviewers).catch(() => {})
     setReviewOpen(true)
   }
+  const visibleReviewers = useMemo(() => {
+    const q = reviewerFilter.trim().toLowerCase()
+    if (!q) return reviewers
+    return reviewers.filter((r) => `${r.name} ${r.email}`.toLowerCase().includes(q))
+  }, [reviewers, reviewerFilter])
+
   async function sendReview() {
     if (reviewSel.length === 0) return
     try {
@@ -1242,8 +1251,9 @@ export default function AuthoringWorkspace() {
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
             <h3>Send for internal review</h3>
             <p className="hint">
-              Pick one or more reviewers (Legal / Approver / Admin). Review is advisory — you can
-              still send the draft to the vendor while reviews are outstanding.
+              Pick anyone who should look at this. Review is advisory — you can still send the
+              draft to the vendor while reviews are outstanding, and you can send it out again
+              as many times as you need.
             </p>
             <label>Section under review</label>
             {reviewExcerpt
@@ -1251,8 +1261,10 @@ export default function AuthoringWorkspace() {
               : <p className="hint">No text selected — the whole draft is under review. Tip: highlight a section in the editor before clicking “Send for review” to scope it.</p>}
             <label>Reviewers</label>
             <div className="reviewer-list">
-              {reviewers.length === 0 && <p className="hint">No eligible reviewers found (need Legal/Approver/Admin users).</p>}
-              {reviewers.map((r) => (
+              {reviewers.length === 0 && <p className="hint">No active users to pick from.</p>}
+              <input placeholder="Filter by name…" value={reviewerFilter} style={{ marginBottom: 6 }}
+                onChange={(e) => setReviewerFilter(e.target.value)} />
+              {visibleReviewers.map((r) => (
                 <label key={r.id} className="reviewer-row">
                   <input type="checkbox" style={{ width: 'auto' }} checked={reviewSel.includes(r.id)}
                     onChange={() => setReviewSel((s) => s.includes(r.id) ? s.filter((x) => x !== r.id) : [...s, r.id])} />

@@ -286,3 +286,51 @@ class TestDraftDeletionReopensTheRequest:
         req = next(x for x in client.get("/api/requests", headers=admin_headers).json()["requests"]
                    if x["id"] == rid)
         assert req["draft_id"] == new_draft
+
+
+class TestRequesterRole:
+    """A role for the people who raise requests: they can submit and follow
+    their own, and can be asked to review a draft, but hold none of the
+    authoring or validation powers."""
+
+    def _requester(self, client, admin_headers, email="requester-role@example.com"):
+        r = client.post("/api/auth/users", headers=admin_headers, json={
+            "email": email, "name": "Rae Questor",
+            "password": "password123", "roles": ["REQUESTER"]})
+        assert r.status_code in (200, 201), r.text
+        tok = client.post("/api/auth/login",
+                          json={"email": email, "password": "password123"}).json()["token"]
+        return {"Authorization": f"Bearer {tok}"}
+
+    def test_the_role_can_be_assigned(self, client, admin_headers):
+        h = self._requester(client, admin_headers)
+        me = client.get("/api/auth/me", headers=h)
+        assert me.status_code == 200, me.text
+        assert me.json()["role"] == "REQUESTER"
+
+    def test_a_requester_can_raise_and_see_their_own_request(self, client, admin_headers):
+        h = self._requester(client, admin_headers, "raiser@example.com")
+        made = client.post("/api/requests", headers=h, json={
+            "title": "NDA with Globex", "counterparty_name": "Globex", "contract_type": "NDA"})
+        assert made.status_code == 200, made.text
+        mine = client.get("/api/requests", headers=h).json()
+        assert [x["id"] for x in mine["requests"]] == [made.json()["id"]]
+        assert mine["can_triage"] is False
+
+    def test_a_requester_cannot_triage_or_author(self, client, admin_headers):
+        h = self._requester(client, admin_headers, "notriage@example.com")
+        made = client.post("/api/requests", headers=h, json={"title": "Something"}).json()
+        assert client.post(f"/api/requests/{made['id']}/convert", headers=h).status_code == 403
+        assert client.post("/api/authoring/drafts", headers=h,
+                           json={"origin": "scratch", "contract_type": "MSA"}).status_code == 403
+
+    def test_a_requester_can_read_the_register(self, client, admin_headers):
+        h = self._requester(client, admin_headers, "reader@example.com")
+        assert client.get("/api/contracts?limit=5", headers=h).status_code == 200
+
+    def test_the_reviews_page_is_open_to_every_role(self, client, admin_headers):
+        """Anyone can be asked to review, so anyone may need the page — it only
+        shows the threads they are personally tagged in."""
+        from app.services.page_access import DEFAULT_ACCESS, ROLES
+        assert "REQUESTER" in ROLES
+        assert set(DEFAULT_ACCESS["reviews"]) == set(ROLES)

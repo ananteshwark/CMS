@@ -376,3 +376,112 @@ class TestReviewerInlineSuggest:
         assert dec.status_code == 200, dec.text
         after = client.get(f"/api/authoring/drafts/{d['id']}", headers=admin_headers).json()
         assert "30 days" in str(after["document"]) and "60 days" not in str(after["document"])
+
+
+class TestReviewersCanBeAnyone:
+    """Reviewer eligibility was a fixed role set matched against the user's
+    PRIMARY role. Most installs have exactly one person whose primary role is
+    Legal/Approver/Admin, so the picker offered one name — which is why a draft
+    could not be sent to more than one reviewer."""
+
+    def _user(self, client, admin_headers, email, role):
+        client.post("/api/auth/users", headers=admin_headers, json={
+            "email": email, "name": email.split("@")[0].title(),
+            "password": "password123", "roles": [role]})
+        tok = client.post("/api/auth/login",
+                          json={"email": email, "password": "password123"}).json()["token"]
+        users = client.get("/api/auth/users-lite", headers=admin_headers).json()
+        uid = next(u["id"] for u in users if u["email"] == email)
+        return uid, {"Authorization": f"Bearer {tok}"}
+
+    def _draft(self, client, admin_headers):
+        return client.post("/api/authoring/drafts", headers=admin_headers,
+                           json={"origin": "scratch", "contract_type": "MSA"}).json()
+
+    def test_a_plain_viewer_is_offered_as_a_reviewer(self, client, admin_headers):
+        uid, _h = self._user(client, admin_headers, "plain-viewer@example.com", "VIEWER")
+        rows = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        assert any(r["id"] == uid for r in rows), "a viewer should be pickable as a reviewer"
+
+    def test_a_requester_is_offered_as_a_reviewer(self, client, admin_headers):
+        uid, _h = self._user(client, admin_headers, "req-rev@example.com", "REQUESTER")
+        rows = client.get("/api/authoring/reviewers", headers=admin_headers).json()
+        assert any(r["id"] == uid for r in rows)
+
+    def test_several_reviewers_on_one_draft(self, client, admin_headers):
+        a, _ = self._user(client, admin_headers, "rev-a@example.com", "VIEWER")
+        b, _ = self._user(client, admin_headers, "rev-b@example.com", "REQUESTER")
+        c, _ = self._user(client, admin_headers, "rev-c@example.com", "AUTHOR")
+        d = self._draft(client, admin_headers)
+        r = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                        json={"reviewer_ids": [a, b, c], "excerpt": "Liability"})
+        assert r.status_code == 200, r.text
+        assert r.json()["summary"]["total"] == 3
+
+    def test_a_draft_can_be_sent_for_review_more_than_once(self, client, admin_headers):
+        a, _ = self._user(client, admin_headers, "round-a@example.com", "VIEWER")
+        b, _ = self._user(client, admin_headers, "round-b@example.com", "VIEWER")
+        d = self._draft(client, admin_headers)
+        first = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                            json={"reviewer_ids": [a], "excerpt": "Indemnity"})
+        assert first.status_code == 200, first.text
+        second = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                             json={"reviewer_ids": [b], "excerpt": "Payment"})
+        assert second.status_code == 200, second.text
+        assert second.json()["summary"]["total"] == 2
+
+    def test_a_viewer_reviewer_can_open_and_answer_their_review(self, client, admin_headers):
+        """The review endpoints all required an authoring role, so a reviewer
+        without one got 403 and could neither see nor answer the request."""
+        uid, h = self._user(client, admin_headers, "answering@example.com", "VIEWER")
+        d = self._draft(client, admin_headers)
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [uid], "excerpt": "Payment terms"}).json()
+        req_id = rr["requests"][0]["id"]
+
+        mine = client.get("/api/authoring/my-reviews", headers=h)
+        assert mine.status_code == 200, mine.text
+        assert [r["id"] for r in mine.json()["as_reviewer"]] == [req_id]
+
+        done = client.post(f"/api/authoring/review-requests/{req_id}/complete", headers=h,
+                           json={"outcome": "changes_requested",
+                                 "comment": "net-30 please",
+                                 "suggested_text": "within thirty (30) days"})
+        assert done.status_code == 200, done.text
+        assert done.json()["suggested_text"] == "within thirty (30) days"
+
+        reply = client.post(f"/api/authoring/review-requests/{req_id}/messages", headers=h,
+                            json={"body": "adding a thought"})
+        assert reply.status_code == 200, reply.text
+
+    def test_a_reviewer_can_suggest_edits_on_the_whole_document(self, client, admin_headers):
+        uid, h = self._user(client, admin_headers, "inline-rev@example.com", "VIEWER")
+        d = self._draft(client, admin_headers)
+        client.put(f"/api/authoring/drafts/{d['id']}", headers=admin_headers, json={"document": {
+            "type": "doc", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "The original wording here."}]}]}})
+        client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                    json={"reviewer_ids": [uid]})
+        out = client.post(f"/api/authoring/drafts/{d['id']}/reviewer-suggest-inline", headers=h,
+                          json={"document": {"type": "doc", "content": [
+                              {"type": "paragraph",
+                               "content": [{"type": "text", "text": "The revised wording here."}]}]}})
+        assert out.status_code == 200, out.text
+        assert out.json()["created"] >= 1
+
+    def test_someone_not_asked_to_review_cannot_suggest_inline(self, client, admin_headers):
+        _uid, h = self._user(client, admin_headers, "stranger@example.com", "VIEWER")
+        d = self._draft(client, admin_headers)
+        out = client.post(f"/api/authoring/drafts/{d['id']}/reviewer-suggest-inline", headers=h,
+                          json={"document": {"type": "doc", "content": []}})
+        assert out.status_code == 403
+
+    def test_only_the_requesting_author_can_cancel(self, client, admin_headers):
+        uid, h = self._user(client, admin_headers, "cancel-rev@example.com", "VIEWER")
+        d = self._draft(client, admin_headers)
+        rr = client.post(f"/api/authoring/drafts/{d['id']}/review-requests", headers=admin_headers,
+                         json={"reviewer_ids": [uid]}).json()
+        req_id = rr["requests"][0]["id"]
+        assert client.delete(f"/api/authoring/review-requests/{req_id}", headers=h).status_code == 403
+        assert client.delete(f"/api/authoring/review-requests/{req_id}",
+                             headers=admin_headers).status_code == 200

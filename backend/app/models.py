@@ -46,6 +46,9 @@ class UserRole(str, enum.Enum):
     AUTHOR = "AUTHOR"
     LEGAL = "LEGAL"
     APPROVER = "APPROVER"
+    # Raises contract requests and follows them; can be asked to review a draft,
+    # but has none of the authoring or validation powers.
+    REQUESTER = "REQUESTER"
 
 
 class IngestionStatus(str, enum.Enum):

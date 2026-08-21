@@ -94,7 +94,7 @@ require_validator = require_roles(UserRole.ADMIN, UserRole.VALIDATOR)
 # Everyone signed in (including the authoring roles) can read.
 require_viewer = require_roles(
     UserRole.ADMIN, UserRole.VALIDATOR, UserRole.VIEWER,
-    UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER,
+    UserRole.AUTHOR, UserRole.LEGAL, UserRole.APPROVER, UserRole.REQUESTER,
 )
 
 # Contract Authoring permissions (Module F):

@@ -3,7 +3,7 @@ import { api } from '../api'
 import { confirmDialog } from '../confirm'
 import MultiSelect from '../components/MultiSelect'
 
-const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER']
+const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
 
 // Suggested models per provider, roughly most→least capable. Larger models give
 // better extraction accuracy; "Custom…" allows any other model id.
@@ -762,7 +762,7 @@ export default function SettingsPage() {
           <div>
             <label>Default role for new users</label>
             <select value={values.oidc_default_role} onChange={set('oidc_default_role')}>
-              {['VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
+              {['REQUESTER', 'VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
         </div>

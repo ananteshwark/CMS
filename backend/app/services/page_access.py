@@ -43,7 +43,7 @@ PAGES: list[dict] = [
 ]
 
 # Assignable roles (SUPER_ADMIN is implicit — always allowed).
-ROLES = ["ADMIN", "VALIDATOR", "VIEWER", "AUTHOR", "LEGAL", "APPROVER"]
+ROLES = ["ADMIN", "VALIDATOR", "VIEWER", "AUTHOR", "LEGAL", "APPROVER", "REQUESTER"]
 
 _ALL = ROLES
 _AUTHOR = ["ADMIN", "VALIDATOR", "AUTHOR", "LEGAL", "APPROVER"]
@@ -56,7 +56,10 @@ DEFAULT_ACCESS: dict[str, list[str]] = {
     # repository; obligations are read-only for viewers via the page's own RBAC.
     "requests": _ALL, "tasks": _ALL, "obligations": _ALL, "repository_ai": _ALL,
     "authoring": _AUTHOR, "drafts": _AUTHOR, "templates": _AUTHOR, "clauses": _AUTHOR,
-    "redline": _AUTHOR, "signatures": _AUTHOR, "reviews": _AUTHOR,
+    "redline": _AUTHOR, "signatures": _AUTHOR,
+    # Anyone can be asked to review a draft, so anyone may need the Reviews page
+    # — it only ever shows the threads they are personally tagged in.
+    "reviews": _ALL,
     # Report definitions shape what leadership sees — keep authoring of them tighter.
     "report_builder": ["ADMIN", "VALIDATOR", "LEGAL", "APPROVER"],
     "portfolio": _ALL,
