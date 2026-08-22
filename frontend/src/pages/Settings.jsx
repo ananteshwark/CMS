@@ -1189,6 +1189,37 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>Expiry reminders</h3>
+        <p className="hint" style={{ marginTop: 0 }}>
+          The daily run that emails contract owners before a contract expires. Which contracts get
+          reminders, and how far ahead, is set per rule on the Rules page.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label>Daily reminder run time (HH:MM, Asia/Kolkata)</label>
+            <input value={values.reminder_run_time} onChange={set('reminder_run_time')} />
+          </div>
+          <div>
+            <label>Remind for</label>
+            <select value={values.reminders_include_unvalidated}
+                    onChange={set('reminders_include_unvalidated')}>
+              <option value="false">Validated contracts only</option>
+              <option value="true">Validated and not-yet-validated contracts</option>
+            </select>
+          </div>
+        </div>
+        <p className="hint">
+          {values.reminders_include_unvalidated === 'true'
+            ? 'Contracts still awaiting validation will also be reminded about. Their end dates come '
+              + 'from automatic extraction and nobody has confirmed them, so those emails carry a notice '
+              + 'saying so. Rejected and archived contracts are never reminded about.'
+            : 'Only validated contracts are reminded about, so a contract sitting in the validation '
+              + 'queue can pass its end date unnoticed. Switch to the second option to cover those too.'}
+        </p>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save reminder settings</button></div>
+      </div>
+
+      <div className="card">
         <h3>Scheduled digest email</h3>
         <p className="hint">
           A recurring summary of what needs attention — contracts awaiting
@@ -1234,36 +1265,21 @@ export default function SettingsPage() {
 
       {tab === 'workflow' && (<>
       <div className="card">
-        <h3>Validation &amp; reminders</h3>
-        {values.reminders_include_unvalidated === 'true' && (
-          <p className="hint" style={{ marginTop: 0 }}>
-            Reminders will also go out for contracts still awaiting validation. Their end dates
-            come from automatic extraction and nobody has confirmed them, so those emails carry a
-            notice saying so. Rejected and archived contracts are never reminded about.
-          </p>
-        )}
+        <h3>Validation &amp; renewals</h3>
+        <p className="hint" style={{ marginTop: 0 }}>
+          Expiry reminder delivery — when they run and which contracts they cover — is on the{' '}
+          <button className="linklike" onClick={() => setTab('notifications')}>Notifications</button> tab.
+        </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
             <label>Low-confidence highlight threshold (0–1)</label>
             <input value={values.confidence_threshold} onChange={set('confidence_threshold')} />
           </div>
           <div>
-            <label>Daily reminder run time (HH:MM, Asia/Kolkata)</label>
-            <input value={values.reminder_run_time} onChange={set('reminder_run_time')} />
-          </div>
-          <div>
             <label>Rule mapping changes apply to</label>
             <select value={values.rule_change_scope} onChange={set('rule_change_scope')}>
               <option value="existing_and_new">Existing and new contracts</option>
               <option value="new_only">New contracts only</option>
-            </select>
-          </div>
-          <div>
-            <label>Expiry reminders cover</label>
-            <select value={values.reminders_include_unvalidated}
-                    onChange={set('reminders_include_unvalidated')}>
-              <option value="false">Validated contracts only</option>
-              <option value="true">Validated and not-yet-validated</option>
             </select>
           </div>
           <div>
