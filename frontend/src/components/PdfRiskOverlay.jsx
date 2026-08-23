@@ -19,14 +19,31 @@ import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
 // reject this lazily-imported chunk and take the whole contract page with it,
 // which is a poor trade for an optional overlay. Failing here just means the
 // caller shows the browser's own viewer.
-let workerPort = null
-
-function ensureWorker() {
-  if (workerPort === null) {
-    workerPort = new PdfWorker()
-    pdfjs.GlobalWorkerOptions.workerPort = workerPort
-  }
-  return workerPort
+// A fresh port per mount, not one cached for the lifetime of the tab.
+//
+// This component's cleanup destroys the document, and destroying a document
+// destroys the worker behind the port it was loaded through. With one port
+// cached at module scope, a second mount handed pdf.js a port whose worker was
+// already being torn down and getDocument threw
+//
+//   PDFWorker.fromPort - the worker is being destroyed.
+//
+// which the caller turns into "showing the document in the browser's viewer,
+// which cannot be shaded" — the document renders, unshaded, with the failure
+// only in a console warning.
+//
+// Measured: under React StrictMode, whose double-mount is exactly this
+// sequence, that was 6 failures in 6 runs — so the feature was broken in every
+// development session. A production build mounts once and did not reproduce it
+// (0 in 6), so this was not breaking the deployed system. It is still wrong:
+// destroying a shared worker on unmount is a hazard for any second mount, and
+// the next one need not come from StrictMode.
+//
+// Owning the port per mount keeps its lifetime the same as the document's.
+function freshWorkerPort() {
+  const port = new PdfWorker()
+  pdfjs.GlobalWorkerOptions.workerPort = port
+  return port
 }
 
 function Page({ pdf, pageNumber, quotes, width, onHover, activeId, onPageMatched, ocrPage }) {
@@ -182,8 +199,9 @@ export default function PdfRiskOverlay({ url, quotes, activeId, onUnavailable, l
       onUnavailable?.(message)
     }
     let task
+    let port
     try {
-      ensureWorker()
+      port = freshWorkerPort()
       task = pdfjs.getDocument({ url })
     } catch (e) {
       // Worker construction and document setup both throw synchronously when
@@ -196,7 +214,14 @@ export default function PdfRiskOverlay({ url, quotes, activeId, onUnavailable, l
       if (cancelled) d.destroy()
       else setPdf(d)
     }).catch(fail)
-    return () => { cancelled = true; if (doc) doc.destroy(); task.destroy?.() }
+    return () => {
+      cancelled = true
+      if (doc) doc.destroy()
+      task.destroy?.()
+      // This mount owns the port, so it also ends it. Left running, every
+      // visit to a contract would leak a worker thread for the life of the tab.
+      port?.terminate?.()
+    }
   }, [url, onUnavailable])
 
   // Fit the page to the pane, and keep fitting it as the pane changes size.

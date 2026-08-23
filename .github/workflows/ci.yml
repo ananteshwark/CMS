@@ -89,6 +89,14 @@ jobs:
         # debt cannot quietly grow. Errors always fail.
         run: npx eslint . --max-warnings 53
 
+      - name: Unit tests
+        working-directory: frontend
+        # pdfRiskMatch is pure logic and the part of risk shading that has been
+        # wrong most often — the ligature mismatch between the two text
+        # extractors, a clause that matched in no single piece and so was not
+        # shaded at all. Every one of those was found by hand in a browser.
+        run: npm test
+
       - name: Build
         working-directory: frontend
         # `npm run build` also runs scripts/check-dist.mjs, which fails the
