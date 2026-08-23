@@ -371,18 +371,83 @@ localhost.
 
 ## 10. Backups (the entire system state = Postgres + the documents)
 
-```bash
-sudo mkdir -p /opt/cms/backups && sudo chown cms:cms /opt/cms/backups
+The register stores absolute **paths** to contract files. A database backup on
+its own therefore restores rows whose every "Original file" is a 404 — the
+contracts are gone even though the dump restored cleanly. `backup.sh` takes
+both together.
 
+```bash
+sudo mkdir -p /var/backups/cms
+sudo bash /opt/cms/app/backup.sh                    # -> /var/backups/cms/<timestamp>/
+```
+
+It reads `backend/.env`, so it follows however this box is configured rather
+than assuming defaults, and it produces:
+
+| file | what |
+|---|---|
+| `database.dump` | `pg_dump -Fc` of the register |
+| `manual_uploads.tar.gz` | uploaded contract documents |
+| `attachments.tar.gz` | attachments |
+| `manifest.txt` | timestamp, deployed commit, and the paths it used |
+
+Every artefact is read back before the script exits — `pg_restore --list` on the
+dump, `tar -tzf` on the archives. An unreadable dump is worse than no dump,
+because it is trusted.
+
+### Nightly
+
+```bash
 sudo tee /etc/cron.d/cms-backup >/dev/null <<'CRON'
-# Nightly pg_dump at 01:30; keep 14 days
-30 1 * * * cms pg_dump cms | gzip > /opt/cms/backups/cms-$(date +\%F).sql.gz && find /opt/cms/backups -name 'cms-*.sql.gz' -mtime +14 -delete
+# 01:30 nightly. CMS_BACKUP_KEEP_DAYS controls retention (default 30).
+30 1 * * * root bash /opt/cms/app/backup.sh /var/backups/cms >> /var/log/cms-backup.log 2>&1
 CRON
 ```
 
-Also snapshot the watched/document folders (`/opt/cms/watched` and any network
-mounts) with your VM provider's volume snapshots or `restic`/`borg` — the
-database stores file *paths*, so the documents must be preserved alongside it.
+Back the `/var/backups/cms` tree up **off this machine** as well. A backup that
+lives only on the box it protects does not survive the failure it exists for.
+
+### Restoring
+
+```bash
+sudo bash /opt/cms/app/restore.sh /var/backups/cms/<timestamp>
+```
+
+It stops the service, replaces the database and both document directories,
+starts it again and waits for `/api/health`. It refuses to run unattended
+unless `CMS_RESTORE_YES=1` — it destroys what is there now.
+
+### The drill — do this before you need it
+
+A backup nobody has restored is a guess. Restore into a scratch database, which
+touches nothing live:
+
+```bash
+sudo -u postgres createdb cms_restore_drill
+CMS_RESTORE_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/cms_restore_drill \
+CMS_RESTORE_YES=1 \
+  sudo -E bash /opt/cms/app/restore.sh /var/backups/cms/<timestamp>
+
+# Did the register actually come back?
+sudo -u postgres psql cms_restore_drill -c \
+  "SELECT count(*) AS contracts, max(sr_no) AS highest FROM contracts;"
+sudo -u postgres psql cms_restore_drill -c \
+  "SELECT count(*) AS with_a_file FROM contracts WHERE contract_link IS NOT NULL;"
+
+sudo -u postgres dropdb cms_restore_drill
+```
+
+Then confirm the documents are real files and not just rows pointing at
+nothing — this is the check that catches a database-only backup:
+
+```bash
+sudo -u postgres psql cms_restore_drill -tAc \
+  "SELECT contract_link FROM contracts WHERE contract_link IS NOT NULL LIMIT 20" \
+  | while read -r f; do [ -f "$f" ] || echo "MISSING: $f"; done
+```
+
+Record the date of the last successful drill somewhere people read. The useful
+question is never "do we have backups", it is "when did we last prove it".
 
 ---
 

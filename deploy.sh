@@ -24,10 +24,61 @@ SRC="$STAGE/cms-offline"
 [ -d "$SRC/backend" ] && [ -d "$SRC/frontend/dist" ] || {
   echo "!! tarball is missing backend/ or frontend/dist/ — wrong file?"; exit 1; }
 
+# Which commit is on the box now, and which one is in the tarball. `git archive`
+# substitutes these at release time via export-subst (see .gitattributes), so
+# they identify the running server exactly. Printing both turns "did that
+# actually deploy?" into something you can read off the screen.
+commit_of() { grep -oE 'BUILD_COMMIT = "[0-9a-f]{7,40}"' "$1" 2>/dev/null | grep -oE '[0-9a-f]{7,40}' || true; }
+OLD_COMMIT="$(commit_of "$APP/backend/app/_build_stamp.py")"
+NEW_COMMIT="$(commit_of "$SRC/backend/app/_build_stamp.py")"
+echo ">> deploying ${NEW_COMMIT:-unknown-commit} over ${OLD_COMMIT:-unknown-commit}"
+if [ -n "$NEW_COMMIT" ] && [ "$NEW_COMMIT" = "$OLD_COMMIT" ]; then
+  echo "   note: same commit as the running release — this is a redeploy, not an upgrade"
+fi
+
 echo ">> backing up current backend + dist to $APP.bak.$STAMP"
 mkdir -p "$APP.bak.$STAMP/frontend"
 [ -d "$APP/backend" ]        && cp -a "$APP/backend"        "$APP.bak.$STAMP/"          || true
 [ -d "$APP/frontend/dist" ]  && cp -a "$APP/frontend/dist"  "$APP.bak.$STAMP/frontend/" || true
+
+# Put the previous release back and restart. Called on any failure after the
+# new code is in place — the old script left the box broken and printed where
+# the backup was, which is the least useful moment to be reading a path.
+#
+# Deliberately does NOT undo migrations. They are additive by design (new
+# nullable columns, new tables), so the previous release runs fine against the
+# newer schema; trying to reverse them is how a rollback turns into data loss.
+#
+# The virtualenv is left on the newer dependencies too. They are a superset of
+# what the previous release needs, and reinstalling under an outage adds
+# minutes and another way to fail.
+rollback() {
+  echo "!! rolling back to ${OLD_COMMIT:-the previous release} ($APP.bak.$STAMP)"
+  if [ -d "$APP.bak.$STAMP/backend" ]; then
+    rsync -a --delete \
+      --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env' \
+      --exclude '__pycache__/' --exclude '*.pyc' \
+      --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/' \
+      --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*' \
+      "$APP.bak.$STAMP/backend/" "$APP/backend/"
+  fi
+  [ -d "$APP.bak.$STAMP/frontend/dist" ] && \
+    rsync -a --delete "$APP.bak.$STAMP/frontend/dist/" "$APP/frontend/dist/"
+  chown -R cms:cms "$APP" 2>/dev/null || true
+  systemctl restart cms-backend
+  for _i in $(seq 1 40); do
+    if curl -fsS "http://localhost:${PORT}/api/health" >/dev/null 2>&1; then
+      nginx -s reload 2>/dev/null || systemctl reload nginx || true
+      echo "!! rolled back and healthy. The failed release is NOT deployed."
+      return 0
+    fi
+    sleep 1
+  done
+  echo "!!!! ROLLBACK FAILED — the service is down."
+  echo "     journalctl -u cms-backend -n 60"
+  echo "     the previous release is still at $APP.bak.$STAMP"
+  return 1
+}
 
 echo ">> copying backend + frontend/dist into place"
 # NEVER let --delete remove runtime state that isn't in the code bundle
@@ -101,7 +152,7 @@ done
 if [ "$up" != 1 ]; then
   echo "!! backend did not become healthy in time — check: journalctl -u cms-backend -n 40"
   echo "   a 'Refusing to start — insecure configuration' line means $ENV_FILE is incomplete"
-  echo "   the previous release is backed up at $APP.bak.$STAMP"
+  rollback || exit 4
   exit 2
 fi
 
@@ -117,7 +168,11 @@ for p in /api/clauses/curated /api/clauses/curate /api/settings/prompt-catalog /
     echo "   FAIL $p missing — backend did not update"; fail=1
   fi
 done
-[ "$fail" = 0 ] || { echo "!! backend verification failed"; exit 2; }
+if [ "$fail" != 0 ]; then
+  echo "!! backend verification failed — the new code is not serving the routes it should"
+  rollback || exit 4
+  exit 2
+fi
 
 echo ">> checking the served frontend bundle"
 ASSET="$(curl -fsS http://localhost/ | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)"
@@ -127,4 +182,4 @@ else
   echo "   WARN served frontend looks stale or cached — hard-refresh the browser (Ctrl+Shift+R)"
 fi
 
-echo ">> done. Backup at $APP.bak.$STAMP"
+echo ">> done. Running ${NEW_COMMIT:-unknown-commit}. Backup at $APP.bak.$STAMP"
