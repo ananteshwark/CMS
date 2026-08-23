@@ -25,7 +25,10 @@ def _ocr_image(image) -> str:
     try:
         image = image.convert("L")
     except Exception:  # pragma: no cover - non-fatal preprocessing
-        pass
+        # OCR still runs, just on the colour image and less accurately. Worth a
+        # line in the log when a page's extraction comes out poorly.
+        log.warning("Could not convert page to grayscale for OCR; continuing "
+                    "with the original image", exc_info=True)
     try:
         return pytesseract.image_to_string(image)
     except TesseractNotFoundError as exc:

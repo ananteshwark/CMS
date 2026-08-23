@@ -146,7 +146,10 @@ def _autolearn_clauses(db: Session, contract: Contract) -> None:
         for ct in types:
             curate_library(db, clause_type=ct, compact=True, polish=False)
     except Exception:  # never block validation on library upkeep
-        pass
+        # Validation still succeeds, but the clause library quietly stops
+        # growing — which looks like the autolearn setting not working.
+        logger.warning("Clause autolearn failed for contract %s", contract.sr_no,
+                       exc_info=True)
 
 
 def _snapshot(c: Contract) -> dict:

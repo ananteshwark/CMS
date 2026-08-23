@@ -296,7 +296,11 @@ def start_worker() -> threading.Thread:
         finally:
             db.close()
     except Exception:
-        pass
+        # The flag keeps its in-process default, so an admin who turned
+        # extraction off can find it running again after a restart with nothing
+        # to explain why.
+        log.warning("Could not read the persisted extraction_enabled setting; "
+                    "the worker starts with its default pause state", exc_info=True)
     thread = threading.Thread(target=_worker_loop, daemon=True, name="extraction-worker")
     thread.start()
     # Re-queue anything left mid-flight from a previous run

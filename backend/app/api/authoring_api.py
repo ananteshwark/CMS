@@ -341,7 +341,8 @@ def import_draft(file: UploadFile = File(...), title: str | None = None,
         try:
             Path(tmp_path).unlink(missing_ok=True)
         except Exception:
-            pass
+            # Leaked temp files accumulate silently until the disk fills.
+            log.warning("Could not delete temporary upload %s", tmp_path, exc_info=True)
     if not (text or "").strip():
         raise HTTPException(422, "No readable text was found in the document.")
 
@@ -2086,7 +2087,8 @@ def _send_disposition_emails(db, links, summary) -> None:
         try:
             channel.send([link.recipient_email], subject, body)
         except Exception:  # best-effort
-            pass
+            log.warning("Disposition summary email to %s failed for share link %s",
+                        link.recipient_email, link.id, exc_info=True)
 
 
 @router.get("/vendors/{vendor_id}/insights")
