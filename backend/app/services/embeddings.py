@@ -188,6 +188,47 @@ def embedding_version(db=None) -> int:
     return EMBEDDING_VERSIONS.get(active_provider(db), 0)
 
 
+# Vector length each provider produces. The pgvector column is declared at a
+# fixed width, so this has to be known before anything is embedded — a column
+# built for one provider silently rejects every write from another.
+#
+# sentence_transformers depends on the chosen model; these are the dimensions of
+# the models the setting offers, defaulting to MiniLM's 384. An unknown model
+# name resolves to None, which leaves the column alone rather than rebuilding it
+# to a guess.
+_ST_MODEL_DIMS = {
+    "all-minilm-l6-v2": 384,
+    "all-minilm-l12-v2": 384,
+    "all-mpnet-base-v2": 768,
+    "paraphrase-multilingual-minilm-l12-v2": 384,
+    "bge-small-en-v1.5": 384,
+    "bge-base-en-v1.5": 768,
+}
+
+
+def provider_dim(db=None) -> int | None:
+    """Vector length of the configured provider, or None when it cannot be known.
+
+    None means "do not touch the pgvector column": rebuilding it to a guessed
+    width would be worse than leaving a mismatch the runtime already detects and
+    routes around.
+    """
+    provider = active_provider(db)
+    if provider in ("hashing", "concept"):
+        return DIM
+    if provider == "sentence_transformers":
+        name = ""
+        if db is not None:
+            try:
+                from .settings_store import get_setting
+                name = (get_setting(db, "embedding_model") or "").strip()
+            except Exception:
+                name = ""
+        name = (name or "all-MiniLM-L6-v2").lower().rsplit("/", 1)[-1]
+        return _ST_MODEL_DIMS.get(name)
+    return None
+
+
 def embed(text: str, db=None) -> list[float]:
     """Embed with the configured provider. `db` is optional so the function stays
     usable from contexts without a session (tests, offline tools)."""
