@@ -14,14 +14,17 @@ import json
 import os
 import pathlib
 import sys
+from datetime import date
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from app.auth import hash_password  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
+from app.main import ensure_internal_entities  # noqa: E402
 from app.migrations import run_migrations  # noqa: E402
 from app.models import (  # noqa: E402
-    Contract, ContractStatus, LifecycleStatus, User, UserRole, Vendor,
+    Contract, ContractStatus, Department, InternalEntity, LifecycleStatus, User,
+    UserRole, Vendor,
 )
 from app.services.pdf import text_to_pdf  # noqa: E402
 from app.services.text_extraction import extract_text  # noqa: E402
@@ -58,6 +61,10 @@ initial term.
 # Usable against an empty database, so the whole setup is one command.
 Base.metadata.create_all(bind=engine)
 run_migrations()
+# The internal-entity catalogue is populated by the app's startup, not by
+# create_all. Bulk validate refuses a signing entity that is not in it, so the
+# seed has to do the same thing the app does or nothing here can be validated.
+ensure_internal_entities()
 
 out = pathlib.Path("/tmp/e2e-docs"); out.mkdir(exist_ok=True)
 pdf_path = out / "e2e-contract.pdf"
@@ -88,16 +95,39 @@ c.extracted_text = extract_text(str(pdf_path))
 db.commit()
 sr = c.sr_no
 
-# A pending contract for the validation-queue spec.
+# A pending contract for the validation-queue spec. Every mandatory field is
+# filled (see MANDATORY_FIELDS in api/contracts_api): "Validate complete"
+# skips rows that are missing any of them, so an incomplete row would make the
+# spec assert on a no-op.
+# The signing entity must be one the install actually knows: bulk validate
+# refuses "signing entity is not a predefined internal entity". Take whatever
+# the seeded catalogue holds rather than inventing a name.
+entity = db.query(InternalEntity).filter(InternalEntity.deleted_at.is_(None)).first()
+SIGNING_ENTITY = entity.name if entity else None
+
+dept = db.query(Department).filter(Department.name == "E2E Department").first()
+if dept is None:
+    dept = Department(name="E2E Department"); db.add(dept); db.flush()
+
 p = db.query(Contract).filter(Contract.vendor_name_raw == "E2E Pending Ltd").first()
 if p is None:
     p = Contract(vendor_name_raw="E2E Pending Ltd", contract_service="Pending service",
                  contract_type="NDA", status=ContractStatus.PENDING_VALIDATION,
                  lifecycle_status=LifecycleStatus.ACTIVE,
+                 signing_entity=SIGNING_ENTITY, department_id=dept.id,
+                 po_number="PO-E2E-0001",
+                 start_date=date(2026, 1, 1), end_date=date(2027, 1, 1),
                  contract_link=str(pdf_path), raw_extracted={}, confidence={},
                  extracted_text=c.extracted_text)
-    db.add(p); db.commit()
+    db.add(p)
+# Reset on every run: the validation spec validates this contract, so without
+# this the setup is single-use and the second run of the suite fails on a row
+# that is no longer in the queue.
+p.status = ContractStatus.PENDING_VALIDATION
+p.validated_at = None
+db.commit()
 pending_sr = p.sr_no
 db.close()
 print(json.dumps({"sr_no": sr, "pending_sr": pending_sr, "pdf": str(pdf_path),
+                  "signing_entity": SIGNING_ENTITY,
                   "chars": len(c.extracted_text or "")}))
