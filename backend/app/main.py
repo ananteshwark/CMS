@@ -177,6 +177,10 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    # Response headers are hidden from JS cross-origin unless named here. The
+    # sliding session is delivered in one, so without this the client silently
+    # never sees a refreshed token and users get logged out on the hour.
+    expose_headers=["X-Refresh-Token"],
 )
 
 
@@ -195,11 +199,25 @@ async def _observability(request, call_next):
     label = getattr(route, "path", None) or request.url.path
     metrics.record(f"{request.method} {label}", response.status_code, elapsed_ms)
     response.headers["X-Response-Time-ms"] = f"{elapsed_ms:.1f}"
-    # Defense-in-depth security headers. nginx sets these for the served SPA;
-    # setting them here too covers direct-to-backend access and dev.
+    # Defense-in-depth security headers. nginx sets these for the served SPA
+    # (see docs/DEPLOYMENT.md — that is where they do the real work, since the
+    # HTML document and every asset come from nginx); setting them here too
+    # covers direct-to-backend access and dev.
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    # Deliberately NOT `default-src 'none'`, tempting as it is here. Several
+    # endpoints return a PDF via FileResponse, and default-src also covers
+    # object-src, which is what the browser's built-in PDF viewer renders
+    # through. Those endpoints need a bearer token today, so nothing can
+    # navigate to them directly and the point is moot — but moving auth to
+    # cookies would make direct navigation possible and turn this into silently
+    # broken downloads. These three directives carry the protection that
+    # actually applies to an API response and none of that risk.
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    )
     return response
 
 # Router -> page key from services/page_access.PAGES, or None for routers that

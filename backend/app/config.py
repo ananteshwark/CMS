@@ -25,7 +25,13 @@ class Settings:
     # Auth
     JWT_SECRET = _env("JWT_SECRET", "")
     JWT_ALGORITHM = "HS256"
-    JWT_EXPIRY_MINUTES = int(_env("JWT_EXPIRY_MINUTES", "480"))
+    # 60, not a working day. The token lives in localStorage, so anything that
+    # can read it holds a valid session for exactly this long — and an 8-hour
+    # window is a long time to be someone else. Shortening it is only tolerable
+    # because the session slides: auth.get_current_user re-issues the token
+    # once a request comes in past the halfway mark, so an active user is never
+    # logged out and an abandoned or stolen token dies within the hour.
+    JWT_EXPIRY_MINUTES = int(_env("JWT_EXPIRY_MINUTES", "60"))
     # Google Sign-In (OAuth client ID is public; safe to expose to the frontend)
     GOOGLE_CLIENT_ID = _env("GOOGLE_CLIENT_ID", "")
 

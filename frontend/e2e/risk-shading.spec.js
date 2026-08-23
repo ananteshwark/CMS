@@ -94,6 +94,27 @@ test.describe('contract risk shading', () => {
     await expect(page.getByText(/browser.s viewer/i)).toHaveCount(0)
   })
 
+  test('no Content-Security-Policy violation is reported', async ({ page }) => {
+    // The viewer is the part of the app a CSP is most likely to break: it runs
+    // a worker, fetches the document with auth and renders it from an object
+    // URL. A policy that blocks any of that should fail here rather than on the
+    // deployed box, where the symptom is a blank page.
+    const violations = []
+    page.on('console', (m) => {
+      const t = m.text()
+      if (/Content Security Policy|Refused to (load|execute|connect|create)/i.test(t)) {
+        violations.push(t)
+      }
+    })
+
+    await page.goto(`/contracts/${SR_NO}`)
+    await waitForApi(page, '/clause-risk')
+    await page.getByRole('button', { name: 'Original file' }).click()
+    await expect(page.locator('.pdf-risk-box').first()).toBeVisible({ timeout: 20_000 })
+
+    expect(violations, `CSP violations: ${violations.join(' | ')}`).toHaveLength(0)
+  })
+
   test('the extracted-text view highlights the same clauses', async ({ page }) => {
     // The fallback path for scans and non-PDFs. It has to work, because it is
     // what the viewer points people at when it cannot shade the page itself.

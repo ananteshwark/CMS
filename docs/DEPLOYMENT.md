@@ -210,6 +210,27 @@ server {
         proxy_read_timeout 300s;    # extraction/report calls can be slow
     }
 
+    # Security headers. The backend sets these too, but only on its own
+    # responses — the HTML document and every asset come from nginx, and a CSP
+    # on a JSON reply protects nothing. This block is where they matter.
+    #
+    # The policy is kept identical to `CSP` in frontend/vite.config.js, which
+    # the browser E2E specs run under, so a directive that breaks the app fails
+    # CI rather than the deployment. Change them together.
+    #
+    #   style-src 'unsafe-inline'  the editor and the risk overlay set element
+    #                              styles directly
+    #   blob:                      the original contract document is fetched
+    #                              with auth and handed to the viewer as an
+    #                              object URL; pdf.js runs its worker from one
+    #   Google Sign-In             add https://accounts.google.com to script-src
+    #                              and frame-src if it is enabled (the
+    #                              air-gapped install cannot reach it anyway)
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+
     # SPA fallback for client-side routing
     location / {
         try_files $uri $uri/ /index.html;

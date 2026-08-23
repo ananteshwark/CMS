@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -44,7 +44,35 @@ def create_token(user: User) -> str:
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
+REFRESH_HEADER = "X-Refresh-Token"
+
+
+def _maybe_slide(response: Response | None, user: User, payload: dict) -> None:
+    """Hand back a fresh token once the current one is past halfway.
+
+    JWT_EXPIRY_MINUTES is short because the token sits in localStorage. Short
+    on its own would mean being logged out mid-draft every hour, so the session
+    slides instead: any request made in the second half of a token's life comes
+    back with a replacement, and the client swaps it in. An active user never
+    sees a login screen; a token nobody is using expires on schedule.
+
+    Deliberately not an endpoint the client has to call on a timer — a timer is
+    another thing to get wrong, and it would keep a session alive on a tab
+    nobody is looking at.
+    """
+    if response is None:
+        return
+    exp = payload.get("exp")
+    if not exp:
+        return
+    total = settings.JWT_EXPIRY_MINUTES * 60
+    remaining = exp - datetime.now(timezone.utc).timestamp()
+    if remaining < total / 2:
+        response.headers[REFRESH_HEADER] = create_token(user)
+
+
 def get_current_user(
+    response: Response = None,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: Session = Depends(get_db),
 ) -> User:
@@ -59,6 +87,7 @@ def get_current_user(
     user = db.get(User, int(payload["sub"]))
     if user is None or not user.is_active or user.deleted_at is not None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User inactive")
+    _maybe_slide(response, user, payload)
     return user
 
 

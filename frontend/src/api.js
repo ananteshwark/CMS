@@ -31,6 +31,16 @@ async function request(path, options = {}) {
     notifyError(`Can't reach the server — check your connection. (${path})`)
     throw netErr
   }
+  // The session slides: once a token is past halfway through its life the
+  // server returns a replacement on the next request, and we swap it in. The
+  // token is deliberately short-lived (it lives in localStorage), so without
+  // this an active user would be thrown back to the login screen mid-draft
+  // every hour. Nothing schedules this — it rides on requests the app was
+  // making anyway, so an idle tab lets its session lapse.
+  const refreshed = res.headers.get('X-Refresh-Token')
+  if (refreshed) {
+    try { localStorage.setItem('cms_token', refreshed) } catch { /* storage blocked */ }
+  }
   if (res.status === 401) {
     localStorage.removeItem('cms_token')
     localStorage.removeItem('cms_user')

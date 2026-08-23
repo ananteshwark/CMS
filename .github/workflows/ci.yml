@@ -49,6 +49,21 @@ jobs:
           pip install -r requirements.lock.txt
           pip install pyflakes
 
+      - name: Audit dependencies
+        working-directory: backend
+        # Blocking on purpose. When this first ran it found 21 advisories across
+        # three pins, one of them PyJWT — the library that signs every session
+        # token on a system of record for contracts. A non-blocking security
+        # check is a check nobody reads.
+        #
+        # A newly disclosed CVE will therefore turn CI red on an unrelated
+        # change. That is the intended signal: update the floor in
+        # requirements.txt, regenerate the lockfile as its header describes, and
+        # run the suite against the new versions.
+        run: |
+          pip install pip-audit
+          python -m pip_audit -r requirements.lock.txt --progress-spinner off
+
       - name: Lint
         working-directory: backend
         run: python -m pyflakes app/
