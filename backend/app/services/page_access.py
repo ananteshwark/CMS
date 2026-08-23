@@ -1,13 +1,23 @@
 """Role-based page access ("role admin").
 
 Defines which roles may see each page. SUPER_ADMIN always has access. Admins can
-override the defaults per page; the config is stored as a JSON setting. This
-gates the UI navigation; individual API endpoints keep their own role checks as
-the enforced security boundary.
+override the defaults per page; the config is stored as a JSON setting.
+
+This gates the UI navigation *and*, via auth.require_page, the API routers
+behind each page. It used to gate only the navigation — can_access() had no
+callers at all — so removing a page from a role hid the link and left every
+endpoint reachable. An admin who took Audit Log away from validators had no way
+to know the setting did nothing.
+
+The gate only ever *restricts*: it is applied on top of each endpoint's own
+role dependency, never instead of it. Granting a page to a role therefore
+cannot let that role past a check it would otherwise fail, so a mis-click in the
+page editor can widen the navigation but never the security boundary.
 """
 from __future__ import annotations
 
 import json
+import time
 
 from sqlalchemy.orm import Session
 
@@ -68,8 +78,7 @@ DEFAULT_ACCESS: dict[str, list[str]] = {
 }
 
 
-def get_config(db: Session) -> dict[str, list[str]]:
-    """Effective page→roles map (defaults merged with any admin override)."""
+def _read_config(db: Session) -> dict[str, list[str]]:
     override: dict = {}
     raw = get_setting(db, "page_access")
     if raw:
@@ -84,6 +93,36 @@ def get_config(db: Session) -> dict[str, list[str]]:
     return cfg
 
 
+# Now that require_page consults this on every gated request, an uncached read
+# would add a settings SELECT to every API call in the product. The config is
+# edited by hand from one admin screen, so a short TTL plus explicit
+# invalidation on write costs nothing and keeps a saved change effectively
+# immediate (and correct across workers within the TTL).
+_CACHE_TTL = 30.0
+_cache: dict[str, list[str]] | None = None
+_cache_at = 0.0
+
+
+def invalidate_cache() -> None:
+    global _cache, _cache_at
+    _cache, _cache_at = None, 0.0
+
+
+def get_config(db: Session, *, cached: bool = False) -> dict[str, list[str]]:
+    """Effective page→roles map (defaults merged with any admin override).
+
+    `cached=True` is for the per-request access check; the admin editor reads
+    it uncached so a save is always reflected immediately in its own response.
+    """
+    global _cache, _cache_at
+    if not cached:
+        return _read_config(db)
+    now = time.monotonic()
+    if _cache is None or now - _cache_at > _CACHE_TTL:
+        _cache, _cache_at = _read_config(db), now
+    return _cache
+
+
 def set_config(db: Session, incoming: dict) -> dict[str, list[str]]:
     """Persist a validated page→roles override (unknown pages/roles dropped)."""
     clean = {}
@@ -93,10 +132,18 @@ def set_config(db: Session, incoming: dict) -> dict[str, list[str]]:
             clean[p["key"]] = [r for r in roles if r in ROLES]
     set_setting(db, "page_access", json.dumps(clean))
     db.flush()  # make the write visible to the get_config read below
+    invalidate_cache()
     return get_config(db)
 
 
-def can_access(db: Session, role: str, key: str) -> bool:
-    if role == "SUPER_ADMIN":
+def can_access(db: Session, roles: set[str] | str, key: str) -> bool:
+    """Whether any of `roles` may reach `key`.
+
+    Takes the user's full role set, not a single role: users hold a primary
+    role plus extra_roles, and checking only the primary would deny a
+    VIEWER+LEGAL user pages their LEGAL role grants.
+    """
+    held = {roles} if isinstance(roles, str) else set(roles)
+    if "SUPER_ADMIN" in held:
         return True
-    return role in get_config(db).get(key, [])
+    return not held.isdisjoint(get_config(db, cached=True).get(key, []))

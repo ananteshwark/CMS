@@ -106,3 +106,72 @@ require_author = require_roles(
 )
 require_legal = require_roles(UserRole.ADMIN, UserRole.LEGAL)
 require_approver = require_roles(UserRole.ADMIN, UserRole.APPROVER, UserRole.LEGAL)
+
+
+def optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """The signed-in user, or None when the request carries no usable session.
+
+    Unlike get_current_user this never raises. It exists for gates that must
+    apply *to users* without themselves demanding a user: several routers mix
+    role-gated endpoints with token-authenticated ones (vendor share links,
+    contract-action links, e-sign webhooks), and those callers are not users at
+    all. A gate built on get_current_user would 401 them before their own token
+    check ever ran.
+    """
+    if credentials is None:
+        return None
+    try:
+        payload = jwt.decode(
+            credentials.credentials, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM]
+        )
+        user = db.get(User, int(payload["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
+        return None
+    if user is None or not user.is_active or user.deleted_at is not None:
+        return None
+    return user
+
+
+def require_page(key: str):
+    """Enforce the admin-configured page access for `key`.
+
+    Applied as a router-level dependency in main.py, *in addition to* each
+    endpoint's own role dependency — never instead of it. Both must pass, so
+    this can only ever take access away:
+
+      * Removing a role from a page now actually blocks that role's API calls.
+        Previously the setting only hid the navigation link, and every endpoint
+        behind the hidden page stayed reachable by hand.
+      * Adding a role to a page still cannot get it past require_admin and
+        friends, so a mistake in the page editor cannot open a hole.
+
+    Denials return 403 with the page named, because the cause is a
+    configuration choice an administrator can reverse — an unexplained
+    "Insufficient permissions" here sends people hunting through role
+    assignments that are not the problem.
+
+    Requests with no signed-in user pass straight through. These routers also
+    carry token-authenticated endpoints (vendor share links, contract-action
+    links, e-sign webhooks) whose callers hold no role, so there is nothing to
+    check; those endpoints are guarded by their own token validation exactly as
+    before.
+    """
+    def checker(
+        user: User | None = Depends(optional_current_user),
+        db: Session = Depends(get_db),
+    ) -> User | None:
+        from .services.page_access import can_access
+        if user is None:
+            return None
+        if not can_access(db, {r.value for r in user_roles(user)}, key):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                f"Your role does not have access to the '{key}' page. "
+                "An administrator can grant it in Settings → Page Access.",
+            )
+        return user
+
+    return checker
