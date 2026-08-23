@@ -125,20 +125,47 @@ def _split_on_clause_starts(block: str) -> list[str]:
     return [block[bounds[i]:bounds[i + 1]] for i in range(len(bounds) - 1)]
 
 
+def _hard_wrap(text: str, limit: int) -> list[str]:
+    """Break `text` into pieces no longer than `limit`, at whitespace.
+
+    The floor under the sentence splitter. Breaking on sentence ends assumes
+    there are sentence ends: OCR of a table has none at all, and a single
+    period-free run of 5,000 characters came back as one block. Cutting
+    mid-token is a last resort for text with no whitespace either, which is
+    not language but is certainly something OCR produces.
+    """
+    out: list[str] = []
+    while len(text) > limit:
+        cut = text.rfind(" ", 0, limit + 1)
+        if cut <= 0:
+            cut = limit
+        out.append(text[:cut].strip())
+        text = text[cut:].lstrip()
+    if text.strip():
+        out.append(text.strip())
+    return [piece for piece in out if piece]
+
+
 def _split_long(block: str) -> list[str]:
     """Last resort for prose with no numbering at all: break on sentence ends so
-    a block never spans the whole document."""
+    a block never spans the whole document.
+
+    Sentence ends are a preference, not a guarantee — a block with no "." or
+    ";" in it, or one whose single sentence is longer than the cap, survived
+    this untouched and broke the invariant the cap exists to enforce. Every
+    piece is therefore hard-wrapped on the way out.
+    """
     if len(block) <= _MAX_BLOCK_CHARS:
         return [block]
     out, current = [], ""
     for sentence in re.split(r"(?<=[.;])\s+", block):
         if current and len(current) + len(sentence) + 1 > _TARGET_BLOCK_CHARS:
-            out.append(current)
+            out.extend(_hard_wrap(current, _MAX_BLOCK_CHARS))
             current = sentence
         else:
             current = f"{current} {sentence}".strip()
     if current:
-        out.append(current)
+        out.extend(_hard_wrap(current, _MAX_BLOCK_CHARS))
     return out
 
 
