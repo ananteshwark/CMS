@@ -64,6 +64,15 @@ function ContractDocument({ srNo, contractLink }) {
     return () => { alive = false }
   }, [srNo])
 
+  // Word positions recorded at OCR time, for shading risks on a scanned
+  // contract. The viewer asks for this only after finding a page with no text
+  // layer of its own, so a digital PDF never fetches it — it can be hundreds of
+  // kilobytes on a long document.
+  const loadOcrLayout = useCallback(
+    () => api.get(`/contracts/${srNo}/ocr-layout`),
+    [srNo],
+  )
+
   // The analysis is stored, so opening a contract costs nothing. Re-reading the
   // document is an explicit action rather than a side effect of viewing.
   async function reanalyse() {
@@ -170,7 +179,7 @@ function ContractDocument({ srNo, contractLink }) {
                 )}
                 <Suspense fallback={<p className="hint">Loading document viewer…</p>}>
                   <PdfRiskOverlay url={fileUrl} quotes={quotes} activeId={activeRisk}
-                    onUnavailable={onPdfUnavailable} />
+                    onUnavailable={onPdfUnavailable} loadLayout={loadOcrLayout} />
                 </Suspense>
               </>
             : <>

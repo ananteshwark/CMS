@@ -87,7 +87,7 @@ jobs:
         working-directory: frontend
         # Warnings are tolerated at the current count and no higher, so the
         # debt cannot quietly grow. Errors always fail.
-        run: npx eslint . --max-warnings 57
+        run: npx eslint . --max-warnings 53
 
       - name: Build
         working-directory: frontend

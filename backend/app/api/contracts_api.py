@@ -987,6 +987,28 @@ def get_contract_file(sr_no: int, db: Session = Depends(get_db), _: User = Depen
     )
 
 
+@router.get("/{sr_no}/ocr-layout")
+def get_contract_ocr_layout(sr_no: int, db: Session = Depends(get_db),
+                            _: User = Depends(require_viewer)):
+    """Where each OCR'd word sits on the page, for shading risks on a scan.
+
+    Its own endpoint rather than a field on the contract: this is hundreds of
+    kilobytes for a long document and is useless for the common case of a PDF
+    that carries its own text layer. The viewer asks for it only after finding
+    a page with no text of its own, so digital contracts never fetch it.
+
+    `available: false` rather than a 404 — the viewer asks about every scanned
+    document, including ones ingested before layouts were captured, and an
+    error status for an expected answer is noise in the console and the logs.
+    """
+    from ..services.json_compat import as_json
+    contract = _get_contract(db, sr_no)
+    layout = as_json(contract.ocr_layout)
+    if not isinstance(layout, dict) or not layout.get("pages"):
+        return {"available": False}
+    return {"available": True, **layout}
+
+
 @router.get("/{sr_no}/attachments")
 def list_attachments(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
     _get_contract(db, sr_no)

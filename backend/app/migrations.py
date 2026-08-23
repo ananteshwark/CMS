@@ -19,6 +19,10 @@ _ADD_COLUMNS = [
     ("ingestion_files", "source", "VARCHAR(20) DEFAULT 'LOCAL'"),
     ("ingestion_files", "external_id", "VARCHAR(255)"),
     ("contracts", "extracted_text", "TEXT"),
+    # JSON, not TEXT: a JSON model column backed by a TEXT database column
+    # round-trips as a string and every reader gets a str where it expects a
+    # dict. That mismatch has already shipped once on this project.
+    ("contracts", "ocr_layout", "JSON"),
     ("contracts", "clause_risk", "JSON"),
     ("contracts", "clause_risk_at", "TIMESTAMP"),
     ("contracts", "clause_risk_hash", "VARCHAR(64)"),

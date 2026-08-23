@@ -321,6 +321,11 @@ class Contract(Base):
     raw_extracted: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Full extracted/OCR document text, for full-text search
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Where each OCR'd word sits on the page, for documents that have no text
+    # layer of their own: {"dpi": 300, "pages": [{"w","h","words":[{t,x,y,w,h}]}]}.
+    # NULL for digital PDFs and DOCX, whose coordinates the viewer reads
+    # directly. Only populated when the document was actually OCR'd.
+    ocr_layout: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     confidence: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     derived_fields: Mapped[list | None] = mapped_column(JSON, default=list)
     # Fields auto-filled from the vendor's validated history (learning layer),
