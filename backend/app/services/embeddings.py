@@ -60,7 +60,17 @@ shall may not no nor if then than there so but do does done
 # Bumping makes every contract stale, and re-index regenerates the abstract as
 # well as the vector — otherwise the corrected code would only ever apply to
 # contracts indexed after the upgrade.
-EMBEDDING_VERSIONS = {"hashing": 2, "concept": 5, "sentence_transformers": 4}
+#
+# 6: the lexicon learned to read "disputes resolved" and "the agreement be
+# assigned" (services/legal_lexicon). That changes what documents emit, not
+# just what queries emit — a clause saying only "any dispute between the
+# parties" previously carried no concept token at all — so vectors built before
+# it sit in a different space. Search skips contracts whose version does not
+# match, and index-status reports them as stale, so this asks an admin to
+# re-index rather than quietly ranking half the repository against the wrong
+# vocabulary. Keyword ranking keeps working throughout: hybrid_search fuses
+# both signals, so a stale index degrades results rather than emptying them.
+EMBEDDING_VERSIONS = {"hashing": 2, "concept": 6, "sentence_transformers": 4}
 
 _st_model = None
 _st_failed = False
