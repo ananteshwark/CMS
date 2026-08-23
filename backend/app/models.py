@@ -849,6 +849,33 @@ class AppSetting(Base):
     )
 
 
+class LoginAttempt(Base):
+    """One failed sign-in, for the brute-force lockout.
+
+    In the database rather than in process memory because the lockout is a
+    security control and process memory is per worker: run two and an attacker
+    gets two independent allowances, and whichever worker answers the next
+    request may not be the one that saw the failures. It also means a restart
+    no longer forgets an attack in progress.
+
+    A row per failure rather than a counter: the window is rolling, so the
+    times are the state. Volume is trivially low — nobody signs in often, and
+    the whole point is that failures are capped.
+    """
+
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        # Every read is "failures for this identity since T".
+        Index("ix_login_attempts_scan", "identity", "at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # The email being tried, lowercased. Not a foreign key: attempts against an
+    # address that does not exist are exactly what needs limiting.
+    identity: Mapped[str] = mapped_column(String(320))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 # ---------------------------------------------------------------------------
 # Contract Authoring Module (drafting, templates, versions)
 # ---------------------------------------------------------------------------

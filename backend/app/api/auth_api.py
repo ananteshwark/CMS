@@ -33,7 +33,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 @router.post("/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     key = payload.email.lower()
-    wait = throttle.retry_after(key)
+    wait = throttle.retry_after(db, key)
     if wait > 0:
         raise HTTPException(
             429, "Too many failed login attempts. Try again later.",
@@ -41,9 +41,9 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
     user = db.query(User).filter(User.email == payload.email, User.deleted_at.is_(None)).first()
     if user is None or not user.is_active or not verify_password(payload.password, user.hashed_password):
-        throttle.record_failure(key)
+        throttle.record_failure(db, key)
         raise HTTPException(401, "Invalid email or password")
-    throttle.reset(key)
+    throttle.reset(db, key)
     return {"token": create_token(user), "user": user_out(user)}
 
 
