@@ -78,6 +78,16 @@ if not db.query(User).filter(User.email == E2E_EMAIL).first():
                 hashed_password=hash_password(E2E_PASSWORD)))
     db.commit()
 
+# Two reviewers for the multi-reviewer spec. Plain VIEWERs on purpose: a
+# review can be sent to anyone, and a reviewer who holds no authoring role is
+# the case that had no coverage.
+for email, name in (("e2e-reviewer-one@example.com", "E2E Reviewer One"),
+                    ("e2e-reviewer-two@example.com", "E2E Reviewer Two")):
+    if not db.query(User).filter(User.email == email).first():
+        db.add(User(email=email, name=name, role=UserRole.VIEWER,
+                    hashed_password=hash_password(E2E_PASSWORD)))
+db.commit()
+
 v = db.query(Vendor).filter(Vendor.name == "E2E Vendor Ltd").first()
 if v is None:
     v = Vendor(name="E2E Vendor Ltd", normalized_name="e2e vendor ltd"); db.add(v); db.flush()
@@ -130,4 +140,6 @@ pending_sr = p.sr_no
 db.close()
 print(json.dumps({"sr_no": sr, "pending_sr": pending_sr, "pdf": str(pdf_path),
                   "signing_entity": SIGNING_ENTITY,
+                  "reviewers": ["e2e-reviewer-one@example.com",
+                                "e2e-reviewer-two@example.com"],
                   "chars": len(c.extracted_text or "")}))
