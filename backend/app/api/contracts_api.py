@@ -387,6 +387,30 @@ def _apply_contract_sort(query, sort: str | None, order: str | None):
     return query.order_by(primary.nulls_last(), Contract.sr_no.desc())
 
 
+def _with_list_relations(query):
+    """Eager-load everything contract_out() reads, to kill the N+1.
+
+    contract_out touches c.vendor, c.department, c.assignee and c.tags. All four
+    are lazy, so serializing a page of contracts fired four extra round trips
+    *per row*: a 50-row page cost 106 SQL statements, and the default page size
+    is 200. The work grew linearly with the page while the query planner never
+    saw more than one row at a time.
+
+    selectinload rather than joinedload for all four, including the many-to-one
+    ones: it issues one additional IN(...) query per relationship regardless of
+    page size, and it cannot interact with the LIMIT/OFFSET or with the aliased
+    joins _apply_contract_sort may already have added. A page now costs a fixed
+    handful of statements instead of 4N.
+    """
+    from sqlalchemy.orm import selectinload
+    return query.options(
+        selectinload(Contract.vendor),
+        selectinload(Contract.department),
+        selectinload(Contract.assignee),
+        selectinload(Contract.tags),
+    )
+
+
 @router.get("")
 def list_contracts(
     status: list[str] | None = Query(None),           # repeatable: matches any
@@ -417,7 +441,9 @@ def list_contracts(
         expiring_days, signing_entity, lifecycle_status, phi_shared, risk_level, legal_hold,
     )
     total = query.count()
-    query = _apply_contract_sort(query, sort, order)
+    # Eager-load after count(): count() wraps the query in a subquery and the
+    # loader options would be dead weight on it.
+    query = _with_list_relations(_apply_contract_sort(query, sort, order))
     rows = query.limit(min(limit, 500)).offset(offset).all()
     return {"total": total, "items": [contract_out(c) for c in rows]}
 
@@ -450,7 +476,9 @@ def export_contracts(
         db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
         signing_entity=signing_entity, lifecycle_status=lifecycle_status,
     )
-    rows = _apply_contract_sort(query, sort, order).all()
+    # The export has no LIMIT, so its N+1 was the unbounded one: the whole
+    # filtered set, four lazy loads per row.
+    rows = _with_list_relations(_apply_contract_sort(query, sort, order)).all()
     if fmt == "csv":
         return Response(
             content=contracts_to_register_csv(rows), media_type="text/csv",

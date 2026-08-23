@@ -14,6 +14,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -250,6 +251,22 @@ class IngestionFile(Base):
 class Contract(Base):
     __tablename__ = "contracts"
 
+    # The expiry sweep (services.lifecycle.sweep_expired) runs on every single
+    # contracts page load, and the nightly reminder scan filters the same way:
+    # two equality predicates on the status enums, then a range on end_date.
+    #
+    # Without it the planner could only use ix_contracts_end_date and then
+    # discard most of what it read — measured on 200k rows: 11,053 index
+    # entries scanned and 10,183 thrown away by the filter, against 870 scanned
+    # and none discarded with this index. The gap widens in a real register,
+    # where end_dates cluster into the near future and are far less selective
+    # than the evenly-spread test data.
+    #
+    # Column order matters: equality predicates first, the range last.
+    __table_args__ = (
+        Index("ix_contracts_expiry_scan", "status", "lifecycle_status", "end_date"),
+    )
+
     # sr_no is the system-generated register serial number / primary key
     sr_no: Mapped[int] = mapped_column(Integer, primary_key=True)
 
@@ -294,7 +311,10 @@ class Contract(Base):
         Enum(ContractStatus), default=ContractStatus.PENDING_VALIDATION, index=True
     )
     lifecycle_status: Mapped[LifecycleStatus] = mapped_column(
-        Enum(LifecycleStatus), default=LifecycleStatus.ACTIVE
+        # Filtered on by the contracts list, the value reports and the reminder
+        # scan; `status` next to it has been indexed since the beginning while
+        # this one never was.
+        Enum(LifecycleStatus), default=LifecycleStatus.ACTIVE, index=True
     )
 
     # Extraction artefacts

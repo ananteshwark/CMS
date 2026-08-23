@@ -101,6 +101,22 @@ _WIDEN_COLUMNS = [
 ]
 
 
+# (index name, table, column list) plain B-tree indexes. create_all() builds
+# these from the model for a fresh database, but an existing deployment's
+# contracts table was created before they were declared and would never get
+# them — the same reason _ADD_COLUMNS exists. CREATE INDEX IF NOT EXISTS is
+# understood by both Postgres and SQLite, so one statement covers both.
+_ADD_INDEXES = [
+    # The expiry sweep runs on every contracts page load and the nightly
+    # reminder scan filters identically: equality on both status enums, then a
+    # range on end_date. See models.Contract.__table_args__ for the measurement.
+    ("ix_contracts_expiry_scan", "contracts", "status, lifecycle_status, end_date"),
+    # Filtered on by the contracts list and every value report; `status` beside
+    # it has always been indexed and this one never was.
+    ("ix_contracts_lifecycle_status", "contracts", "lifecycle_status"),
+]
+
+
 # (index name, table, column) trigram GIN indexes created on Postgres for
 # fast substring/full-text search over large tables.
 _TRGM_INDEXES = [
@@ -215,6 +231,15 @@ def run_migrations() -> None:
                 log.info("Migration: added %s.%s", table, column)
             except Exception:
                 log.exception("Migration failed adding %s.%s", table, column)
+
+        for name, table, columns in _ADD_INDEXES:
+            if table not in tables:
+                continue  # create_all will build it from the model
+            try:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
+                log.info("Migration: ensured index %s", name)
+            except Exception:
+                log.exception("Migration failed creating index %s", name)
 
         if is_postgres:
             for table, column, pg_type in _WIDEN_COLUMNS:
