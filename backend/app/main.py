@@ -160,12 +160,23 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 
+def _cors_origins() -> list[str]:
+    origins = [settings.APP_BASE_URL]
+    if settings.is_development:
+        origins.append("http://localhost:5173")
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.APP_BASE_URL, "http://localhost:5173"],
+    # The Vite dev origin used to be trusted unconditionally, in production,
+    # with credentials — so anything a signed-in user could be induced to load
+    # on localhost:5173 could read authenticated responses. It is now only
+    # trusted when ENV=development.
+    allow_origins=_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 

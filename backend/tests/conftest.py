@@ -8,6 +8,9 @@ import tempfile
 # Must be set before app.config / app.database are imported anywhere.
 os.environ["CMS_BACKGROUND_SERVICES"] = "false"
 os.environ.setdefault("JWT_SECRET", "test-secret-key-at-least-32-bytes-long-000000")
+# The suite is a development environment: config.validate() refuses the
+# localhost APP_BASE_URL and short secrets outside development.
+os.environ.setdefault("ENV", "development")
 _DB = pathlib.Path(tempfile.gettempdir()) / "cms_pytest.db"
 _DB.unlink(missing_ok=True)
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB}"
