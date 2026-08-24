@@ -87,8 +87,22 @@ def client():
 
 
 def _token(client, email, password):
+    """Sign in and return the bearer token, leaving no cookie session behind.
+
+    Signing in now also sets an HttpOnly session cookie, and this TestClient is
+    shared for the whole run — so without clearing it, every later request
+    would carry the last login's session. Tests that assert an endpoint refuses
+    an unauthenticated caller would silently be authenticated as an admin, and
+    a test written for a VIEWER could be answered as somebody else.
+
+    The suite authenticates with the Authorization header, which takes
+    precedence over the cookie, so dropping the cookie here keeps "no header
+    means anonymous" true. Cookie sessions get their own client and their own
+    coverage in test_cookie_session.py.
+    """
     r = client.post("/api/auth/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
+    client.cookies.clear()
     return r.json()["token"]
 
 

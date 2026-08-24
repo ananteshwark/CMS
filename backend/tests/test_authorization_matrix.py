@@ -105,6 +105,10 @@ def role_headers(client):
         r = client.post("/api/auth/login", json={"email": email, "password": "matrixpass123"})
         assert r.status_code == 200, f"{role}: {r.text}"
         headers[role] = {"Authorization": f"Bearer {r.json()['token']}"}
+    # Signing in also sets a session cookie, and this client is shared. Left in
+    # place it would authenticate the anonymous sweep below as the last role to
+    # log in — which is exactly the leak that sweep exists to catch.
+    client.cookies.clear()
     return headers
 
 

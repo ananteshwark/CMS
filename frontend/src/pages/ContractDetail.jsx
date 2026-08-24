@@ -501,7 +501,7 @@ export default function ContractDetail() {
       const fd = new FormData()
       fd.append('file', attachFile)
       const res = await fetch(`/api/contracts/${srNo}/attachments?kind=${attachKind}`, {
-        method: 'POST', headers: api.authHeader(), body: fd,
+        method: 'POST', headers: api.uploadHeaders(), credentials: 'same-origin', body: fd,
       })
       if (!res.ok) throw new Error('Upload failed')
       setAttachFile(null)

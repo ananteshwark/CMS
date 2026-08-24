@@ -36,7 +36,7 @@ export default function ManualContract() {
         const fd = new FormData()
         fd.append('file', file)
         await fetch(`/api/contracts/${created.sr_no}/upload`, {
-          method: 'POST', headers: api.authHeader(), body: fd,
+          method: 'POST', headers: api.uploadHeaders(), credentials: 'same-origin', body: fd,
         }).then((r) => { if (!r.ok) throw new Error('File upload failed') })
       }
       navigate(goValidate ? `/validation/${created.sr_no}` : `/contracts/${created.sr_no}`)

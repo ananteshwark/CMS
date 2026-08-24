@@ -10,7 +10,7 @@
 // The second is a confidentiality property, and the only way to test it
 // honestly is with two real sessions — one reviewer's browser must not be able
 // to see the other's thread. Separate contexts, not separate tabs, so the
-// tokens really are different.
+// session cookies really are different.
 import { expect, test } from '@playwright/test'
 import { EMAIL, PASSWORD, login, waitForApi } from './helpers.js'
 
@@ -59,9 +59,10 @@ test.describe('internal review', () => {
 
     // The author sees both requests against the draft.
     const requests = await page.evaluate(async (id) => {
-      const r = await fetch(`/api/authoring/drafts/${id}/review-requests`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('cms_token')}` },
-      })
+      // The session is an HttpOnly cookie now, so there is no token to read —
+      // same-origin credentials is all this needs.
+      const r = await fetch(`/api/authoring/drafts/${id}/review-requests`,
+                            { credentials: 'same-origin' })
       return r.json()
     }, draftId)
     const names = (requests.requests || []).map((x) => x.reviewer_name || x.reviewer_email || '')
@@ -89,9 +90,7 @@ test.describe('internal review', () => {
       await page.goto('/reviews')
       await waitForApi(page, '/my-reviews')
       const mine = await page.evaluate(async () => {
-        const r = await fetch('/api/authoring/my-reviews', {
-          headers: { Authorization: `Bearer ${localStorage.getItem('cms_token')}` },
-        })
+        const r = await fetch('/api/authoring/my-reviews', { credentials: 'same-origin' })
         return r.json()
       })
       const rows = mine.as_reviewer || []
