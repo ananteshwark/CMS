@@ -10,6 +10,7 @@ specs assert on real findings rather than fixtures.
 
 Prints the seeded ids as JSON; the specs read E2E_CONTRACT_SR.
 """
+import io
 import json
 import os
 import pathlib
@@ -18,14 +19,18 @@ from datetime import date
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
+from PIL import Image  # noqa: E402
+
 from app.auth import hash_password  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import ensure_internal_entities  # noqa: E402
 from app.migrations import run_migrations  # noqa: E402
 from app.models import (  # noqa: E402
-    Contract, ContractStatus, Department, InternalEntity, LifecycleStatus, User,
-    UserRole, Vendor,
+    Contract, ContractDraft, ContractStatus, Department, InternalEntity,
+    LifecycleStatus, User, UserRole, Vendor,
 )
+from app.services.letterhead import save_image  # noqa: E402
+from app.services.master_lists import set_lists  # noqa: E402
 from app.services.pdf import text_to_pdf  # noqa: E402
 from app.services.text_extraction import extract_text  # noqa: E402
 
@@ -137,9 +142,34 @@ p.status = ContractStatus.PENDING_VALIDATION
 p.validated_at = None
 db.commit()
 pending_sr = p.sr_no
+
+# Two business units on different letterheads, for the letterhead spec. Two
+# rather than one because the property worth asserting in a browser is that the
+# BU picks the paper — a single letterhead would pass even if the lookup were
+# hard-coded. The artwork is generated here so the repository carries no
+# binaries and the colours are known to the spec.
+E2E_BUS = {"E2E Alpha BU": (10, 60, 120), "E2E Beta BU": (130, 25, 25)}
+set_lists(db, {"business_units": sorted(E2E_BUS)})
+draft_ids = {}
+for name, colour in E2E_BUS.items():
+    buf = io.BytesIO()
+    Image.new("RGB", (1600, 280), colour).save(buf, format="PNG")
+    save_image(db, name, "header", buf.getvalue())
+    draft = db.query(ContractDraft).filter(ContractDraft.title == f"{name} draft").first()
+    if draft is None:
+        draft = ContractDraft(title=f"{name} draft", contract_type="MSA", origin="scratch")
+        db.add(draft)
+    draft.fields = {"location": name}
+    draft.document = {"type": "doc", "content": [
+        {"type": "paragraph",
+         "content": [{"type": "text", "text": "This Agreement is made between the parties. " * 20}]}]}
+    db.flush()
+    draft_ids[name] = draft.id
+db.commit()
 db.close()
 print(json.dumps({"sr_no": sr, "pending_sr": pending_sr, "pdf": str(pdf_path),
                   "signing_entity": SIGNING_ENTITY,
                   "reviewers": ["e2e-reviewer-one@example.com",
                                 "e2e-reviewer-two@example.com"],
+                  "letterhead_drafts": draft_ids,
                   "chars": len(c.extracted_text or "")}))

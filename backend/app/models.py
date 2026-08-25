@@ -876,6 +876,46 @@ class LoginAttempt(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Letterhead(Base):
+    """One business unit's letterhead: the artwork printed at the top (and
+    optionally the foot) of every page of that BU's contracts.
+
+    Keyed by business unit because the BUs here are separate legal entities with
+    their own stationery — a contract that goes out on the wrong BU's paper is a
+    document naming the wrong signing entity, not a cosmetic slip. The row whose
+    ``business_unit`` is the empty string is the fallback used by drafts that have
+    no BU set yet, so a draft always renders on *some* paper rather than none.
+
+    The artwork itself lives on disk under ``settings.LETTERHEAD_DIR``; only the
+    filename and geometry are in the database. Keeping the bytes out means the
+    settings payload the admin page loads stays small, and the images are
+    ordinary files the existing backup script already sweeps up.
+    """
+
+    __tablename__ = "letterheads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Matched case-insensitively against the draft's `location` register field.
+    # "" is the fallback row; a unique index keeps it to one letterhead per BU.
+    business_unit: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+
+    # Normalised to JPEG on upload, so every consumer has one format to embed.
+    # Pixel dimensions are stored because both writers need the aspect ratio to
+    # scale the art to the page, and neither should have to decode the image.
+    header_file: Mapped[str] = mapped_column(String(255))
+    header_w: Mapped[int] = mapped_column(Integer)
+    header_h: Mapped[int] = mapped_column(Integer)
+
+    footer_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    footer_w: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    footer_h: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
 # ---------------------------------------------------------------------------
 # Contract Authoring Module (drafting, templates, versions)
 # ---------------------------------------------------------------------------

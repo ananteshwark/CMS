@@ -305,6 +305,20 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Admin Settings and stored write-only — the API returns a mask, never the key,
   and it is never exposed to the frontend. Models, SMTP host/port/credentials
   and dry-run mode are also admin-configurable at runtime.
+- **Per-business-unit letterheads**: each BU is its own legal entity with its
+  own stationery, so a contract prints on the paper of the business unit named
+  in its BU register field. An admin uploads a full-width banner (and an
+  optional footer) per BU under Admin Settings → Master data → Letterheads;
+  drafts whose BU has none fall back to the default letterhead. The artwork then
+  appears in the authoring editor, in the DOCX and PDF exports, in the redline
+  and tracked-changes exports, in the copy shared with the vendor, and on the
+  document sent for signature. Uploads are re-encoded to JPEG and their pixel
+  dimensions stored, so the writers scale the banner to the page without
+  decoding an image; a banner too tall to leave a usable page is refused at
+  upload. The images live on disk (`LETTERHEAD_DIR`), never in the document
+  JSON — an author cannot edit or delete the stationery out of a contract. In
+  Word the artwork is a header part with page-anchored images, which is what
+  makes it repeat on every page and reach the paper's edge.
 
 ## Tests
 

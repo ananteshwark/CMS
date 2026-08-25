@@ -30,6 +30,7 @@ fi
 DATABASE_URL="${DATABASE_URL:-}"
 MANUAL_UPLOAD_DIR="${MANUAL_UPLOAD_DIR:-$APP/backend/manual_uploads}"
 ATTACHMENTS_DIR="${ATTACHMENTS_DIR:-$APP/backend/attachments}"
+LETTERHEAD_DIR="${LETTERHEAD_DIR:-$APP/backend/letterheads}"
 
 mkdir -p "$OUT"
 echo ">> backing up to $OUT"
@@ -59,8 +60,10 @@ esac
 
 # ---- documents -----------------------------------------------------------
 # The register stores absolute paths to these files. Without them the rows
-# survive and every "Original file" is a 404.
-for dir in "$MANUAL_UPLOAD_DIR" "$ATTACHMENTS_DIR"; do
+# survive and every "Original file" is a 404. Letterheads are the same bargain:
+# the letterheads table names files on disk, and without them every business
+# unit's contracts silently come out on plain paper.
+for dir in "$MANUAL_UPLOAD_DIR" "$ATTACHMENTS_DIR" "$LETTERHEAD_DIR"; do
   if [ -d "$dir" ]; then
     name="$(basename "$dir")"
     echo ">> archiving $dir"
@@ -79,6 +82,7 @@ done
   echo "database_url_scheme=${DATABASE_URL%%:*}"
   echo "manual_upload_dir=$MANUAL_UPLOAD_DIR"
   echo "attachments_dir=$ATTACHMENTS_DIR"
+  echo "letterhead_dir=$LETTERHEAD_DIR"
 } > "$OUT/manifest.txt"
 
 # ---- verify --------------------------------------------------------------

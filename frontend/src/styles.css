@@ -333,6 +333,14 @@ label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; c
 .authoring-fullscreen { position: fixed; inset: 0; z-index: 1000; background: var(--bg, #fff); overflow: auto; padding: 16px 20px; }
 .doc-surface { border: 1px solid #c6d0da; border-radius: 8px; background: #fff; padding: 22px 26px; max-height: 74vh; overflow: auto; }
 .doc-surface.preview { background: #fbfcfe; }
+/* The business unit's letterhead, drawn around the editable area rather than
+   inside it. Negative side margins cancel the surface's padding so the banner
+   reaches the paper's edge, which is how the exports print it. */
+.doc-letterhead { margin: -22px -26px 18px; overflow: hidden; }
+.doc-letterhead.foot { margin: 18px -26px -22px; }
+.doc-letterhead img { display: block; width: 100%; height: auto; }
+.doc-surface > .doc-letterhead:first-child { border-radius: 7px 7px 0 0; }
+.doc-surface > .doc-letterhead.foot:last-child { border-radius: 0 0 7px 7px; }
 /* Render the document surface like the source contract: a serif document font
    and justified body text, rather than the app's sans-serif UI font (4, 5). */
 .doc-surface .ProseMirror {
@@ -468,3 +476,23 @@ mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #
   box-shadow: 0 10px 28px rgba(0,0,0,.22); }
 .mention-menu li { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .mention-menu li.active { background: var(--row-selected); }
+
+/* Letterhead preview in Admin Settings — bounded so a tall banner cannot push
+   the rest of the card off the screen. */
+.letterhead-preview { border: 1px solid var(--border-soft); border-radius: 6px; overflow: hidden;
+  background: #fff; margin: 4px 0 6px; max-width: 460px; }
+.letterhead-preview img { display: block; width: 100%; height: auto; }
+
+/* Printing the authoring editor. Ctrl-P used to put the whole application on
+   the page — nav, toolbars, side panels and all. Reduced to the document
+   surface, so what prints is the contract on its letterhead. */
+@media print {
+  .sidebar, .mobile-topbar, .nav-backdrop, .toast-host,
+  .toolbar, .stage-stepper, .clauses-dock, .split-resizer, .clause-gutter,
+  .fields-pane { display: none !important; }
+  .layout, .main { display: block; padding: 0; max-width: none; }
+  .doc-surface { border: 0; border-radius: 0; padding: 0; max-height: none; overflow: visible; }
+  .doc-letterhead, .doc-letterhead.foot { margin-left: 0; margin-right: 0; }
+  .authoring-layout, .doc-surface { display: block; width: 100%; }
+  body { background: #fff; }
+}

@@ -59,6 +59,9 @@ Create the folder(s) that will be watched for incoming contracts:
 
 ```bash
 sudo -u cms mkdir -p /opt/cms/watched
+# Letterhead artwork (see LETTERHEAD_DIR in the .env below). Outside the app
+# directory so a release can never sweep it away.
+sudo -u cms mkdir -p /opt/cms/letterheads
 ```
 
 ---
@@ -106,6 +109,11 @@ CLAUDE_MODEL=claude-opus-4-8
 # Watched folder(s); more can be added at runtime in Admin Settings
 WATCH_ROOT=/opt/cms/watched
 WATCH_ENABLED=true
+
+# Per-business-unit letterhead artwork, uploaded from Admin Settings → Master
+# data. Defaults to backend/letterheads; set it outside the app directory so a
+# deploy that replaces the tree cannot take the stationery with it.
+LETTERHEAD_DIR=/opt/cms/letterheads
 
 TIMEZONE=Asia/Kolkata
 REMINDER_RUN_TIME=08:00
@@ -389,6 +397,7 @@ than assuming defaults, and it produces:
 | `database.dump` | `pg_dump -Fc` of the register |
 | `manual_uploads.tar.gz` | uploaded contract documents |
 | `attachments.tar.gz` | attachments |
+| `letterheads.tar.gz` | each business unit's letterhead artwork |
 | `manifest.txt` | timestamp, deployed commit, and the paths it used |
 
 Every artefact is read back before the script exits — `pg_restore --list` on the

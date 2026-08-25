@@ -839,8 +839,10 @@ def export_docx(draft_id: int, db: Session = Depends(get_db), _: User = Depends(
     """Download the draft as a Word document (DOCX) from the structured model."""
     from fastapi.responses import Response
     from ..services.docx import document_to_docx
+    from ..services.letterhead import spec_for_draft
     draft = _get_draft(db, draft_id)
-    data = document_to_docx(draft.title or "Contract", draft.document or {}, draft.fields or {})
+    data = document_to_docx(draft.title or "Contract", draft.document or {}, draft.fields or {},
+                            letterhead=spec_for_draft(db, draft))
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -853,13 +855,15 @@ def export_pdf(draft_id: int, db: Session = Depends(get_db), _: User = Depends(r
     """Download the draft as a PDF from the structured model."""
     from fastapi.responses import Response
     from ..services.authoring import render_text
+    from ..services.letterhead import spec_for_draft
     from ..services.pdf import text_to_pdf
     draft = _get_draft(db, draft_id)
     body = render_text(draft.document, draft.fields or {})
     # Unfinalized drafts carry a DRAFT watermark so exported copies aren't mistaken
     # for an executed contract.
     watermark = None if draft.contract_id else "DRAFT"
-    data = text_to_pdf((draft.title or "Contract").upper(), body, watermark=watermark)
+    data = text_to_pdf((draft.title or "Contract").upper(), body, watermark=watermark,
+                       letterhead=spec_for_draft(db, draft))
     return Response(
         content=data, media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="draft-{draft_id}.pdf"'},
@@ -873,6 +877,7 @@ def export_redline_docx(draft_id: int, db: Session = Depends(get_db), _: User = 
     from fastapi.responses import Response
     from ..models import TrackedChange
     from ..services.docx import redline_to_docx
+    from ..services.letterhead import spec_for_draft
     draft = _get_draft(db, draft_id)
     rows = db.query(TrackedChange).filter(TrackedChange.draft_id == draft_id).order_by(TrackedChange.id).all()
     changes = [{
@@ -882,7 +887,8 @@ def export_redline_docx(draft_id: int, db: Session = Depends(get_db), _: User = 
         "disposition": c.disposition.value, "disposition_reason": c.disposition_reason,
         "countered_text": c.countered_text,
     } for c in rows]
-    data = redline_to_docx(draft.title or "Contract", draft.document or {}, draft.fields or {}, changes)
+    data = redline_to_docx(draft.title or "Contract", draft.document or {}, draft.fields or {},
+                           changes, letterhead=spec_for_draft(db, draft))
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -898,6 +904,7 @@ def export_tracked_docx(draft_id: int, db: Session = Depends(get_db), _: User = 
     from fastapi.responses import Response
     from ..models import ChangeType, Disposition, TrackedChange
     from ..services.docx import document_to_docx_tracked
+    from ..services.letterhead import spec_for_draft
     draft = _get_draft(db, draft_id)
     rows = (
         db.query(TrackedChange)
@@ -911,7 +918,9 @@ def export_tracked_docx(draft_id: int, db: Session = Depends(get_db), _: User = 
         "change_type": c.change_type.value, "original_text": c.original_text,
         "proposed_text": c.proposed_text, "author_email": c.author_email,
     } for c in rows]
-    data = document_to_docx_tracked(draft.title or "Contract", draft.document or {}, draft.fields or {}, changes)
+    data = document_to_docx_tracked(draft.title or "Contract", draft.document or {},
+                                    draft.fields or {}, changes,
+                                    letterhead=spec_for_draft(db, draft))
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

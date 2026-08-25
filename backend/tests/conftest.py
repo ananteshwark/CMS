@@ -11,6 +11,11 @@ os.environ.setdefault("JWT_SECRET", "test-secret-key-at-least-32-bytes-long-0000
 # The suite is a development environment: config.validate() refuses the
 # localhost APP_BASE_URL and short secrets outside development.
 os.environ.setdefault("ENV", "development")
+# Letterhead artwork is written to disk. Without this it lands in the source
+# tree next to the app package, and a test run leaves uploaded images behind.
+os.environ.setdefault(
+    "LETTERHEAD_DIR", str(pathlib.Path(tempfile.gettempdir()) / "cms_pytest_letterheads")
+)
 # The suite runs on SQLite by default and the product runs on Postgres, and
 # that gap is where the bugs live — JSON columns declared TEXT, pgvector
 # aborting a transaction, a missing enum label all passed here and failed in

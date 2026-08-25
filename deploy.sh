@@ -59,6 +59,7 @@ rollback() {
       --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env' \
       --exclude '__pycache__/' --exclude '*.pyc' \
       --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/' \
+  --exclude 'letterheads/' \
       --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*' \
       "$APP.bak.$STAMP/backend/" "$APP/backend/"
   fi
@@ -82,12 +83,15 @@ rollback() {
 
 echo ">> copying backend + frontend/dist into place"
 # NEVER let --delete remove runtime state that isn't in the code bundle
-# (virtualenv, secrets, uploaded files, data, logs). This is what took the
-# service down once — excluding them makes the sync safe to repeat.
+# (virtualenv, secrets, uploaded files, letterhead artwork, data, logs). This is
+# what took the service down once — excluding them makes the sync safe to
+# repeat. Letterheads default to backend/letterheads, so without that exclude
+# every deploy would quietly put all business units back on plain paper.
 rsync -a --delete \
   --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env' \
   --exclude '__pycache__/' --exclude '*.pyc' \
   --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/' \
+  --exclude 'letterheads/' \
   --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*' \
   "$SRC/backend/" "$APP/backend/"
 mkdir -p "$APP/frontend/dist"

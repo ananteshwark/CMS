@@ -456,7 +456,7 @@ def send_for_signature(draft_id: int, payload: SendRequest, db: Session = Depend
             "anchor": s.anchor or f"/sig{i}/", "date_anchor": s.date_anchor or f"/date{i}/",
         })
 
-    pdf_bytes = ES.build_final_pdf(draft, signers)
+    pdf_bytes = ES.build_final_pdf(draft, signers, db=db)
     doc_dir = Path(getattr(settings, "MANUAL_UPLOAD_DIR", "./manual_uploads")) / "esign"
     doc_dir.mkdir(parents=True, exist_ok=True)
     doc_path = doc_dir / f"draft-{draft_id}-final.pdf"

@@ -28,6 +28,7 @@ fi
 DATABASE_URL="${CMS_RESTORE_DATABASE_URL:-${DATABASE_URL:-}}"
 MANUAL_UPLOAD_DIR="${MANUAL_UPLOAD_DIR:-$APP/backend/manual_uploads}"
 ATTACHMENTS_DIR="${ATTACHMENTS_DIR:-$APP/backend/attachments}"
+LETTERHEAD_DIR="${LETTERHEAD_DIR:-$APP/backend/letterheads}"
 [ -n "$DATABASE_URL" ] || { echo "!! DATABASE_URL is not set"; exit 1; }
 
 # Refuse to run unattended. The whole point of this script is that it destroys
@@ -38,6 +39,7 @@ if [ "${CMS_RESTORE_YES:-}" != "1" ]; then
   echo "  database:    $DATABASE_URL"
   echo "  documents:   $MANUAL_UPLOAD_DIR"
   echo "               $ATTACHMENTS_DIR"
+  echo "  letterheads: $LETTERHEAD_DIR"
   printf "Type 'restore' to continue: "
   read -r answer
   [ "$answer" = "restore" ] || { echo "aborted"; exit 1; }
@@ -85,7 +87,8 @@ restore_dir() {
 }
 restore_dir "$SRC/$(basename "$MANUAL_UPLOAD_DIR").tar.gz" "$MANUAL_UPLOAD_DIR"
 restore_dir "$SRC/$(basename "$ATTACHMENTS_DIR").tar.gz" "$ATTACHMENTS_DIR"
-chown -R cms:cms "$MANUAL_UPLOAD_DIR" "$ATTACHMENTS_DIR" 2>/dev/null || true
+restore_dir "$SRC/$(basename "$LETTERHEAD_DIR").tar.gz" "$LETTERHEAD_DIR"
+chown -R cms:cms "$MANUAL_UPLOAD_DIR" "$ATTACHMENTS_DIR" "$LETTERHEAD_DIR" 2>/dev/null || true
 
 # ---- back up ------------------------------------------------------------
 if [ "$STOPPED" = 1 ]; then

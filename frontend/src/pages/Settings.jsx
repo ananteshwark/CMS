@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
+import LetterheadSettings from '../components/LetterheadSettings'
 import MultiSelect from '../components/MultiSelect'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
@@ -1370,6 +1371,12 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="card">
+        <h3>Letterheads</h3>
+        <LetterheadSettings businessUnits={masterLists.business_units}
+          onSaved={setMessage} onError={setError} />
       </div>
 
       </>)}

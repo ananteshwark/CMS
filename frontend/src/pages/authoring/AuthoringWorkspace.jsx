@@ -11,6 +11,7 @@ import Superscript from '@tiptap/extension-superscript'
 import EditorToolbar from '../../authoring/EditorToolbar'
 import { api } from '../../api'
 import { VendorPicker } from '../../components/ContractForm'
+import LetterheadPaper from '../../components/LetterheadPaper'
 import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/mergeField'
 import { renumberSections } from '../../authoring/renumber'
 import { confirmDialog, promptDialog } from '../../confirm'
@@ -1039,7 +1040,11 @@ export default function AuthoringWorkspace() {
               </div>
             )}
             <div className={`doc-surface${preview ? ' preview' : ''}`} style={{ flex: 1 }}>
-              <EditorContent editor={editor} />
+              {/* Drafting happens on the business unit's paper, so the author
+                  can see where the letterhead leaves room for the text. */}
+              <LetterheadPaper businessUnit={fields.location}>
+                <EditorContent editor={editor} />
+              </LetterheadPaper>
             </div>
           </div>
         </div>
