@@ -4,7 +4,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 from ..services.file_serving import safe_file_response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
