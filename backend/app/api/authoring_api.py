@@ -691,11 +691,11 @@ def add_draft_attachment(draft_id: int, file: UploadFile = File(...), kind: str 
 def download_draft_attachment(draft_id: int, attachment_id: int, db: Session = Depends(get_db),
                               _: User = Depends(require_viewer)):
     from pathlib import Path
-    from fastapi.responses import FileResponse
+    from ..services.file_serving import safe_file_response
     att = db.get(DraftAttachment, attachment_id)
     if att is None or att.draft_id != draft_id or att.deleted_at is not None or not Path(att.path).exists():
         raise HTTPException(404, "Attachment not found")
-    return FileResponse(att.path, filename=att.filename)
+    return safe_file_response(att.path, att.filename)
 
 
 @router.delete("/drafts/{draft_id}/attachments/{attachment_id}")
