@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -600,12 +601,27 @@ def correct_envelope(env_id: int, payload: CorrectRequest, db: Session = Depends
 
 @router.post("/webhook")
 async def esign_webhook(request: Request, db: Session = Depends(get_db)):
+    """Receive a provider webhook.
+
+    This is the only async route in the app; every other endpoint is a sync
+    `def`, which Starlette runs in a threadpool. Handling the webhook inline
+    here meant its synchronous SQLAlchemy queries — and, on completion, a
+    synchronous download of the signed PDF from the provider — occupied the
+    event loop for their whole duration, stalling every concurrent request.
+
+    Only the body read is awaited; the blocking work is handed to the same
+    threadpool the rest of the app already uses.
+    """
     body = await request.body()
-    if not ES.verify_webhook(db, body, request.headers):
+    return await run_in_threadpool(_process_webhook, db, body, request.headers)
+
+
+def _process_webhook(db: Session, body: bytes, headers) -> dict:
+    if not ES.verify_webhook(db, body, headers):
         raise HTTPException(401, "Invalid webhook signature")
     provider = ES.get_provider(db)
     try:
-        parsed = provider.parse_webhook(body, request.headers.get("content-type", ""))
+        parsed = provider.parse_webhook(body, headers.get("content-type", ""))
     except Exception:
         raise HTTPException(400, "Unparseable webhook payload")
     external_id = parsed.get("external_id")
