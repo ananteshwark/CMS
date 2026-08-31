@@ -527,6 +527,21 @@ export default function ContractDetail() {
     } catch (e) { setError(e.message) }
   }
 
+  // Acknowledging stops this contract's expiry reminders. It used to be a bare
+  // `api.post(...).then(load)`: no confirmation, no error path, and the only
+  // trace of it was a line in the reminder panel further down the page — so a
+  // click looked like it had done nothing at all.
+  async function acknowledgeReminders(acknowledged) {
+    setError(null)
+    try {
+      await api.post(`/contracts/${srNo}/acknowledge-reminders?acknowledged=${acknowledged}`)
+      setMessage(acknowledged
+        ? 'Reminders acknowledged — no further expiry reminders will be sent for this contract.'
+        : 'Reminders resumed — this contract will be reminded about again.')
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
   // Renewing sent you straight into a duplicate awaiting validation. The same
   // four starting points are now offered, with duplicate pre-selected.
   function renew() {
@@ -645,6 +660,14 @@ export default function ContractDetail() {
             }}>Score risk</button>
         )}
         {c.legal_hold && <span className="badge REJECTED" title={c.legal_hold_reason || 'Under legal hold'} style={{ marginLeft: 6 }}>🔒 Legal hold</span>}
+        {/* Beside the status, because "this contract will not remind you again"
+            is a fact about the record, not a detail of the reminder panel. */}
+        {c.reminders_acknowledged && (
+          <span className="badge warn" style={{ marginLeft: 6 }}
+                title="Expiry reminders are stopped for this contract because someone acknowledged them">
+            reminders acknowledged
+          </span>
+        )}
       </h2>
       {c.legal_hold && <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>Under legal hold{c.legal_hold_reason ? `: ${c.legal_hold_reason}` : ''}. Editing and deletion are locked until released.</div>}
       {error && <div className="error">{error}</div>}
@@ -660,8 +683,14 @@ export default function ContractDetail() {
             <button onClick={renew}>Renew…</button>
             <button className="secondary" onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
             <button className="danger" onClick={() => setLifecycle('TERMINATED')}>Mark Terminated</button>
-            <button className="secondary" onClick={() => api.post(`/contracts/${srNo}/acknowledge-reminders`).then(load)}>
-              Acknowledge reminders
+            {/* Reflects the current state rather than always offering the same
+                action: acknowledging a contract that is already acknowledged
+                is a no-op, and looked identical to the button being broken. */}
+            <button className="secondary" onClick={() => acknowledgeReminders(!c.reminders_acknowledged)}
+              title={c.reminders_acknowledged
+                ? 'Expiry reminders are stopped for this contract — start them again'
+                : 'Stop expiry reminders for this contract'}>
+              {c.reminders_acknowledged ? 'Resume reminders' : 'Acknowledge reminders'}
             </button>
           </>
         )}
@@ -1052,7 +1081,15 @@ export default function ContractDetail() {
               <div style={{ marginTop: 12 }}>
                 <label style={{ marginBottom: 4 }}>Upcoming reminders {schedule.rule ? `(rule: ${schedule.rule})` : ''}</label>
                 {schedule.stopped ? (
-                  <p className="hint">Reminders stopped ({schedule.stopped_reason}).</p>
+                  <p className="hint">
+                    Reminders stopped ({schedule.stopped_reason}).
+                    {/* The panel that reports the stop is where someone looks
+                        to undo it, so the way out lives here too. */}
+                    {canValidate && schedule.stopped_reason === 'acknowledged' && (
+                      <button className="linklike" style={{ marginLeft: 6 }}
+                              onClick={() => acknowledgeReminders(false)}>Resume reminders</button>
+                    )}
+                  </p>
                 ) : (
                   <>
                     {schedule.snoozed_until && <p className="hint">Snoozed until {schedule.snoozed_until} — resumes after that date.</p>}

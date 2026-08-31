@@ -5,7 +5,9 @@ evaluates every in-scope, non-archived contract against its applicable rule.
 Which statuses are in scope is an admin setting — see `reminder_statuses`.
 """
 import logging
+import re
 from datetime import date, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
@@ -26,6 +28,10 @@ from .notifications import get_channel
 log = logging.getLogger(__name__)
 
 DEFAULT_TEMPLATE_SUBJECT = "[CMS] Contract with {vendor} expires in {days_remaining} day(s)"
+# The contract document is attached to the email rather than linked. The link
+# this template used to carry was `contract.contract_link` — an absolute path on
+# the server's filesystem, which no mail client can open. A recipient reading
+# their email is exactly the person who cannot reach that path.
 DEFAULT_TEMPLATE_BODY = """
 <p>This is a reminder that the following contract is approaching expiry:</p>
 <ul>
@@ -33,14 +39,54 @@ DEFAULT_TEMPLATE_BODY = """
   <li><b>Signing entity:</b> {signing_entity}</li>
   <li><b>Department:</b> {department}</li>
   <li><b>Contract service:</b> {contract_service}</li>
+  <li><b>Service summary:</b> {service_summary}</li>
   <li><b>PO number:</b> {po_number}</li>
   <li><b>Contract value:</b> {currency} {contract_value}</li>
   <li><b>End date:</b> {end_date}</li>
   <li><b>Days remaining:</b> {days_remaining}</li>
 </ul>
 <p><b>Action needed:</b> <a href="{renewal_link}">Renew or terminate this contract</a> — no login required.</p>
-<p><a href="{contract_url}">Open contract record</a> &middot; <a href="{document_link}">Contract document</a></p>
+<p><a href="{contract_url}">Open contract record</a></p>
+{document_note}
 """
+
+# Attachment ceiling. Relays commonly refuse messages over 10-25 MB, and base64
+# inflates the payload by about a third, so the raw file has to be well under
+# whatever the relay allows. Admin-overridable via `reminder_attach_max_mb`
+# because that limit is a property of their mail server, not of this code.
+DEFAULT_ATTACH_MAX_MB = 10
+
+_DOCUMENT_MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".doc": "application/msword",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+}
+
+# An <a> whose href is not absolute http(s) or mailto. In an email that is a
+# link the reader cannot open: a filesystem path (`/opt/cms/watched/x.pdf`) has
+# no meaning on their machine, and a root-relative path (`/contracts/7`) has no
+# base URL to resolve against once it leaves the browser. Both were reachable
+# through admin-customised templates. The anchor is unwrapped rather than
+# deleted so the text inside it survives.
+_DEAD_LINK = re.compile(
+    r"""<a\s[^>]*href\s*=\s*["'](?!https?://|mailto:)[^"']*["'][^>]*>(.*?)</a>""",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def strip_dead_links(html: str) -> str:
+    """Unwrap anchors pointing at something a mail client cannot open.
+
+    The default template no longer emits one, but templates an admin already
+    customised still carry `{document_link}`, and those are stored in the
+    database where a code change does not reach them.
+    """
+    return _DEAD_LINK.sub(r"\1", html or "")
 
 
 def is_reminder_due(
@@ -146,6 +192,57 @@ def _render(template: str, context: dict) -> str:
     return out
 
 
+def contract_attachment(db: Session, contract: Contract) -> tuple[list, str | None]:
+    """The contract's document as an email attachment, plus why it is absent.
+
+    Returns ``(attachments, reason)``. ``reason`` is None when the file is
+    attached, and otherwise says what stopped it — recorded on the reminder log
+    and shown in the email, because a recipient told to "see the attached
+    contract" that finds no attachment is worse off than one told there is none.
+
+    Never raises: a reminder that cannot carry the document must still be sent.
+    """
+    from .settings_store import get_setting
+
+    if get_setting(db, "reminder_attach_document") != "true":
+        return [], None                      # switched off; not a failure
+
+    if not contract.contract_link:
+        return [], "no document is on file for this contract"
+
+    path = Path(contract.contract_link)
+    try:
+        if not path.is_file():
+            return [], "the document file is missing from the server"
+        size = path.stat().st_size
+        try:
+            limit_mb = float(get_setting(db, "reminder_attach_max_mb") or DEFAULT_ATTACH_MAX_MB)
+        except ValueError:
+            limit_mb = DEFAULT_ATTACH_MAX_MB
+        if size > limit_mb * 1024 * 1024:
+            return [], (f"the document is {size / 1024 / 1024:.1f} MB, over the "
+                        f"{limit_mb:g} MB limit for email attachments")
+        data = path.read_bytes()
+    except OSError as exc:
+        log.warning("Could not read document for contract %s: %s", contract.sr_no, exc)
+        return [], "the document file could not be read"
+
+    mime = _DOCUMENT_MEDIA_TYPES.get(path.suffix.lower())
+    return [(path.name, data, mime)], None
+
+
+def _document_note(attachments: list, reason: str | None, contract_url: str) -> str:
+    """The paragraph telling the reader where the contract document is."""
+    if attachments:
+        return (f'<p>The contract document (<b>{attachments[0][0]}</b>) is attached '
+                f'to this email.</p>')
+    if reason:
+        return ('<p style="color:#8a5a00">The contract document could not be attached — '
+                f'{reason}. It can be opened from the '
+                f'<a href="{contract_url}">contract record</a>.</p>')
+    return f'<p>The contract document can be opened from the <a href="{contract_url}">contract record</a>.</p>'
+
+
 def reminder_statuses(db: Session) -> list[ContractStatus]:
     """Which contract statuses expiry reminders cover.
 
@@ -206,19 +303,27 @@ def send_contract_reminder(
     subject_tpl = template.subject if template else DEFAULT_TEMPLATE_SUBJECT
     body_tpl = template.body if template else DEFAULT_TEMPLATE_BODY
 
+    attachments, attach_reason = contract_attachment(db, contract)
+
     dept = db.get(Department, contract.department_id) if contract.department_id else None
+    contract_url = f"{settings.APP_BASE_URL}/contracts/{contract.sr_no}"
     context = {
         "vendor": contract.vendor.name if contract.vendor else contract.vendor_name_raw,
         "signing_entity": contract.signing_entity,
         "department": dept.name if dept else None,
         "contract_service": contract.contract_service,
+        "service_summary": contract.service_summary,
         "po_number": contract.po_number,
         "contract_value": contract.contract_value,
         "currency": contract.currency,
         "end_date": contract.end_date,
         "days_remaining": days_remaining,
-        "contract_url": f"{settings.APP_BASE_URL}/contracts/{contract.sr_no}",
-        "document_link": contract.contract_link,
+        "contract_url": contract_url,
+        "document_note": _document_note(attachments, attach_reason, contract_url),
+        # Retained only so a template customised before the document was
+        # attached still renders. It resolves to the contract record, which the
+        # reader can actually open — the old value was a server filesystem path.
+        "document_link": contract_url,
     }
     # No-login renew/terminate link the recipient can act on straight from email.
     from .contract_actions import mint_token
@@ -240,6 +345,10 @@ def send_contract_reminder(
             "record before acting on this reminder.</p>"
         ) + body
 
+    # Applied after rendering so it catches a link the admin's own template
+    # built, not only one this module put there.
+    body = strip_dead_links(body)
+
     channels = (rule.channels if rule and rule.channels else ["email"])
     for channel_name in channels:
         channel = get_channel(channel_name)
@@ -248,10 +357,16 @@ def send_contract_reminder(
             status_, detail = "SKIPPED", f"Channel '{channel_name}' not available"
         else:
             try:
-                channel.send(emails, subject, body, cc=cc)
+                channel.send(emails, subject, body, cc=cc, attachments=attachments)
             except Exception as exc:  # log failure, keep the daily run going
                 status_, detail = "FAILED", str(exc)
                 log.exception("Reminder send failed for contract %s", contract.sr_no)
+        # Whether the document went with it belongs in the log: "the recipient
+        # was reminded" and "the recipient got the contract" are different
+        # facts, and only the log can answer the second one later.
+        if status_ == "SENT" and channel_name == "email":
+            detail = (f"document attached: {attachments[0][0]}" if attachments
+                      else (f"no document attached — {attach_reason}" if attach_reason else detail))
         for email in emails:
             db.add(
                 ReminderLog(

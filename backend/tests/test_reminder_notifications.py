@@ -92,7 +92,10 @@ class TestRemindersForUnvalidatedContracts:
         from app.services import notifications as N
 
         class _Cap:
-            def send(self, to, subject, body, cc=None):
+            # Mirrors NotificationChannel.send, which now also carries the
+            # contract document. A double that lags the interface makes the send
+            # fail and the assertion below blame the wrong thing.
+            def send(self, to, subject, body, cc=None, attachments=None):
                 sent.append(body)
         monkeypatch.setitem(N.CHANNELS, "email", _Cap())
 
@@ -116,7 +119,10 @@ class TestRemindersForUnvalidatedContracts:
         from app.services import notifications as N
 
         class _Cap:
-            def send(self, to, subject, body, cc=None):
+            # Mirrors NotificationChannel.send, which now also carries the
+            # contract document. A double that lags the interface makes the send
+            # fail and the assertion below blame the wrong thing.
+            def send(self, to, subject, body, cc=None, attachments=None):
                 sent.append(body)
         monkeypatch.setitem(N.CHANNELS, "email", _Cap())
 

@@ -54,6 +54,13 @@ DEFAULTS = {
     # is not missed just because the record has not been checked yet. Rejected
     # and archived contracts are never reminded about either way.
     "reminders_include_unvalidated": "false",
+    # Attach the contract document to expiry reminders. On by default because a
+    # reminder to act on a contract is more useful with the contract in hand;
+    # turn it off where contract documents must not travel by email.
+    "reminder_attach_document": "true",
+    # Ceiling on the attached file, in MB. A property of the mail relay, not of
+    # this app — most refuse messages over 10-25 MB, and base64 adds a third.
+    "reminder_attach_max_mb": "10",
     "confidence_threshold": str(settings.CONFIDENCE_THRESHOLD),
     # Suggested contract-type vocabulary (comma/newline separated) for the
     # type dropdown; contracts may still hold any value.

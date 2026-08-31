@@ -1827,11 +1827,23 @@ def set_lifecycle(
 
 @router.post("/{sr_no}/acknowledge-reminders")
 def acknowledge_reminders(
-    sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
+    sr_no: int, acknowledged: bool = True,
+    db: Session = Depends(get_db), user: User = Depends(require_validator),
 ):
+    """Stop (or resume) expiry reminders for a contract someone has dealt with.
+
+    `acknowledged=false` resumes them. Without that this was a one-way door:
+    nothing anywhere cleared the flag, so a mis-click silenced a contract's
+    expiry reminders permanently — on the one record type where a missed expiry
+    is the failure the system exists to prevent.
+    """
     contract = _get_contract(db, sr_no)
-    contract.reminders_acknowledged = True
-    log_action(db, "contract", contract.sr_no, "ACK_REMINDERS", user_id=user.id)
+    was = contract.reminders_acknowledged
+    contract.reminders_acknowledged = acknowledged
+    log_action(db, "contract", contract.sr_no,
+               "ACK_REMINDERS" if acknowledged else "RESUME_REMINDERS",
+               user_id=user.id, field="reminders_acknowledged",
+               old_value=str(was), new_value=str(acknowledged))
     db.commit()
     return contract_out(contract, detail=True)
 
