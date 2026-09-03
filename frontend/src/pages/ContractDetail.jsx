@@ -447,9 +447,11 @@ export default function ContractDetail() {
     setPreview('loading')
     try {
       const { url, contentType } = await api.blobUrl(path)
-      const lower = (name || '').toLowerCase()
-      const kind = contentType.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/.test(lower) ? 'image'
-        : contentType.includes('pdf') || lower.endsWith('.pdf') ? 'pdf'
+      // Decide on the SERVER-declared content type only. Trusting the file
+      // name meant an upload merely named *.pdf reached the <iframe> whatever
+      // it actually contained.
+      const kind = contentType.startsWith('image/') ? 'image'
+        : contentType.includes('pdf') ? 'pdf'
           : 'other'
       if (kind === 'other') {
         URL.revokeObjectURL(url)

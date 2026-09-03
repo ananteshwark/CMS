@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from ..services.file_serving import safe_file_response
 from sqlalchemy.orm import Session
 
 from ..audit import log_action, log_field_changes
@@ -1067,7 +1068,7 @@ def download_attachment(
         raise HTTPException(404, "Attachment not found")
     if not Path(attachment.path).exists():
         raise HTTPException(404, "Attachment file missing on disk")
-    return FileResponse(attachment.path, filename=attachment.filename)
+    return safe_file_response(attachment.path, attachment.filename)
 
 
 @router.delete("/{sr_no}/attachments/{attachment_id}")

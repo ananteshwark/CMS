@@ -133,8 +133,14 @@ export default function ValidationScreen() {
         <div className="pane">
           {doc && doc.contentType.startsWith('image/') ? (
             <img className="doc-preview" alt="document" src={doc.url} style={{ objectFit: 'contain', background: '#f4f6f8' }} />
-          ) : doc ? (
+          ) : doc && doc.contentType.includes('pdf') ? (
             <iframe className="doc-preview" title="document" src={doc.url} />
+          ) : doc ? (
+            // Anything else is NOT rendered inline: the iframe is same-origin,
+            // so an unexpected type (e.g. html) would execute in this origin.
+            <div className="doc-preview" style={{ display: 'grid', placeItems: 'center', color: '#7a8794' }}>
+              <span className="hint">No inline preview for this file type — use the download link.</span>
+            </div>
           ) : (
             <div className="doc-preview" style={{ display: 'grid', placeItems: 'center', color: '#7a8794' }}>
               <span className="hint">Loading document preview…</span>
