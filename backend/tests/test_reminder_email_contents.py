@@ -14,6 +14,7 @@ claims, and only the second one is what the recipient gets.
 """
 import email
 import pathlib
+import uuid
 
 import pytest
 
@@ -84,7 +85,12 @@ def _setting(key: str, value: str) -> None:
 
 def _reminder(db, document=None, **kw):
     """A validated contract, 30 days out, with one recipient and an email rule."""
-    rule = ReminderRule(name=f"rule-{id(kw)}", offsets=[30], channels=["email"])
+    # uuid4, not id(): the id of a short-lived dict is its memory address, and
+    # CPython hands the same address back as soon as the previous one is freed.
+    # Every call here produced the same "unique" name, and the rule name is
+    # unique-constrained — so whether this collided came down to what else
+    # happened to be allocated. It passed locally and failed in CI.
+    rule = ReminderRule(name=f"rule-{uuid.uuid4().hex[:12]}", offsets=[30], channels=["email"])
     db.add(rule)
     db.flush()
     from datetime import date, timedelta
@@ -126,6 +132,20 @@ def attach_defaults(client):
     yield
     _setting("reminder_attach_document", "true")
     _setting("reminder_attach_max_mb", "10")
+
+
+def test_the_fixture_builds_distinct_contracts(db, tmp_path):
+    """Two fixture builds must be two rules, not one.
+
+    The rule name was `id(kw)` — the memory address of a dict freed on the way
+    out of the function, which CPython hands straight back on the next call. So
+    the "unique" name was usually the same string, and whether the unique
+    constraint fired came down to what else happened to be allocated: it passed
+    locally and failed in CI.
+    """
+    _contract_a, rule_a = _reminder(db, tmp_path / "a.pdf")
+    _contract_b, rule_b = _reminder(db, tmp_path / "b.pdf")
+    assert rule_a.name != rule_b.name
 
 
 class TestTheDocumentIsAttached:
