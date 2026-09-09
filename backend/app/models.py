@@ -59,6 +59,10 @@ class IngestionStatus(str, enum.Enum):
     PENDING_VALIDATION = "PENDING_VALIDATION"
     VALIDATED = "VALIDATED"
     DUPLICATE = "DUPLICATE"
+    # Not an executed contract — an unsigned draft, a template, or a document
+    # with no signature at all. Kept and retrievable rather than deleted, and a
+    # validator can send it through anyway when the check got it wrong.
+    ARCHIVED = "ARCHIVED"
     FAILED = "FAILED"
 
 
@@ -419,6 +423,9 @@ class Contract(Base):
     recipients: Mapped[list["ContractRecipient"]] = relationship(back_populates="contract")
     tags: Mapped[list["Tag"]] = relationship(secondary="contract_tags")
     assignee: Mapped["User | None"] = relationship(foreign_keys=[assignee_id])
+    # Who signed off on the record. Shown on the contracts list, so it is eager-
+    # loaded there with the other list relations (see _with_list_relations).
+    validated_by: Mapped["User | None"] = relationship(foreign_keys=[validated_by_id])
 
     @property
     def counterparty_name(self) -> str | None:

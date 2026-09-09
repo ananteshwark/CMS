@@ -19,6 +19,8 @@ from ..models import (
 )
 from .extraction import ExtractionError, extract_contract_data
 from .dates import derive_dates, normalize_tenure, parse_date, tenure_from_dates
+from . import signature_detection
+from .settings_store import get_setting
 from .text_extraction import TextExtractionError, extract_text_with_layout
 from .vendor_matching import normalize_vendor_name
 
@@ -47,6 +49,15 @@ def extraction_enabled() -> bool:
 # Ingestion ids that should be re-processed with the secondary extractor. Set by
 # a "Retry with 2nd AI" request before the id is enqueued; consumed once here.
 _secondary_requests: set[int] = set()
+
+# Ingestion ids to process even though they look unsigned. Set by "Process
+# anyway" on an archived file: the signature check is a heuristic, and the
+# person holding the document overrules it. Consumed once, like the above.
+_force_requests: set[int] = set()
+
+
+def request_force(ingestion_id: int) -> None:
+    _force_requests.add(ingestion_id)
 
 
 def request_secondary_retry(ingestion_id: int) -> None:
@@ -121,12 +132,15 @@ def get_active_prompt(db) -> PromptTemplate | None:
 def process_file(ingestion_id: int) -> None:
     use_secondary = ingestion_id in _secondary_requests
     _secondary_requests.discard(ingestion_id)
+    force = ingestion_id in _force_requests
+    _force_requests.discard(ingestion_id)
     db = SessionLocal()
     try:
         record = db.get(IngestionFile, ingestion_id)
         if record is None or record.status not in (
             IngestionStatus.QUEUED,
             IngestionStatus.FAILED,
+            IngestionStatus.ARCHIVED,
         ):
             return
         record.status = IngestionStatus.EXTRACTING
@@ -138,6 +152,20 @@ def process_file(ingestion_id: int) -> None:
         except (TextExtractionError, OSError) as exc:
             _mark_failed(db, record, f"Text extraction failed: {exc}")
             return
+
+        # The register holds executed contracts. An unsigned draft or template
+        # would otherwise become a row somebody validates and then rejects, and
+        # it looks exactly like the real thing until they open it. Checked
+        # before the model is called: an unsigned file should not cost tokens.
+        #
+        # `force` is set when a validator has looked at an archived file and
+        # said to process it anyway — the check is a heuristic and the person
+        # holding the document overrules it.
+        if not force and get_setting(db, "require_signed_documents") == "true":
+            verdict = signature_detection.inspect(text, record.path)
+            if not verdict["signed"]:
+                _mark_archived(db, record, verdict["reason"])
+                return
 
         prompt = get_active_prompt(db)
         if prompt is None:
@@ -162,7 +190,6 @@ def process_file(ingestion_id: int) -> None:
         # vendor, and normalize the signing entity to its exact canonical name.
         from .internal_entities import canonicalize_signing_entity, flat_names
         from .org_entities import apply_org_entity_guard
-        from .settings_store import get_setting
 
         legacy = get_setting(db, "organization_entities")
         org_names = ", ".join(flat_names(db, legacy))  # canonical names + aliases
@@ -205,6 +232,12 @@ def process_file(ingestion_id: int) -> None:
             notice_period=data.get("notice_period"),
             contract_type=data.get("contract_type"),
             location=data.get("location"),
+            savings_amount=data.get("savings_amount"),
+            phi_shared=data.get("phi_shared"),
+            # Already filtered to defined keys and coerced to each field's type
+            # by the extraction layer, so a value here is one the validation
+            # form can render.
+            custom_fields=data.get("custom_fields") or {},
             line_items=data.get("line_items") or [],
             contract_link=record.path,  # auto-filled by the system, never extracted
             status=ContractStatus.PENDING_VALIDATION,
@@ -260,6 +293,21 @@ def process_file(ingestion_id: int) -> None:
         db.close()
 
 
+def _mark_archived(db, record, reason: str) -> None:
+    """Set an ingestion record aside as not-an-executed-contract.
+
+    Deliberately not FAILED: nothing went wrong, and a failure raises an alert
+    and invites a retry that would reach the same conclusion. The file stays on
+    disk and the record stays in the ingestion log, so an archived document can
+    still be found and read — and sent through anyway if the check was wrong.
+    """
+    record.status = IngestionStatus.ARCHIVED
+    record.error = reason
+    record.processed_at = utcnow()
+    db.commit()
+    log.info("Archived %s as unsigned: %s", record.filename, reason)
+
+
 def _mark_failed(db, record, message: str) -> None:
     """Mark an ingestion record FAILED, persist it, and alert admins (best-effort)."""
     record.status = IngestionStatus.FAILED
@@ -294,7 +342,6 @@ def start_worker() -> threading.Thread:
     try:
         db = SessionLocal()
         try:
-            from .settings_store import get_setting
             set_extraction_enabled(get_setting(db, "extraction_enabled") != "false")
         finally:
             db.close()

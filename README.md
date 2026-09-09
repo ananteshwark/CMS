@@ -102,6 +102,25 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   their row. Detection is deliberately conservative — numbered clause lists,
   signature blocks and page footers stay prose, because a false table invents a
   header row and claims the first line labels everything beneath it.
+- **Only executed contracts enter the register.** An unsigned draft, template or
+  covering note arriving in the watched folder used to become a row somebody
+  validated and then rejected — and it looked exactly like a real contract until
+  they opened it. Files with no evidence of a signature are archived instead,
+  before the model is called, so an unsigned file costs no tokens. The check is
+  the hard part: an unsigned template contains the whole signature block, so what
+  counts is a *completed* block, a PDF signature object, or an e-sign artefact
+  (DocuSign/Adobe envelope, "Digitally signed by", `/s/`). It leans towards
+  processing when uncertain, because a false "unsigned" hides a real obligation
+  while a false "signed" only leaves a draft in the queue where a person sees it.
+  Archived files stay on disk and in the ingestion log, and a validator can
+  **Process anyway** when the check got it wrong. Turn the gate off entirely with
+  `require_signed_documents`.
+- **Extraction covers the whole validation form**, including `savings_amount`,
+  `phi_shared`, and the admin's own **custom fields** — those are defined at
+  runtime, so the prompt and the structured-output schema are built per call from
+  the active definitions, with a `select` constrained to its configured options.
+  Returned values are coerced to each field's type and anything that will not
+  coerce is dropped, because a value the form cannot render is worse than none.
 - **File-level duplicates**: identical SHA-256 → logged as `DUPLICATE` with a link
   to the original ingestion record; extraction skipped.
 - **Record-level duplicates** (on Save & Validate): fuzzy vendor match

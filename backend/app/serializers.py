@@ -1,4 +1,6 @@
 """Manual serializers for API responses."""
+from pathlib import PurePath
+
 from .models import Contract, DuplicateCandidate, IngestionFile, User, Vendor
 
 # Register fields counted toward a contract's completeness score (vendor is
@@ -103,6 +105,13 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "payment_term": c.payment_term,
         "notice_period": c.notice_period,
         "contract_link": c.contract_link,
+        # The file's own name, taken off the stored path here rather than in the
+        # browser: contract_link is a path on the server, and which separator it
+        # uses is the server's business, not the client's.
+        "document_filename": PurePath(c.contract_link).name if c.contract_link else None,
+        # Who validated the record, for the contracts list. Eager-loaded with the
+        # other list relations, so this costs no extra query per row.
+        "validated_by_name": c.validated_by.name if c.validated_by else None,
         "contract_type": c.contract_type,
         "location": c.location,
         "phi_shared": c.phi_shared,

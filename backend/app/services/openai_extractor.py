@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MODEL = "gpt-4o"
 
 
-def run_openai(prompt: str, model: str, api_key: str | None) -> dict:
+def run_openai(prompt: str, model: str, api_key: str | None, schema: dict | None = None) -> dict:
     """Call OpenAI with structured output; returns {"data", "confidence", "model"}."""
     try:
         import openai
@@ -41,7 +41,8 @@ def run_openai(prompt: str, model: str, api_key: str | None) -> dict:
             messages=[{"role": "user", "content": prompt}],
             response_format={
                 "type": "json_schema",
-                "json_schema": {"name": "contract_extraction", "schema": EXTRACTION_SCHEMA, "strict": True},
+                "json_schema": {"name": "contract_extraction",
+                                "schema": schema or EXTRACTION_SCHEMA, "strict": True},
             },
             temperature=0,
         )

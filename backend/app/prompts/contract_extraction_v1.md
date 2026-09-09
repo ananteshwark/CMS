@@ -25,6 +25,11 @@ Rules:
   (e.g. "Net 30", "50% advance, 50% on delivery", "within 45 days of invoice").
 - notice_period: the notice period required to terminate or not renew the
   contract, verbatim if possible (e.g. "30 days", "90 days written notice").
+- savings_amount: the saving or discount the contract records against a previous
+  or list price, as a plain number. Null unless the document states one.
+- phi_shared: true only where the contract involves Protected Health Information
+  / patient data being shared or processed, false where it clearly does not, and
+  null when the document does not say.
 - line_items: an array of the contract's priced line items / rate-card rows.
   Each row is an object with "item" (what is being charged for), "unit" (the unit
   of measure the rate applies to, e.g. "per licence", "per hour", "per month"),

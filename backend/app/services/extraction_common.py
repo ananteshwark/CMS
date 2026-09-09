@@ -31,10 +31,16 @@ EXTRACTED_FIELDS = [
     "notice_period",
     "contract_type",
     "location",
+    # The validation form asks for these too. Left out of extraction, they were
+    # the only fields a validator always had to fill in by hand even when the
+    # contract stated them plainly.
+    "savings_amount",
+    "phi_shared",
 ]
 
 _STRING_OR_NULL = {"type": ["string", "null"]}
 _NUMBER_OR_NULL = {"type": ["number", "null"]}
+_BOOL_OR_NULL = {"type": ["boolean", "null"]}
 
 # A single priced line item / rate-card row within a contract. `unit` is the
 # unit of measure the rate applies to (e.g. "per licence", "per hour", "per
@@ -56,46 +62,97 @@ LINE_ITEM_SCHEMA = {
 # arrays. `confidence` stays keyed by the scalar fields only (EXTRACTED_FIELDS).
 _DATA_FIELDS = EXTRACTED_FIELDS + ["line_items", "tags"]
 
-EXTRACTION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "data": {
-            "type": "object",
-            "properties": {
-                "signing_entity": _STRING_OR_NULL,
-                "vendor": _STRING_OR_NULL,
-                "vendor_address": _STRING_OR_NULL,
-                "start_date": _STRING_OR_NULL,
-                "end_date": _STRING_OR_NULL,
-                "contract_tenure": _STRING_OR_NULL,
-                "department": _STRING_OR_NULL,
-                "po_number": _STRING_OR_NULL,
-                "contract_value": _NUMBER_OR_NULL,
-                "currency": _STRING_OR_NULL,
-                "iks_signing_authority": _STRING_OR_NULL,
-                "vendor_signing_authority": _STRING_OR_NULL,
-                "contract_service": _STRING_OR_NULL,
-                "service_summary": _STRING_OR_NULL,
-                "payment_term": _STRING_OR_NULL,
-                "notice_period": _STRING_OR_NULL,
-                "contract_type": _STRING_OR_NULL,
-                "location": _STRING_OR_NULL,
-                "line_items": {"type": "array", "items": LINE_ITEM_SCHEMA},
-                "tags": {"type": "array", "items": {"type": "string"}},
-            },
-            "required": _DATA_FIELDS,
-            "additionalProperties": False,
-        },
-        "confidence": {
-            "type": "object",
-            "properties": {f: {"type": "number"} for f in EXTRACTED_FIELDS},
-            "required": EXTRACTED_FIELDS,
-            "additionalProperties": False,
-        },
-    },
-    "required": ["data", "confidence"],
-    "additionalProperties": False,
+_SCALAR_PROPERTIES = {
+    "signing_entity": _STRING_OR_NULL,
+    "vendor": _STRING_OR_NULL,
+    "vendor_address": _STRING_OR_NULL,
+    "start_date": _STRING_OR_NULL,
+    "end_date": _STRING_OR_NULL,
+    "contract_tenure": _STRING_OR_NULL,
+    "department": _STRING_OR_NULL,
+    "po_number": _STRING_OR_NULL,
+    "contract_value": _NUMBER_OR_NULL,
+    "currency": _STRING_OR_NULL,
+    "iks_signing_authority": _STRING_OR_NULL,
+    "vendor_signing_authority": _STRING_OR_NULL,
+    "contract_service": _STRING_OR_NULL,
+    "service_summary": _STRING_OR_NULL,
+    "payment_term": _STRING_OR_NULL,
+    "notice_period": _STRING_OR_NULL,
+    "contract_type": _STRING_OR_NULL,
+    "location": _STRING_OR_NULL,
+    "savings_amount": _NUMBER_OR_NULL,
+    "phi_shared": _BOOL_OR_NULL,
 }
+
+# JSON-schema type per admin-defined custom field type. `select` is a string
+# constrained to the configured options, so the model cannot invent a value the
+# form would then refuse.
+_CUSTOM_TYPE_SCHEMA = {
+    "text": _STRING_OR_NULL,
+    "number": _NUMBER_OR_NULL,
+    "date": _STRING_OR_NULL,
+    "bool": _BOOL_OR_NULL,
+}
+
+
+def _custom_property(field: dict) -> dict:
+    kind = (field.get("field_type") or "text").lower()
+    if kind == "select":
+        options = [o for o in (field.get("options") or []) if isinstance(o, str)]
+        if options:
+            return {"type": ["string", "null"], "enum": options + [None]}
+        return _STRING_OR_NULL
+    return _CUSTOM_TYPE_SCHEMA.get(kind, _STRING_OR_NULL)
+
+
+def build_schema(custom_fields: list[dict] | None = None) -> dict:
+    """The structured-output schema, including any admin-defined custom fields.
+
+    Custom fields are defined at runtime, so the schema cannot be a constant.
+    They go in a nested `custom_fields` object keyed exactly as the contract
+    stores them, which is what lets an extracted value land straight on the
+    validation form beside the register fields.
+    """
+    data_properties = dict(_SCALAR_PROPERTIES)
+    data_properties["line_items"] = {"type": "array", "items": LINE_ITEM_SCHEMA}
+    data_properties["tags"] = {"type": "array", "items": {"type": "string"}}
+    required = list(_DATA_FIELDS)
+
+    custom_fields = [f for f in (custom_fields or []) if f.get("key")]
+    if custom_fields:
+        properties = {f["key"]: _custom_property(f) for f in custom_fields}
+        data_properties["custom_fields"] = {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        }
+        required.append("custom_fields")
+
+    return {
+        "type": "object",
+        "properties": {
+            "data": {
+                "type": "object",
+                "properties": data_properties,
+                "required": required,
+                "additionalProperties": False,
+            },
+            "confidence": {
+                "type": "object",
+                "properties": {f: {"type": "number"} for f in EXTRACTED_FIELDS},
+                "required": EXTRACTED_FIELDS,
+                "additionalProperties": False,
+            },
+        },
+        "required": ["data", "confidence"],
+        "additionalProperties": False,
+    }
+
+
+# The register-only schema, for callers with no custom fields configured.
+EXTRACTION_SCHEMA = build_schema()
 
 
 class ExtractionError(Exception):
@@ -150,7 +207,101 @@ JSON_FORMAT_INSTRUCTION = (
     "\"confidence\" contains the scalar field names (not line_items or tags), each a "
     "number from 0 to 1 indicating your confidence in that value. Do not include any "
     "prose outside the JSON."
+    # Guidance for these two lives here rather than only in the prompt template:
+    # the template is stored per install and an existing one would never gain a
+    # rule added to the file on disk.
+    " savings_amount is the saving or discount the contract records against a "
+    "previous or list price, as a plain number — null unless the document states "
+    "one. phi_shared is true only where the contract involves Protected Health "
+    "Information / patient data being shared or processed, false where it clearly "
+    "does not, and null when the document does not say."
 )
+
+
+def custom_field_guidance(custom_fields: list[dict] | None) -> str:
+    """Prompt instructions for the admin's own contract fields.
+
+    Custom fields are defined per install, so the model has to be told what they
+    are on every call — their label is the only description of what to look for.
+    """
+    custom_fields = [f for f in (custom_fields or []) if f.get("key")]
+    if not custom_fields:
+        return ""
+    lines = []
+    for field in custom_fields:
+        kind = (field.get("field_type") or "text").lower()
+        label = field.get("label") or field["key"]
+        detail = {
+            "number": "a plain number",
+            "date": "a date as YYYY-MM-DD",
+            "bool": "true or false",
+        }.get(kind, "text")
+        if kind == "select":
+            options = [o for o in (field.get("options") or []) if isinstance(o, str)]
+            detail = ("exactly one of: " + ", ".join(options)) if options else "text"
+        lines.append(f"  - {field['key']}: \"{label}\" — {detail}.")
+    return (
+        "\n\n\"data\" also contains \"custom_fields\", an object with exactly these "
+        "keys, holding this organization's own contract fields. Use null for any "
+        "the document does not state — these are extra fields somebody added, and "
+        "many contracts will not mention them:\n" + "\n".join(lines)
+    )
+
+
+def clean_custom_fields(raw, custom_fields: list[dict] | None) -> dict:
+    """Keep only defined keys, and coerce each value to its field's type.
+
+    A value the form cannot render is worse than no value: it shows up in the
+    validation screen as an unfixable field. Anything that will not coerce is
+    dropped rather than passed through.
+    """
+    defs = {f["key"]: f for f in (custom_fields or []) if f.get("key")}
+    if not isinstance(raw, dict) or not defs:
+        return {}
+    out: dict = {}
+    for key, value in raw.items():
+        field = defs.get(key)
+        if field is None or value is None or value == "":
+            continue
+        kind = (field.get("field_type") or "text").lower()
+        if kind == "number":
+            try:
+                out[key] = float(value)
+            except (TypeError, ValueError):
+                continue
+        elif kind == "bool":
+            if isinstance(value, bool):
+                out[key] = value
+            elif str(value).strip().lower() in ("true", "yes", "1"):
+                out[key] = True
+            elif str(value).strip().lower() in ("false", "no", "0"):
+                out[key] = False
+        elif kind == "select":
+            options = [o for o in (field.get("options") or []) if isinstance(o, str)]
+            match = next((o for o in options if str(value).strip().lower() == o.lower()), None)
+            if match is not None:
+                out[key] = match
+        else:
+            text = str(value).strip()
+            if text:
+                out[key] = text
+    return out
+
+
+def active_custom_fields(db) -> list[dict]:
+    """The admin's active custom field definitions, as plain dicts."""
+    from ..models import CustomFieldDef
+
+    rows = (
+        db.query(CustomFieldDef)
+        .filter(CustomFieldDef.active.is_(True), CustomFieldDef.deleted_at.is_(None))
+        .order_by(CustomFieldDef.sort_order, CustomFieldDef.id)
+        .all()
+    )
+    return [
+        {"key": r.key, "label": r.label, "field_type": r.field_type, "options": r.options}
+        for r in rows
+    ]
 
 
 def clean_tags(raw) -> list:

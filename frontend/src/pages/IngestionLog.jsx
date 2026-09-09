@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { usePersistedState, clearPersisted } from '../usePersistedState'
 
-const STATUSES = ['', 'QUEUED', 'EXTRACTING', 'EXTRACTED', 'PENDING_VALIDATION', 'VALIDATED', 'DUPLICATE', 'FAILED']
+const STATUSES = ['', 'QUEUED', 'EXTRACTING', 'EXTRACTED', 'PENDING_VALIDATION', 'VALIDATED', 'DUPLICATE', 'ARCHIVED', 'FAILED']
 const K = 'cms_filters_ingestion'
 
 export default function IngestionLog() {
@@ -18,6 +18,7 @@ export default function IngestionLog() {
   const [data, setData] = useState({ total: 0, items: [] })
   const [usage, setUsage] = useState(null)
   const [error, setError] = useState(null)
+  const [message, setMessage] = useState(null)
   const PAGE = 50
 
   const load = useCallback(() => {
@@ -47,6 +48,20 @@ export default function IngestionLog() {
     }
   }
 
+  // An archived file was judged unsigned and never extracted. The check is a
+  // heuristic — a faint scan or an unusual signature block is exactly what it
+  // gets wrong — so whoever has opened the document can overrule it.
+  async function processAnyway(id) {
+    setError(null)
+    try {
+      await api.post(`/ingestion/${id}/process-anyway`)
+      setMessage('Queued for extraction despite looking unsigned')
+      load()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   return (
     <div>
       <h2>Ingestion Log</h2>
@@ -67,6 +82,7 @@ export default function IngestionLog() {
         )}
       </div>
       {error && <div className="error">{error}</div>}
+      {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
       <table className="grid">
         <thead>
           <tr>
@@ -117,6 +133,12 @@ export default function IngestionLog() {
                     <button onClick={() => retry(f.id)}
                       title={f.low_confidence ? 'Re-extract this low-confidence file (uses the currently configured model — switch to a more accurate one in Admin Settings for better results)' : 'Retry extraction'}>
                       Retry
+                    </button>
+                  )}
+                  {canValidate && f.status === 'ARCHIVED' && (
+                    <button onClick={() => processAnyway(f.id)}
+                      title="This file was set aside as unsigned. Extract it anyway.">
+                      Process anyway
                     </button>
                   )}
                   {canValidate && data.secondary_enabled && (f.status === 'FAILED' || (f.completeness != null && f.completeness < 50)) && (

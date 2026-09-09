@@ -85,7 +85,8 @@ export default function Contracts() {
     ['#', 'sr_no'], ['Counterparty', 'vendor'], ['Service', 'service'], ['Type', 'type'],
     ['Business Unit', 'location'], ['Tags', null], ['Department', 'department'], ['PO', 'po'],
     ['Start', 'start'], ['End', 'end'], ['Value', 'value'], ['Status', 'status'],
-    ['Lifecycle', 'lifecycle'], ['Risk', null], ['', null],
+    ['Lifecycle', 'lifecycle'], ['Risk', null], ['Document', null], ['Validated by', null],
+    ['', null],
   ]
   function toggleSort(key) {
     if (!key) return
@@ -315,7 +316,7 @@ export default function Contracts() {
             ))}
           </tr>
         </thead>
-        {loading && data.items.length === 0 && <TableSkeleton rows={10} cols={14} />}
+        {loading && data.items.length === 0 && <TableSkeleton rows={10} cols={16} />}
         <tbody>
           {data.items.map((c) => (
             <tr key={c.sr_no}>
@@ -345,6 +346,13 @@ export default function Contracts() {
                   : <span className="hint">—</span>}
                 {c.legal_hold && <span className="badge REJECTED" title="Under legal hold" style={{ marginLeft: 4 }}>🔒</span>}
               </td>
+              {/* The source document's own file name — how people refer to a
+                  contract before it has a vendor and a number. Truncated in the
+                  cell, full name on hover. */}
+              <td className="filename-cell" title={c.document_filename || undefined}>
+                {c.document_filename || <span className="hint">—</span>}
+              </td>
+              <td>{c.validated_by_name || <span className="hint">—</span>}</td>
               <td>
                 <div className="toolbar" style={{ margin: 0 }}>
                   <Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link>

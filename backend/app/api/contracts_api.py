@@ -411,6 +411,7 @@ def _with_list_relations(query):
         selectinload(Contract.vendor),
         selectinload(Contract.department),
         selectinload(Contract.assignee),
+        selectinload(Contract.validated_by),
         selectinload(Contract.tags),
     )
 

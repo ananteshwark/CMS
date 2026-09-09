@@ -496,3 +496,8 @@ mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #
   .authoring-layout, .doc-surface { display: block; width: 100%; }
   body { background: #fff; }
 }
+
+/* The document file name on the contracts list. Names are long and often share
+   a prefix, so the cell is capped and the full name shown on hover rather than
+   letting one column push the rest of the row off screen. */
+.filename-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

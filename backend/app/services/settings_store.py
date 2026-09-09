@@ -42,6 +42,11 @@ DEFAULTS = {
     # Master switch for AI extraction. When "false", queued files wait (are not
     # extracted) until it is turned back on — nothing is lost.
     "extraction_enabled": "true",
+    # Only put executed contracts into the register. A file with no evidence of
+    # a signature is archived instead of extracted — it stays in the ingestion
+    # log and can be processed anyway from there, so nothing is lost and no
+    # tokens are spent on an unsigned draft.
+    "require_signed_documents": "true",
     # Auto-create renewal drafts N days before a validated contract expires.
     "auto_renewal_enabled": "false",
     "auto_renewal_lead_days": "60",

@@ -19,8 +19,12 @@ class TestDispatch:
         calls = {}
 
         def make(name):
-            def backend(prompt, model, api_key):
+            # Mirrors the provider signature, which now also carries the
+            # structured-output schema — it is built per call because custom
+            # fields are defined at runtime.
+            def backend(prompt, model, api_key, schema=None):
                 calls["provider"] = name
+                calls["schema"] = schema
                 calls["model"] = model
                 calls["api_key"] = api_key
                 calls["prompt"] = prompt
@@ -74,9 +78,9 @@ class TestDispatch:
     def test_selects_custom_with_base_url(self, client, admin_headers, monkeypatch):
         calls = {}
 
-        def backend(prompt, model, api_key, base_url):
+        def backend(prompt, model, api_key, base_url, schema=None):
             calls.update(provider="custom", model=model, api_key=api_key,
-                         base_url=base_url, prompt=prompt)
+                         base_url=base_url, prompt=prompt, schema=schema)
             return {"data": {"vendor": "X"}, "confidence": {}, "model": model}
 
         monkeypatch.setattr("app.services.custom_extractor.run_custom", backend)
