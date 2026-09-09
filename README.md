@@ -87,6 +87,21 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 
 ## Key behaviors
 
+- **Extraction keeps the document's shape.** A contract's commercial substance is
+  in its tables — the rate card, the service levels, the payment schedule — and
+  flattened to a run of words "450,000" stops being the monthly rate for L2
+  support and becomes a number somewhere in the document. Tables come out as
+  pipe-delimited rows in the position they occupy, and Word heading levels are
+  marked (`## 1. Charges`) so a section title stays distinguishable from the
+  sentence before it. Each source loses the structure differently, so each is
+  handled on its own terms: **DOCX** is walked in body order (it previously read
+  every paragraph and *then* appended every table, so a rate card in section 1
+  came out below the signature block), **PDF** is read in pypdf's layout mode and
+  the columns recovered from the resulting grid, and a **scan** is reconstructed
+  from the per-word boxes OCR already records. Wrapped cells are rejoined to
+  their row. Detection is deliberately conservative — numbered clause lists,
+  signature blocks and page footers stay prose, because a false table invents a
+  header row and claims the first line labels everything beneath it.
 - **File-level duplicates**: identical SHA-256 → logged as `DUPLICATE` with a link
   to the original ingestion record; extraction skipped.
 - **Record-level duplicates** (on Save & Validate): fuzzy vendor match

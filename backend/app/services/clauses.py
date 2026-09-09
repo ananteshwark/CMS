@@ -95,18 +95,29 @@ def classify_clause(text: str) -> str | None:
     return best if best_hits > 0 else None
 
 
-_HEADING_RE = re.compile(r"(?m)^\s*(?:\d+[.)]\s+|[A-Z][A-Za-z /&]{2,40}:?\s*$)")
+# Extraction marks a Word heading with leading '#'s (see services/text_extraction),
+# so both patterns below have to look past that marker. Without this, every
+# heading in a DOCX stopped being a clause boundary the moment headings started
+# being marked — a section title is the most reliable boundary there is.
+_HEADING_MARK = r"(?:\#{1,6}[ \t]+)?"
+
+_HEADING_RE = re.compile(
+    r"(?m)^\s*" + _HEADING_MARK + r"(?:\d+[.)]\s+|[A-Z][A-Za-z /&]{2,40}:?\s*$)")
 
 # The start of a numbered or titled clause: "1.", "2.3", "4)", "Section 7",
-# "ARTICLE V", or an all-caps heading line.
+# "ARTICLE V", an all-caps heading line, or any marked heading.
 _CLAUSE_START_RE = re.compile(
-    r"(?m)^[ \t]*(?:"
+    r"(?m)^[ \t]*" + _HEADING_MARK + r"(?:"
     r"\d+(?:\.\d+)*[.)][ \t]+(?=[A-Z\"'(])"
     r"|(?:Section|Article|Clause|Schedule|Annexure|Annex|Appendix|Exhibit)[ \t]+"
     r"(?:\d+(?:\.\d+)*|[IVXLCDM]+)\b"
     r"|[A-Z][A-Z0-9 \t&/,'’-]{4,60}$"
     r")",
 )
+
+# A marked heading on its own line, whatever its wording — "## Charges" is a
+# boundary even though "Charges" alone would read as an ordinary short line.
+_MARKED_HEADING_RE = re.compile(r"(?m)^[ \t]*\#{1,6}[ \t]+\S")
 
 # Past this, a "clause" is really a run of them, and anything derived from it —
 # a risk flag's span, a learned library entry — describes the wrong thing.
@@ -116,7 +127,8 @@ _MIN_BLOCK_CHARS = 40
 
 
 def _split_on_clause_starts(block: str) -> list[str]:
-    starts = [m.start() for m in _CLAUSE_START_RE.finditer(block)]
+    starts = sorted({m.start() for m in _CLAUSE_START_RE.finditer(block)}
+                    | {m.start() for m in _MARKED_HEADING_RE.finditer(block)})
     if not starts:
         return [block]
     if starts[0] != 0:
