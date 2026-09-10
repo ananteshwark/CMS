@@ -16,6 +16,19 @@ const MODEL_OPTIONS = {
   gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
 }
 
+// One line describing what the Drive poller last did. "Running" alone was
+// unfalsifiable: a poller failing on every cycle looked exactly like a healthy
+// one, so a misconfiguration could sit there for weeks importing nothing.
+function driveHealth(gdrive) {
+  if (!gdrive.enabled) return 'Disabled'
+  if (!gdrive.configured) return 'Not configured — add a folder ID and credentials JSON'
+  const last = gdrive.last_poll
+  if (!last) return 'No poll has completed yet'
+  const when = new Date(last.at)
+  const stamp = Number.isNaN(when.getTime()) ? last.at : when.toLocaleString()
+  return `Last poll ${stamp} — ${last.message}`
+}
+
 // Admin Settings is split into tabs so each configuration area is uncluttered.
 const SETTINGS_TABS = [
   ['general', 'General'],
@@ -375,6 +388,9 @@ export default function SettingsPage() {
       setDriveReport(res)
       if (res.ok) setMessage(res.message)
       else setError(res.message)
+      // The poll just changed what "last poll" says; refresh so the status line
+      // and the System status table agree with the report shown below.
+      api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
     } catch (e) { setError(e.message) }
   }
 
@@ -609,8 +625,8 @@ export default function SettingsPage() {
               )}
               <tr>
                 <td>Google Drive poller</td>
-                <td><StatusBadge on={systemStatus.gdrive.running} onText="Running" offText={systemStatus.gdrive.enabled ? 'Stopped' : 'Disabled'} /></td>
-                <td>—</td>
+                <td><StatusBadge on={systemStatus.gdrive.running && !(systemStatus.gdrive.last_poll && !systemStatus.gdrive.last_poll.ok)} onText="Running" offText={systemStatus.gdrive.enabled ? (systemStatus.gdrive.running ? 'Failing' : 'Stopped') : 'Disabled'} /></td>
+                <td>{driveHealth(systemStatus.gdrive)}</td>
               </tr>
               <tr>
                 <td>Scheduled digest</td>
@@ -787,7 +803,8 @@ export default function SettingsPage() {
           </div>
           <div>
             <label>Poll interval (seconds, min 30)</label>
-            <input value={values.gdrive_poll_seconds} onChange={set('gdrive_poll_seconds')} />
+            <input type="number" min="30" step="30" value={values.gdrive_poll_seconds}
+              onChange={set('gdrive_poll_seconds')} />
           </div>
           <div>
             <label>Local staging folder for downloads</label>
@@ -800,7 +817,16 @@ export default function SettingsPage() {
         <label>Service-account credentials JSON {values.gdrive_credentials_json ? '(configured — leave masked to keep)' : ''}</label>
         <textarea rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
           placeholder='{"type":"service_account", ...}' style={{ fontFamily: 'monospace' }} autoComplete="off" />
-        <p className="hint">Stored server-side only, never returned to the browser.</p>
+        <p className="hint">
+          Stored server-side only, never returned to the browser. This must be a
+          <strong> service-account key</strong> (its JSON has <code>"type": "service_account"</code>
+          {' '}and a <code>client_email</code>) — not an OAuth client ID file.
+        </p>
+        {systemStatus?.gdrive && (
+          <p className="hint" style={{ marginTop: 6 }}>
+            <strong>Status:</strong> {driveHealth(systemStatus.gdrive)}
+          </p>
+        )}
         <div className="toolbar" style={{ marginTop: 10 }}>
           <button onClick={saveSettings}>Save Drive settings</button>
           <button className="secondary" onClick={pollDriveNow}>Poll Drive now</button>
@@ -809,7 +835,9 @@ export default function SettingsPage() {
           <div className="card" style={{ marginTop: 10, background: driveReport.ok ? '#f2f8f2' : '#fff6f4', borderColor: driveReport.ok ? '#bfe0bf' : '#f2c4bb' }}>
             <div className="toolbar" style={{ margin: 0 }}>
               <strong>Poll result</strong>
-              <span className="hint">imported {driveReport.imported} · {driveReport.seen} file(s) seen across {driveReport.folders.length} folder(s)</span>
+              <span className="hint">
+                imported {driveReport.imported} · {driveReport.candidates ?? 0} importable of {driveReport.seen} file(s) seen across {driveReport.folders.length} folder(s)
+              </span>
             </div>
             {driveReport.service_account_email && (
               <p className="hint" style={{ margin: '6px 0 0' }}>

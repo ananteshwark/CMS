@@ -319,6 +319,34 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   validation and reminders all apply. Each Drive file is imported once
   (tracked by its Drive file id); the Ingestion Log shows a Source column
   (Local / Google Drive), and admins can trigger an immediate poll.
+
+  **Setting it up** — in order, because each step depends on the one before:
+
+  1. In the Google Cloud Console, pick (or create) a project and **enable the
+     Google Drive API** for it. Without this every listing fails with a
+     permission error no amount of sharing will fix.
+  2. **IAM & Admin → Service Accounts → Create service account.** Then on that
+     account: **Keys → Add key → Create new key → JSON**. That downloaded file
+     is the credential. It is *not* the "OAuth client ID" JSON offered under
+     APIs & Services → Credentials — that file has no `client_email`, cannot be
+     shared with a folder, and is the usual reason Drive monitoring imports
+     nothing. A service-account key has `"type": "service_account"`.
+  3. Copy the account's address (`…@….iam.gserviceaccount.com`) and **share each
+     Drive folder with it** as Viewer, exactly as you would with a colleague.
+     Sharing the parent folder is enough; subfolders are followed.
+  4. In **Admin Settings → Google & AI → Google Drive**, paste the whole key
+     file, add one folder ID per line (the last segment of the folder's URL),
+     set monitoring to Enabled, and save. An unusable key is rejected at this
+     point with the reason.
+  5. Click **Poll Drive now**. The report names what it found per folder —
+     files listed, how many are importable, how many were imported — and any
+     access error names the folder and the account it was refused for.
+
+  A file is only imported if its extension is in *Supported extensions*; a
+  folder of `.txt` or Google Sheets lists fine and imports nothing, which the
+  poll report says in as many words. The Drive panel and the System status
+  table both show the last poll's outcome, so a poller that is failing every
+  cycle reads as Failing rather than Running.
 - **AI extraction provider (Claude / ChatGPT / Gemini)**: choose the document-
   processing engine in Admin Settings — Anthropic Claude, OpenAI (ChatGPT), or
   Google Gemini — each with its own API key and model. A provider-agnostic

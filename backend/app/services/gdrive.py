@@ -16,6 +16,7 @@ import io
 import json
 import logging
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..database import SessionLocal
@@ -27,6 +28,17 @@ log = logging.getLogger(__name__)
 DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 _FOLDER_MIME = "application/vnd.google-apps.folder"
 _GOOGLE_DOC_MIME = "application/vnd.google-apps.document"
+
+DEFAULT_POLL_SECONDS = 300
+MIN_POLL_SECONDS = 30
+# Grace period before the first poll, so the app finishes starting first.
+STARTUP_DELAY_SECONDS = 5
+
+# Where to get the right file, quoted in every credential error: the single most
+# common cause of "Drive monitoring does nothing" is the wrong JSON being pasted.
+_KEY_HELP = ("Download it from Google Cloud Console → IAM & Admin → Service Accounts → "
+             "(your account) → Keys → Add key → Create new key → JSON, and paste the "
+             "whole file.")
 
 
 class GoogleDriveError(Exception):
@@ -81,7 +93,7 @@ def _friendly_drive_error(exc: Exception, folder_id: str, sa_email: str | None) 
     return f"Folder {folder_id}: listing failed — {msg}"
 
 
-def _summarize_report(report: dict) -> str:
+def _summarize_report(report: dict, extensions: list[str] | None = None) -> str:
     if report["errors"]:
         if len(report["errors"]) == 1:
             return report["errors"][0]
@@ -91,7 +103,101 @@ def _summarize_report(report: dict) -> str:
     if report["seen"] == 0:
         return ("Connected, but the configured folder(s) returned no files. Confirm the "
                 "folder ID(s) and that each is shared with the service account.")
+    if not report.get("candidates"):
+        # Files are there and readable; none of them is a document this system
+        # ingests. Reported as its own outcome because it looks identical to
+        # "nothing new" from the outside and has a completely different fix.
+        allowed = ", ".join(extensions or []) or "(none configured)"
+        return (f"{report['seen']} file(s) seen, but none has a supported file type. "
+                f"Supported extensions: {allowed}.")
     return f"Up to date — {report['seen']} file(s) seen, nothing new to import."
+
+
+def poll_seconds(raw: str | None) -> int:
+    """The poll interval, never raising on a value an admin typed by hand.
+
+    This is read on every loop iteration and on every settings save. Letting
+    int() raise here took out the poller *and* the save that caused it, leaving
+    a dead thread the status panel still called Running.
+    """
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_POLL_SECONDS
+    return max(MIN_POLL_SECONDS, value)
+
+
+# Last poll outcome, shared by the background watcher and the ad-hoc watcher the
+# "Poll now" button builds, so the admin panel can show what actually happened.
+# A single dict rebind — readers see one state or the other, never a half-write.
+_last_poll: dict | None = None
+
+
+def last_poll() -> dict | None:
+    return _last_poll
+
+
+def _record_poll(report: dict) -> None:
+    global _last_poll
+    _last_poll = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "ok": report["ok"],
+        "message": report["message"],
+        "imported": report["imported"],
+        "seen": report["seen"],
+    }
+
+
+_REQUIRED_KEY_FIELDS = ("client_email", "private_key", "token_uri")
+
+
+def validate_credentials(credentials_json: str) -> str | None:
+    """Check a pasted credential blob, returning an actionable problem or None.
+
+    Google's own loader rejects a bad blob with a ValueError whose text assumes
+    you know its data model ("Service account info was not in the expected
+    format, missing fields client_email, token_uri"). An admin reads that as a
+    bug in this app, not as "you pasted the wrong file" — which is what it
+    almost always means, because the Cloud Console offers an OAuth client ID
+    download on a neighbouring screen and both files are called credentials.
+    So the shape is checked here, where the answer can name the fix.
+    """
+    if not (credentials_json or "").strip():
+        return "No service-account credentials JSON is configured. " + _KEY_HELP
+    try:
+        info = json.loads(credentials_json)
+    except (json.JSONDecodeError, TypeError):
+        return ("The credentials are not valid JSON — paste the contents of the key file "
+                "exactly as downloaded, braces included. " + _KEY_HELP)
+    if not isinstance(info, dict):
+        return "The credentials JSON must be an object. " + _KEY_HELP
+
+    # An OAuth client ID file: the wrong download, and the one most often taken.
+    if "installed" in info or "web" in info:
+        return ("This is an OAuth client ID file, not a service-account key — it has no "
+                "client_email, so nothing can authenticate as an account Drive folders "
+                "are shared with. " + _KEY_HELP)
+    kind = info.get("type")
+    if kind == "authorized_user":
+        return ("This is a gcloud user credential (type \"authorized_user\"), not a "
+                "service-account key. " + _KEY_HELP)
+    if kind and kind != "service_account":
+        return (f"Expected a service-account key but the JSON says type \"{kind}\". " + _KEY_HELP)
+
+    missing = [f for f in _REQUIRED_KEY_FIELDS if not info.get(f)]
+    if missing:
+        return (f"The service-account JSON is missing {', '.join(missing)}. " + _KEY_HELP)
+
+    key = info["private_key"]
+    if not (isinstance(key, str) and "BEGIN PRIVATE KEY" in key and "END PRIVATE KEY" in key):
+        return ("The private_key field does not contain a PEM private key. " + _KEY_HELP)
+    # A key pasted through an editor that ate the \n escapes still has both
+    # markers but no body, and fails much later with "Could not deserialize key
+    # data" — which reads like a corrupt install rather than a bad paste.
+    if "\n" not in key and "\\n" not in key:
+        return ("The private_key is on a single line with its newlines lost — paste the key "
+                "file without reformatting it. " + _KEY_HELP)
+    return None
 
 
 def _build_service(credentials_json: str):
@@ -101,14 +207,24 @@ def _build_service(credentials_json: str):
     except ImportError as exc:  # optional dependency, only needed when Drive is on
         raise GoogleDriveError(
             "google-api-python-client / google-auth not installed — required for "
-            "Google Drive monitoring"
+            "Google Drive monitoring. Re-run the deploy script, which installs the "
+            "backend requirements."
+        ) from exc
+    problem = validate_credentials(credentials_json)
+    if problem:
+        raise GoogleDriveError(problem)
+    info = json.loads(credentials_json)
+    try:
+        creds = service_account.Credentials.from_service_account_info(info, scopes=DRIVE_SCOPES)
+    except Exception as exc:  # ValueError and friends, incl. an undecodable key
+        raise GoogleDriveError(
+            f"The service account key was rejected by Google's client library: {exc}. "
+            + _KEY_HELP
         ) from exc
     try:
-        info = json.loads(credentials_json)
-    except (json.JSONDecodeError, TypeError) as exc:
-        raise GoogleDriveError("Google Drive service-account credentials are not valid JSON") from exc
-    creds = service_account.Credentials.from_service_account_info(info, scopes=DRIVE_SCOPES)
-    return build("drive", "v3", credentials=creds, cache_discovery=False)
+        return build("drive", "v3", credentials=creds, cache_discovery=False)
+    except Exception as exc:
+        raise GoogleDriveError(f"Could not create the Drive client: {exc}") from exc
 
 
 def _list_folder(service, folder_id: str) -> list[dict]:
@@ -178,7 +294,7 @@ class GoogleDriveWatcher:
                 "enabled": get_setting(db, "gdrive_enabled") == "true",
                 "folder_ids": parse_folder_ids(get_setting(db, "gdrive_folder_ids")),
                 "credentials": get_setting(db, "gdrive_credentials_json"),
-                "poll_seconds": max(30, int(get_setting(db, "gdrive_poll_seconds") or 300)),
+                "poll_seconds": poll_seconds(get_setting(db, "gdrive_poll_seconds")),
                 "staging_dir": get_setting(db, "gdrive_staging_dir") or "./gdrive_staging",
                 "extensions": supported_extensions(db),
             }
@@ -189,10 +305,18 @@ class GoogleDriveWatcher:
         """Import any new files from all configured Drive folders. Returns count."""
         return self.poll_report()["imported"]
 
-    def poll_report(self) -> dict:
+    def poll_report(self, manual: bool = False) -> dict:
         """Run a poll and return a detailed report (for the admin "Poll now"
         button): per-folder counts and actionable errors, so a zero-import poll
-        explains *why* (disabled, no credentials, folder not shared, …)."""
+        explains *why* (no credentials, folder not shared, …).
+
+        `manual` marks a poll the admin asked for by clicking the button. Those
+        run even when background monitoring is off, because the button is how
+        you test a setup before switching it on — refusing with "monitoring is
+        off" answered a question nobody asked and hid the credential problem
+        behind it. The background loop passes manual=False and keeps the guard,
+        so turning monitoring off still stops it importing.
+        """
         cfg = self._config()
         sa_email = service_account_email(cfg["credentials"]) if cfg["credentials"] else None
         report: dict = {
@@ -201,40 +325,43 @@ class GoogleDriveWatcher:
             "folders": [],
             "imported": 0,
             "seen": 0,
+            "candidates": 0,
             "errors": [],
+            "warnings": [],
             "ok": True,
             "message": "",
         }
 
+        def fail(message: str) -> dict:
+            report["ok"] = False
+            if message not in report["errors"]:
+                report["errors"].append(message)
+            report["message"] = " ".join(report["warnings"] + [message])
+            _record_poll(report)
+            return report
+
         if not cfg["enabled"]:
-            report["ok"] = False
-            report["message"] = "Google Drive monitoring is off — set it to On and save first."
-            return report
+            if not manual:
+                return fail("Google Drive monitoring is off — set it to Enabled and save first.")
+            report["warnings"].append(
+                "Background monitoring is off, so this was a one-off poll — set Drive "
+                "monitoring to Enabled and save to have it run on its own.")
         if not cfg["folder_ids"]:
-            report["ok"] = False
-            report["message"] = "No Drive folder IDs are configured."
-            return report
-        if not cfg["credentials"]:
-            report["ok"] = False
-            report["message"] = "No service-account credentials JSON is configured."
-            return report
+            return fail("No Drive folder IDs are configured.")
 
         try:
             service = _build_service(cfg["credentials"])
         except GoogleDriveError as exc:
-            report["ok"] = False
-            report["errors"].append(str(exc))
-            report["message"] = str(exc)
-            return report
+            return fail(str(exc))
+        except Exception as exc:  # nothing from a credential blob should reach the caller
+            log.exception("Unexpected error building the Drive client")
+            return fail(f"Could not connect to Google Drive: {exc}")
 
         staging = Path(cfg["staging_dir"])
         try:
             staging.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            report["ok"] = False
-            report["message"] = f"Cannot create staging directory {staging}: {exc}"
-            report["errors"].append(report["message"])
-            return report
+            return fail(f"Cannot create staging directory {staging}: {exc}")
 
         db = SessionLocal()
         try:
@@ -263,6 +390,7 @@ class GoogleDriveWatcher:
             report["seen"] += len(drive_files)
             candidates = [f for f in drive_files if is_supported_drive_file(f, cfg["extensions"])]
             fr["candidates"] = len(candidates)
+            report["candidates"] += len(candidates)
             for meta in select_new_drive_files(existing_ids, candidates):
                 try:
                     safe_name = Path(meta["name"]).name or meta["id"]
@@ -290,30 +418,49 @@ class GoogleDriveWatcher:
 
         if report["imported"]:
             log.info("Google Drive poll imported %d new file(s)", report["imported"])
-        report["message"] = _summarize_report(report)
+        report["message"] = " ".join(
+            report["warnings"] + [_summarize_report(report, cfg["extensions"])])
+        if not report["ok"]:
+            log.warning("Google Drive poll finished with problems: %s", report["message"])
+        _record_poll(report)
         return report
 
-    def _loop(self):
-        # Small initial delay so the app finishes starting before the first poll
-        self._stop.wait(5)
-        while not self._stop.is_set():
+    def _loop(self, stop: threading.Event):
+        stop.wait(STARTUP_DELAY_SECONDS)
+        while not stop.is_set():
+            interval = DEFAULT_POLL_SECONDS
             try:
                 self.poll_once()
+                interval = self._config()["poll_seconds"]
             except GoogleDriveError as exc:
                 log.warning("Google Drive poll skipped: %s", exc)
             except Exception:
+                # Reading the interval is inside the try on purpose: it touches
+                # the database, and letting it throw here used to kill the
+                # thread outright while the panel still reported "Running".
                 log.exception("Google Drive poll loop error")
-            interval = self._config()["poll_seconds"]
-            self._stop.wait(interval)
+            stop.wait(interval)
 
     def start(self):
         with self._lock:
-            cfg = self._config()
+            try:
+                cfg = self._config()
+            except Exception:
+                # Called from the settings save; a config that cannot be read
+                # must not turn saving settings into a 500.
+                log.exception("Google Drive watcher could not read its configuration")
+                return
             if not cfg["enabled"]:
                 log.info("Google Drive monitoring disabled by configuration")
                 return
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._loop, daemon=True, name="gdrive-watcher")
+            # Each thread owns its stop event. Sharing one made restart() a race:
+            # stop() set it, start() cleared it microseconds later, and the old
+            # thread — still asleep in wait() — woke to an unset event and kept
+            # polling alongside its replacement.
+            stop = threading.Event()
+            self._stop = stop
+            self._thread = threading.Thread(
+                target=self._loop, args=(stop,), daemon=True, name="gdrive-watcher")
             self._thread.start()
             log.info("Google Drive monitoring started (%d folder(s), every %ds)",
                      len(cfg["folder_ids"]), cfg["poll_seconds"])
@@ -321,6 +468,10 @@ class GoogleDriveWatcher:
     def restart(self):
         self.stop()
         self.start()
+
+    def running(self) -> bool:
+        thread = self._thread
+        return bool(thread is not None and thread.is_alive())
 
     def stop(self):
         with self._lock:

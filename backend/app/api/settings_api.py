@@ -24,6 +24,18 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
     unknown = set(payload.values) - _ALLOWED_KEYS
     if unknown:
         raise HTTPException(400, f"Unknown settings: {', '.join(sorted(unknown))}")
+
+    # Reject unusable Drive credentials at the moment they are pasted. Stored
+    # unchecked, the wrong file produced a green "Settings saved" and then a
+    # poller that failed silently every five minutes — which reads as the
+    # feature being broken rather than the key being wrong.
+    creds = payload.values.get("gdrive_credentials_json")
+    if creds and creds != MASK:
+        from ..services.gdrive import validate_credentials
+        problem = validate_credentials(creds)
+        if problem:
+            raise HTTPException(400, problem)
+
     old = all_settings(db, mask_secrets=False)
     for key, value in payload.values.items():
         if key in SECRET_KEYS and value == MASK:
@@ -108,6 +120,7 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
     which ingestion sources are enabled and currently running, and when the
     scheduled jobs (reminders, digest) will next fire."""
     from .. import runtime
+    from ..services.gdrive import last_poll as gdrive_last_poll
     from ..services.scheduler import jobs_status
 
     watcher = runtime.watcher_instance
@@ -128,7 +141,14 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
         "ingestion": _ingestion_state(db),
         "gdrive": {
             "enabled": get_setting(db, "gdrive_enabled") == "true",
-            "running": bool(gdrive is not None and getattr(gdrive, "_thread", None) is not None),
+            # is_alive(), not "an object exists": a poll thread that died on an
+            # unexpected error left the old check reporting Running forever.
+            "running": bool(gdrive is not None and gdrive.running()),
+            # What the last poll actually did. Without it a poller that fails
+            # every single cycle is indistinguishable from a healthy one.
+            "last_poll": gdrive_last_poll(),
+            "configured": bool(get_setting(db, "gdrive_credentials_json")
+                               and get_setting(db, "gdrive_folder_ids").strip()),
         },
         "digest": {
             "enabled": get_setting(db, "digest_enabled") == "true",
@@ -260,7 +280,7 @@ def gdrive_poll_now(db: Session = Depends(get_db), _: User = Depends(require_adm
     from ..services.extraction_worker import extraction_queue
     from ..services.gdrive import GoogleDriveWatcher
 
-    return GoogleDriveWatcher(extraction_queue).poll_report()
+    return GoogleDriveWatcher(extraction_queue).poll_report(manual=True)
 
 
 # ---------------------------------------------------------------------------
