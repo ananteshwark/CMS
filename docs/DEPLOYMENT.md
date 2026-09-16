@@ -160,13 +160,29 @@ Type=simple
 User=cms
 Group=cms
 WorkingDirectory=/opt/cms/app/backend
-ExecStart=/opt/cms/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+ExecStart=/opt/cms/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+# On --workers: four is a starting point, not a magic number — roughly one per
+# core, bounded by the Postgres connection limit (each worker keeps its own
+# pool). Raise it if requests queue while CPU is idle.
+#
+# This used to have to be 1. The folder watcher, Drive poller, extraction worker
+# and scheduler all ran inside the web process, so a second worker meant a
+# second scheduler and the nightly reminders going out twice. They now sit
+# behind a Postgres advisory lock: every worker asks to run them, exactly one
+# wins, and the rest serve HTTP. If the leader is recycled or crashes, another
+# takes over within half a minute and picks up whatever was mid-flight — the
+# extraction worker re-queues on start and the folder watcher reconciles.
+#
+# Which worker holds them is visible in Admin Settings -> System status, as
+# "Background services". Only one worker reports itself the leader; that is
+# correct, and "leader on no worker" is the fault to look for.
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now cms-backend
@@ -429,7 +445,14 @@ unless `CMS_RESTORE_YES=1` — it destroys what is there now.
 ### The drill — do this before you need it
 
 A backup nobody has restored is a guess. Restore into a scratch database, which
-touches nothing live:
+touches nothing live.
+
+**Time it, and write the number down.** "We can restore" is not an answer to
+"how long will we be down" — and that second question is the one asked during
+an outage, by people who cannot act on the first. Run the drill with `time`,
+record the figure beside this runbook with the date and the database size, and
+re-measure after the register grows substantially; restore time scales with the
+documents, not with the row count.
 
 ```bash
 sudo -u postgres createdb cms_restore_drill

@@ -11,7 +11,7 @@ from .auth import require_admin, require_page
 
 from . import runtime
 from .config import settings
-from .database import Base, SessionLocal, engine
+from .database import SessionLocal, engine
 from .models import PromptTemplate
 from .api import (
     ai_governance_api,
@@ -113,9 +113,10 @@ def ensure_super_admins() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    from .migrations import run_migrations
-    run_migrations()
+    # Creating the tables and migrating them is one locked operation: several
+    # workers booting together would otherwise race inside create_all.
+    from .migrations import prepare_schema
+    prepare_schema()
     ensure_default_prompt()
     ensure_internal_entities()
     ensure_super_admins()
@@ -135,8 +136,8 @@ async def lifespan(app: FastAPI):
         log.exception("Version sync failed (non-fatal)")
 
     background_enabled = os.environ.get("CMS_BACKGROUND_SERVICES", "true").lower() == "true"
-    scheduler = None
-    if background_enabled:
+
+    def start_background() -> None:
         from .services.extraction_worker import extraction_queue, start_worker
         from .services.gdrive import GoogleDriveWatcher
         from .services.scheduler import start_scheduler
@@ -147,15 +148,33 @@ async def lifespan(app: FastAPI):
         runtime.watcher_instance.start()
         runtime.gdrive_watcher_instance = GoogleDriveWatcher(extraction_queue)
         runtime.gdrive_watcher_instance.start()
-        scheduler = start_scheduler()
+        runtime.scheduler_instance = start_scheduler()
+
+    def stop_background() -> None:
+        if runtime.watcher_instance is not None:
+            runtime.watcher_instance.stop()
+            runtime.watcher_instance = None
+        if runtime.gdrive_watcher_instance is not None:
+            runtime.gdrive_watcher_instance.stop()
+            runtime.gdrive_watcher_instance = None
+        if runtime.scheduler_instance is not None:
+            from .services.scheduler import stop_scheduler
+            stop_scheduler()
+            runtime.scheduler_instance = None
+
+    if background_enabled:
+        # Exactly one worker runs these (R4). Every worker asks; the one that
+        # wins the lock runs them and the rest serve HTTP only, which is what
+        # makes `--workers N` safe — previously a second worker meant a second
+        # scheduler and the nightly reminders going out twice.
+        from .services.leader import BackgroundServices
+
+        runtime.background_services = BackgroundServices(engine, start_background, stop_background)
+        runtime.background_services.begin()
     yield
-    if runtime.watcher_instance is not None:
-        runtime.watcher_instance.stop()
-    if runtime.gdrive_watcher_instance is not None:
-        runtime.gdrive_watcher_instance.stop()
-    if scheduler is not None:
-        from .services.scheduler import stop_scheduler
-        stop_scheduler()
+    if runtime.background_services is not None:
+        runtime.background_services.end()
+        runtime.background_services = None
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)

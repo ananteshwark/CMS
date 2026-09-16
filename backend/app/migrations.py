@@ -7,6 +7,7 @@ pick it up on boot. New/empty databases get the column from `create_all` and
 these statements simply no-op.
 """
 import logging
+from contextlib import contextmanager
 
 from sqlalchemy import inspect, text
 
@@ -279,7 +280,61 @@ def _retire_withdrawn_models() -> None:
                 log.exception("Migration failed retiring %s=%s", key, old)
 
 
+# A second advisory key, distinct from the background-services one: several
+# workers booting together would otherwise run the same ALTERs at the same
+# moment. The statements are individually idempotent, but concurrent DDL on the
+# same table is how a deploy turns into a lock wait nobody expected.
+_MIGRATION_LOCK_KEY = 0x434D534D          # "CMSM"
+
+
+@contextmanager
+def _migration_lock():
+    """Serialise schema changes across workers. A no-op on SQLite, which has
+    one writer by construction."""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    conn = engine.connect()
+    try:
+        # Blocking, not try-: a worker that skipped the migrations because
+        # another was mid-flight would start serving against a schema that is
+        # not there yet.
+        conn.execute(text("SELECT pg_advisory_lock(:key)"), {"key": _MIGRATION_LOCK_KEY})
+        conn.commit()
+        yield
+    finally:
+        try:
+            conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": _MIGRATION_LOCK_KEY})
+            conn.commit()
+        except Exception:
+            pass          # closing the connection releases it regardless
+        conn.close()
+
+
+def prepare_schema() -> None:
+    """Create any missing tables, then apply the additive migrations.
+
+    One function and one lock, because the two are one operation. `create_all`
+    is not concurrency-safe — it checks whether each table exists and then
+    creates it, so two workers starting together both decide a table is missing
+    and the loser dies on `CREATE TYPE userrole ... already exists`. That is
+    exactly what happens on the first boot after a deploy, which is the worst
+    moment for a worker to fail to start.
+    """
+    from .database import Base
+
+    with _migration_lock():
+        Base.metadata.create_all(bind=engine)
+        _run_migrations()
+
+
 def run_migrations() -> None:
+    """Migrations only, for callers that have already created the tables."""
+    with _migration_lock():
+        _run_migrations()
+
+
+def _run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     is_postgres = engine.dialect.name == "postgresql"

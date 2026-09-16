@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -139,6 +141,17 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
             "queued": extraction_queue.qsize(),
         },
         "ingestion": _ingestion_state(db),
+        # Which worker is running the background services (R4). With several
+        # web workers only one holds them, so "not running here" is normal and
+        # "not running anywhere" is the problem — the distinction an operator
+        # needs, and one a per-process flag alone cannot make.
+        "background": {
+            "leader": bool(runtime.background_services is not None
+                           and runtime.background_services.running),
+            "lock": (runtime.background_services.leadership.backend
+                     if runtime.background_services is not None else None),
+            "pid": os.getpid(),
+        },
         "gdrive": {
             "enabled": get_setting(db, "gdrive_enabled") == "true",
             # is_alive(), not "an object exists": a poll thread that died on an
