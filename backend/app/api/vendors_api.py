@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
+from ..services import record_access
 import uuid
 
 from ..models import AuditLog, Contract, User, Vendor, VendorAlias, VendorMergeLog, utcnow
@@ -352,9 +353,9 @@ def _line_item_rate_history(contracts) -> list[dict]:
     return history
 
 
-def _vendor_history(db: Session, vendor: Vendor) -> dict:
+def _vendor_history(db: Session, vendor: Vendor, user) -> dict:
     contracts = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.vendor_id == vendor.id, Contract.deleted_at.is_(None))
         .order_by(Contract.start_date.asc().nullslast(), Contract.sr_no.asc())
         .all()
@@ -417,20 +418,20 @@ def _vendor_history(db: Session, vendor: Vendor) -> dict:
 
 
 @router.get("/{vendor_id}/history")
-def vendor_history(vendor_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def vendor_history(vendor_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     vendor = db.get(Vendor, vendor_id)
     if vendor is None or vendor.deleted_at is not None:
         raise HTTPException(404, "Vendor not found")
-    return _vendor_history(db, vendor)
+    return _vendor_history(db, vendor, user)
 
 
 @router.get("/{vendor_id}/export")
-def vendor_export(vendor_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def vendor_export(vendor_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     vendor = db.get(Vendor, vendor_id)
     if vendor is None:
         raise HTTPException(404, "Vendor not found")
     contracts = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.vendor_id == vendor.id, Contract.deleted_at.is_(None))
         .order_by(Contract.sr_no)
         .all()

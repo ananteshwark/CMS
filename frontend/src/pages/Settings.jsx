@@ -323,7 +323,7 @@ export default function SettingsPage() {
   const [emailTemplates, setEmailTemplates] = useState([])
   const [users, setUsers] = useState([])
   const [departments, setDepartments] = useState([])
-  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', roles: ['VALIDATOR'] })
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', roles: ['VALIDATOR'], department_id: null })
   const [newDept, setNewDept] = useState({ name: '', default_recipient_email: '' })
   const [editDept, setEditDept] = useState(null)
   const [resetFor, setResetFor] = useState(null)   // user object being password-reset
@@ -444,7 +444,7 @@ export default function SettingsPage() {
   async function createUser() {
     try {
       await api.post('/auth/users', newUser)
-      setNewUser({ email: '', name: '', password: '', roles: ['VALIDATOR'] })
+      setNewUser({ email: '', name: '', password: '', roles: ['VALIDATOR'], department_id: null })
       load()
     } catch (e) { setError(e.message) }
   }
@@ -1513,7 +1513,7 @@ export default function SettingsPage() {
         <div className="pane card">
           <h3>Users &amp; roles</h3>
           <table className="grid">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
@@ -1523,6 +1523,20 @@ export default function SettingsPage() {
                     <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
                       value={u.roles && u.roles.length ? u.roles : [u.role]}
                       onChange={(next) => { if (next.length) updateUser(u.id, { roles: next }) }} />
+                  </td>
+                  <td>
+                    {/* A person's department decides which confidential
+                        contracts they can read, so it is set here beside the
+                        role rather than hidden in a profile screen. */}
+                    <select
+                      aria-label={`Department for ${u.name || u.email}`}
+                      value={u.department_id ?? ''}
+                      onChange={(e) => updateUser(u.id, {
+                        department_id: e.target.value === '' ? null : Number(e.target.value),
+                      })}>
+                      <option value="">No department</option>
+                      {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
                   </td>
                   <td>
                     <span className={`badge ${u.is_active ? 'VALIDATED' : 'REJECTED'}`}>
@@ -1551,6 +1565,14 @@ export default function SettingsPage() {
               <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
               <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
                 value={newUser.roles} onChange={(next) => setNewUser({ ...newUser, roles: next })} />
+              <select aria-label="Department for the new user" value={newUser.department_id ?? ''}
+                onChange={(e) => setNewUser({
+                  ...newUser,
+                  department_id: e.target.value === '' ? null : Number(e.target.value),
+                })}>
+                <option value="">No department</option>
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
               <button disabled={!newUser.email || newUser.password.length < 8 || newUser.roles.length === 0} onClick={createUser}>Add user</button>
             </div>
           </div>

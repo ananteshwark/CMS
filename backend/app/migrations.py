@@ -96,6 +96,13 @@ _ADD_COLUMNS = [
     ("contracts", "risk_scored_at", "TIMESTAMP"),
     ("vendors", "risk_rating", "VARCHAR(20)"),
     ("vendors", "risk_notes", "TEXT"),
+    # Record-level visibility (R1). The default matters: every contract already
+    # in the register becomes STANDARD, so switching the feature on changes
+    # nobody's access until somebody deliberately classifies something.
+    ("contracts", "confidentiality", "VARCHAR(20) DEFAULT 'STANDARD'"),
+    ("contracts", "classified_by_id", "INTEGER"),
+    ("contracts", "classified_at", "TIMESTAMP"),
+    ("users", "department_id", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

@@ -19,7 +19,9 @@ def deliver_report(db: Session, definition: ReportDefinition) -> tuple[bool, str
     recipients = [r.strip() for r in (definition.recipients or []) if r and r.strip()]
     if not recipients:
         return False, "No recipients configured"
-    result = run_report(db, definition)
+    # None: an unattended run sees the open tier only, so a scheduled report
+    # cannot carry classified rows to a recipient list nobody re-checked.
+    result = run_report(db, definition, None)
     csv_text = report_to_csv(result)
     channel = get_channel("email")
     if channel is None:

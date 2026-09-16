@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import ApiToken, Contract, ContractMilestone, ContractStatus, MilestoneStatus
 from ..serializers import contract_out
+from ..services import record_access
 from ..services.event_webhooks import EVENT_TYPES
 
 router = APIRouter(prefix="/v1", tags=["public-api"])
@@ -49,7 +50,11 @@ def api_list_contracts(
     limit: int = Query(50, le=200), offset: int = 0,
     db: Session = Depends(get_db), _: ApiToken = Depends(require_api_token),
 ):
-    q = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    # An API token is not a person: it has no department and no grants, so
+    # record_access gives it the open tier only. An integration that needs a
+    # classified contract should be given a named account, not a wider token.
+    q = record_access.apply_visibility(
+        db.query(Contract).filter(Contract.deleted_at.is_(None)), db, None)
     if status:
         try:
             q = q.filter(Contract.status == ContractStatus(status))
@@ -72,6 +77,7 @@ def api_get_contract(sr_no: int, db: Session = Depends(get_db), _: ApiToken = De
     c = db.get(Contract, sr_no)
     if c is None or c.deleted_at is not None:
         raise HTTPException(404, "Contract not found")
+    record_access.assert_can_view(db, None, c)
     return contract_out(c, detail=True)
 
 
@@ -84,6 +90,7 @@ def api_list_obligations(
         db.query(ContractMilestone)
         .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
         .filter(ContractMilestone.deleted_at.is_(None), Contract.deleted_at.is_(None))
+        .filter(record_access.visible_filter(db, None))
     )
     if contract_id:
         q = q.filter(ContractMilestone.contract_id == contract_id)

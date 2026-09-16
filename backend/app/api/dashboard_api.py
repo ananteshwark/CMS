@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..auth import require_viewer
 from ..database import get_db
+from ..services import record_access
 from ..models import (
     Contract,
     ContractStatus,
@@ -20,8 +21,15 @@ from ..serializers import contract_out, ingestion_out
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+def _visible(db, user):
+    """Contracts this user may see. Dashboard tiles are counts over the whole
+    register, so an unfiltered count tells a reader how many contracts exist
+    that they cannot open — a smaller leak than the text, but still one."""
+    return record_access.apply_visibility(db.query(Contract), db, user)
+
+
 @router.get("/upcoming-milestones")
-def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Pending contract milestones that are overdue or due within `days`."""
     from ..models import ContractMilestone, MilestoneStatus
     today = date.today()
@@ -52,14 +60,14 @@ def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), _: User =
 
 
 @router.get("/workload")
-def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def workload(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Validator workload: pending-validation contracts grouped by assignee,
     with the count aging past 7 days, plus the unassigned backlog."""
     today = date.today()
     stale_before = today - timedelta(days=7)
 
     pending = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status == ContractStatus.PENDING_VALIDATION)
         .filter(Contract.deleted_at.is_(None))
         .all()
@@ -99,7 +107,7 @@ def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
 
 @router.get("")
 def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
-             _: User = Depends(require_viewer)):
+             user: User = Depends(require_viewer)):
     today = date.today()
     # By default the dashboard reflects VALIDATED contracts; the toggle widens it
     # to also include those still PENDING_VALIDATION.
@@ -107,7 +115,7 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
     if include_pending:
         statuses.append(ContractStatus.PENDING_VALIDATION)
     active = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status.in_(statuses))
         .filter(Contract.deleted_at.is_(None))
         .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
@@ -197,7 +205,7 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
     )
 
     return {
-        "pending_validation": db.query(Contract)
+        "pending_validation": _visible(db, user)
         .filter(Contract.status == ContractStatus.PENDING_VALIDATION, Contract.deleted_at.is_(None))
         .count(),
         "total_validated": active.count(),
@@ -217,7 +225,7 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
         # F3: four phases of work were invisible here. Surface the live state of
         # obligations, playbook risk and spend alongside the ingestion view.
         "obligations": _obligation_summary(db, today),
-        "risk": _risk_summary(db, statuses),
+        "risk": _risk_summary(db, user, statuses),
         "spend": _spend_summary(db, statuses),
     }
 
@@ -245,9 +253,10 @@ def _obligation_summary(db: Session, today: date) -> dict:
     }
 
 
-def _risk_summary(db: Session, statuses) -> dict:
+def _risk_summary(db: Session, user, statuses) -> dict:
     rows = (
-        db.query(Contract.risk_level, func.count(Contract.sr_no))
+        record_access.apply_visibility(
+            db.query(Contract.risk_level, func.count(Contract.sr_no)), db, user)
         .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
                 Contract.risk_level.isnot(None))
         .group_by(Contract.risk_level)
@@ -255,13 +264,13 @@ def _risk_summary(db: Session, statuses) -> dict:
     )
     counts = {lvl: n for lvl, n in rows}
     unscored = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
                 Contract.risk_scored_at.is_(None))
         .count()
     )
     on_hold = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
                 Contract.legal_hold.is_(True))
         .count()

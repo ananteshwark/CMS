@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, joinedload, load_only
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
+from ..services import record_access
 from ..models import Contract, ContractStatus, User, Vendor
 from ..services.clause_attributes import ATTRIBUTES, matches_filter
 
@@ -46,15 +47,17 @@ class AttrQuery(BaseModel):
     limit: int = 200
 
 
-def _validated(db: Session):
-    return (
+def _validated(db: Session, user):
+    """Validated contracts this user may read — the portfolio's single gate."""
+    return record_access.apply_visibility(
         db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None))
+        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None)),
+        db, user,
     )
 
 
 @router.get("/attributes")
-def list_attributes(_: User = Depends(require_viewer)):
+def list_attributes(user: User = Depends(require_viewer)):
     """The clause attributes that can be filtered on (J1)."""
     return {"attributes": [
         {"key": k, "concept": concept, "label": label}
@@ -68,14 +71,14 @@ def extract_attributes_batch(limit: int = 500, refresh: bool = False,
                              user: User = Depends(require_validator)):
     """Populate structured clause attributes across the repository (resumable)."""
     from ..services.clause_attributes import extract_attributes
-    q = _validated(db)
+    q = _validated(db, user)
     if not refresh:
         q = q.filter(Contract.clause_attributes.is_(None))
     rows = q.order_by(Contract.sr_no).limit(min(limit, 2000)).all()
     for c in rows:
         c.clause_attributes = extract_attributes(c.extracted_text or "")
     db.flush()
-    remaining = _validated(db).filter(Contract.clause_attributes.is_(None)).count()
+    remaining = _validated(db, user).filter(Contract.clause_attributes.is_(None)).count()
     log_action(db, "contract", 0, "EXTRACT_ATTRIBUTES", user_id=user.id, new_value=str(len(rows)))
     db.commit()
     return {"processed": len(rows), "remaining": remaining}
@@ -83,7 +86,7 @@ def extract_attributes_batch(limit: int = 500, refresh: bool = False,
 
 @router.post("/query")
 def query_by_attributes(payload: AttrQuery, db: Session = Depends(get_db),
-                        _: User = Depends(require_viewer)):
+                        user: User = Depends(require_viewer)):
     """Filter contracts by structured clause values (J1).
 
     “Every contract with uncapped liability” becomes
@@ -97,7 +100,7 @@ def query_by_attributes(payload: AttrQuery, db: Session = Depends(get_db),
         if f.key not in ATTRIBUTES:
             raise HTTPException(400, f"unknown attribute '{f.key}'")
 
-    q = _validated(db).options(*_LIST_OPTIONS)
+    q = _validated(db, user).options(*_LIST_OPTIONS)
     # Narrow in SQL before reading anything into Python. Every filter except
     # "missing" requires the attribute to be present, and that much the database
     # can decide on its own. The comparison itself stays in Python — pushing a
@@ -129,7 +132,7 @@ def query_by_attributes(payload: AttrQuery, db: Session = Depends(get_db),
         "total": len(matched),
         "scanned": scanned,
         "truncated": len(matched) >= limit or scanned >= _SCAN_CAP,
-        "unextracted": _validated(db).filter(Contract.clause_attributes.is_(None)).count(),
+        "unextracted": _validated(db, user).filter(Contract.clause_attributes.is_(None)).count(),
         "items": [{
             "sr_no": c.sr_no,
             "vendor_name": c.counterparty_name,
@@ -143,13 +146,13 @@ def query_by_attributes(payload: AttrQuery, db: Session = Depends(get_db),
 
 
 @router.get("/exposure")
-def exposure(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def exposure(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Where the portfolio's contractual exposure actually sits (J2)."""
     # Only rows carrying extracted attributes contribute to any figure here, so
     # the rest are counted in SQL rather than loaded and discarded.
-    total = _validated(db).count()
+    total = _validated(db, user).count()
     with_attrs = (
-        _validated(db)
+        _validated(db, user)
         .filter(Contract.clause_attributes.isnot(None))
         .options(load_only(Contract.sr_no, Contract.clause_attributes,
                            Contract.contract_value, Contract.currency))
@@ -189,13 +192,13 @@ def exposure(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
 
 @router.get("/risk-trend")
 def risk_trend(months: int = Query(12, ge=1, le=36), db: Session = Depends(get_db),
-               _: User = Depends(require_viewer)):
+               user: User = Depends(require_viewer)):
     """Playbook risk over time (J2), bucketed by the month a contract was
     validated — so a drift toward riskier terms is visible, not just today's mix."""
     today = date.today()
     start = (today.replace(day=1) - timedelta(days=31 * (months - 1))).replace(day=1)
     rows = (
-        _validated(db)
+        _validated(db, user)
         .filter(Contract.risk_level.isnot(None), Contract.validated_at.isnot(None))
         .all()
     )
@@ -256,32 +259,32 @@ def bulk_ai(payload: BulkAiRequest, db: Session = Depends(get_db),
         done_ids = {m.contract_id for m in db.query(ContractMilestone.contract_id)
                     .filter(ContractMilestone.ai_generated.is_(True),
                             ContractMilestone.deleted_at.is_(None)).all()}
-        q = _validated(db)
+        q = _validated(db, user)
         if not payload.refresh and done_ids:
             q = q.filter(Contract.sr_no.notin_(done_ids))
         rows = q.order_by(Contract.sr_no).limit(limit).all()
         for c in rows:
             extract_obligations(db, c)
         db.flush()
-        remaining = max(0, _validated(db).count() - len(done_ids) - len(rows))
+        remaining = max(0, _validated(db, user).count() - len(done_ids) - len(rows))
     elif op == "risk":
-        q = _validated(db)
+        q = _validated(db, user)
         if not payload.refresh:
             q = q.filter(Contract.risk_scored_at.is_(None))
         rows = q.order_by(Contract.sr_no).limit(limit).all()
         for c in rows:
             score_contract(db, c)
         db.flush()
-        remaining = _validated(db).filter(Contract.risk_scored_at.is_(None)).count()
+        remaining = _validated(db, user).filter(Contract.risk_scored_at.is_(None)).count()
     elif op == "attributes":
-        q = _validated(db)
+        q = _validated(db, user)
         if not payload.refresh:
             q = q.filter(Contract.clause_attributes.is_(None))
         rows = q.order_by(Contract.sr_no).limit(limit).all()
         for c in rows:
             c.clause_attributes = extract_attributes(c.extracted_text or "")
         db.flush()
-        remaining = _validated(db).filter(Contract.clause_attributes.is_(None)).count()
+        remaining = _validated(db, user).filter(Contract.clause_attributes.is_(None)).count()
     else:
         raise HTTPException(400, "operation must be summarize, obligations, risk or attributes")
 

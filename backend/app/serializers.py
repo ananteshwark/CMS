@@ -29,6 +29,9 @@ def user_out(u: User) -> dict:
         "name": u.name,
         "role": u.role.value,
         "roles": [u.role.value] + extras,
+        # Home department: which confidential contracts this person can read.
+        "department_id": u.department_id,
+        "department_name": u.department.name if getattr(u, "department", None) else None,
         "is_active": u.is_active,
         "created_at": u.created_at.isoformat() if u.created_at else None,
     }
@@ -112,6 +115,10 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         # Who validated the record, for the contracts list. Eager-loaded with the
         # other list relations, so this costs no extra query per row.
         "validated_by_name": c.validated_by.name if c.validated_by else None,
+        # Who may read this record (R1). On the list payload, not just detail:
+        # a reader needs to see at a glance which rows are classified, and the
+        # badge is how somebody notices a contract is wrongly left open.
+        "confidentiality": getattr(c, "confidentiality", None) or "STANDARD",
         "contract_type": c.contract_type,
         "location": c.location,
         "phi_shared": c.phi_shared,

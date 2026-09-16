@@ -165,7 +165,9 @@ class TestG3Hybrid:
         both_terms = _seed(f"This schedule refers to {a} and to {b}.")   # newer, 2 terms
         db = SessionLocal()
         try:
-            ranked = _keyword_ids(db, f"{a} {b}")
+            # None: no user, so the helper sees the open tier — which is every
+            # contract in this fixture, and keeps the ranking under test unchanged.
+            ranked = _keyword_ids(db, None, f"{a} {b}")
         finally:
             db.close()
         assert ranked.index(both_terms) < ranked.index(one_term)

@@ -160,7 +160,7 @@ class TestPortfolioScale:
         client.post("/api/portfolio/extract-attributes", headers=admin_headers)
         db = SessionLocal()
         try:
-            row = _validated(db).options(load_only(*_LIST_COLUMNS)).first()
+            row = _validated(db, None).options(load_only(*_LIST_COLUMNS)).first()
             assert row is not None
             assert "extracted_text" in inspect(row).unloaded, (
                 "the contract body must not be loaded to filter on attributes")
@@ -214,7 +214,7 @@ class TestPortfolioScale:
         try:
             d = ReportDefinition(name="scale", columns=["sr_no", "vendor_name", "department"],
                                  filters={}, sort="sr_no")
-            out = run_report(db, d)
+            out = run_report(db, d, None)
         finally:
             event.remove(engine, "before_cursor_execute", _record)
             db.close()

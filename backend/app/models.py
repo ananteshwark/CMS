@@ -102,6 +102,13 @@ class User(Base):
     # Additional roles beyond the primary `role`, so one person can hold several
     # (e.g. VALIDATOR + LEGAL). Stored as a list of role-name strings.
     extra_roles: Mapped[list | None] = mapped_column(JSON, default=list)
+    # Home department. Drives record-level visibility of CONFIDENTIAL contracts
+    # (R1) — a user with no department simply sees none of them, which is the
+    # safe reading for the accounts that exist before anyone fills this in.
+    department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("departments.id"), nullable=True, index=True
+    )
+    department: Mapped["Department | None"] = relationship(foreign_keys=[department_id])
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -379,6 +386,16 @@ class Contract(Base):
     legal_hold_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     legal_hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Record-level visibility (R1). STANDARD is open to anyone who can reach the
+    # register; CONFIDENTIAL adds the owning department; RESTRICTED is explicit
+    # grants and the assignee only. See services/record_access.py — this column
+    # is meaningless without the filter that reads it.
+    confidentiality: Mapped[str] = mapped_column(
+        String(20), default="STANDARD", server_default="STANDARD", index=True
+    )
+    classified_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    classified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Validation
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -619,6 +636,28 @@ class ApiToken(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ContractAccessGrant(Base):
+    """One person explicitly allowed to read one classified contract (R1).
+
+    The escape hatch that makes classification usable: without it, marking a
+    contract RESTRICTED would put it out of reach of the very people handling
+    it. `reason` is required by the API rather than the schema — an access
+    grant with no stated reason is the one an auditor asks about.
+    """
+    __tablename__ = "contract_access_grants"
+    __table_args__ = (UniqueConstraint("contract_sr_no", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_sr_no: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    granted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped["User"] = relationship(foreign_keys=[user_id])
+    granted_by: Mapped["User | None"] = relationship(foreign_keys=[granted_by_id])
 
 
 class ContractRecipient(Base):

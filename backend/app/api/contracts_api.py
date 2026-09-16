@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from ..services import record_access
 from ..services.file_serving import safe_file_response
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from ..database import get_db
 from ..models import (
     AuditLog,
     Contract,
+    ContractAccessGrant,
     ContractAttachment,
     ContractNote,
     ContractRecipient,
@@ -31,8 +33,10 @@ from ..models import (
     utcnow,
 )
 from ..schemas import (
+    AccessGrantIn,
     AssigneeUpdate,
     BulkContractAction,
+    ConfidentialityIn,
     ContractUpdate,
     LifecycleRequest,
     LinkDocument,
@@ -95,11 +99,18 @@ def _missing_mandatory(contract: Contract) -> list[str]:
     return missing
 
 
-def _get_contract(db: Session, sr_no: int) -> Contract:
+def _get_contract(db: Session, sr_no: int, user: User | None) -> Contract:
+    """Fetch a contract the user is allowed to read, or 404.
+
+    `user` is positional and required on purpose. It was previously absent, and
+    every endpoint below reached any contract by number regardless of who asked
+    — the record-level leak R1 describes. Making it required means a new
+    endpoint that forgets it fails to run rather than failing to check.
+    """
     contract = db.get(Contract, sr_no)
     if contract is None or contract.deleted_at is not None:
         raise HTTPException(404, "Contract not found")
-    return contract
+    return record_access.assert_can_view(db, user, contract)
 
 
 # Actions that are *about* the hold, or that don't alter the preserved record,
@@ -119,8 +130,8 @@ def _assert_writable(contract: Contract) -> Contract:
     return contract
 
 
-def _get_contract_for_write(db: Session, sr_no: int) -> Contract:
-    return _assert_writable(_get_contract(db, sr_no))
+def _get_contract_for_write(db: Session, sr_no: int, user: User | None) -> Contract:
+    return _assert_writable(_get_contract(db, sr_no, user))
 
 
 def _expire_due(db: Session) -> bool:
@@ -231,7 +242,7 @@ def validation_queue(
     sort: str = "detected_at",
     order: str = "desc",
     db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
     query = (
         db.query(Contract)
@@ -271,11 +282,14 @@ def validation_queue(
 
 
 def _filtered_contract_query(
-    db, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
+    db, user, status=None, department_id=None, vendor_id=None, q=None, in_text=False,
     expiry_month=None, contract_type=None, tag_id=None, expiring_days=None,
     signing_entity=None, lifecycle_status=None, phi_shared=None,
     risk_level=None, legal_hold=None
 ):
+    """Every contract listing goes through here, which is why the visibility
+    filter is applied here and `user` is a required positional: the list, the
+    export and the search all inherit it, and a fourth caller cannot forget."""
     # Categorical filters accept a single value or a list; a list matches ANY of
     # its values (OR within a filter, AND across filters). Scalars are wrapped so
     # existing single-value callers/links keep working unchanged.
@@ -286,7 +300,8 @@ def _filtered_contract_query(
             return [x for x in v if x not in (None, "")]
         return [v] if v != "" else []
 
-    query = db.query(Contract).filter(Contract.deleted_at.is_(None))
+    query = record_access.apply_visibility(
+        db.query(Contract).filter(Contract.deleted_at.is_(None)), db, user)
     if phi_shared in (True, False):
         query = query.filter(Contract.phi_shared.is_(phi_shared))
     risk_levels = _as_list(risk_level)
@@ -437,12 +452,12 @@ def list_contracts(
     limit: int = 200,
     offset: int = 0,
     db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
     if _expire_due(db):
         db.commit()
     query = _filtered_contract_query(
-        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
+        db, user, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
         expiring_days, signing_entity, lifecycle_status, phi_shared, risk_level, legal_hold,
     )
     total = query.count()
@@ -469,7 +484,7 @@ def export_contracts(
     order: str = "desc",
     fmt: str = "xlsx",   # "xlsx" | "csv"
     db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
     """Export the currently-filtered, currently-sorted contracts view. Honors the
     same sort as the on-screen table; xlsx (default) or csv."""
@@ -478,7 +493,7 @@ def export_contracts(
     from ..services.excel_export import contracts_to_register_csv, contracts_to_register_xlsx
 
     query = _filtered_contract_query(
-        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
+        db, user, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
         signing_entity=signing_entity, lifecycle_status=lifecycle_status,
     )
     # The export has no LIMIT, so its N+1 was the unbounded one: the whole
@@ -510,7 +525,7 @@ def contracts_calendar(
     signing_entity: list[str] | None = Query(None),
     lifecycle_status: list[str] | None = Query(None),
     db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
     """Export the filtered contracts' expiration dates as an iCalendar (.ics)
     file to import into Google Calendar / Outlook."""
@@ -519,7 +534,7 @@ def contracts_calendar(
     from ..services.ics import build_calendar
 
     query = _filtered_contract_query(
-        db, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
+        db, user, status, department_id, vendor_id, q, in_text, expiry_month, contract_type, tag_id,
         signing_entity=signing_entity, lifecycle_status=lifecycle_status,
     )
     rows = query.filter(Contract.end_date.isnot(None)).order_by(Contract.end_date).all()
@@ -548,7 +563,7 @@ def contracts_calendar(
 
 
 @router.get("/types")
-def contract_types(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def contract_types(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """The admin-configured contract-type vocabulary for the type dropdowns."""
     from ..services.settings_store import get_setting
 
@@ -558,7 +573,7 @@ def contract_types(db: Session = Depends(get_db), _: User = Depends(require_view
 
 
 @router.get("/mandatory-fields")
-def mandatory_fields(_: User = Depends(require_viewer)):
+def mandatory_fields(user: User = Depends(require_viewer)):
     """Which fields block validation, so the form can mark them.
 
     Served from `MANDATORY_FIELDS` rather than restated in the client: the two
@@ -575,7 +590,7 @@ def mandatory_fields(_: User = Depends(require_viewer)):
 
 
 @router.get("/signing-entities")
-def signing_entities(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def signing_entities(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Distinct signing-entity values across live contracts, for the entity filter."""
     rows = (
         db.query(Contract.signing_entity)
@@ -624,7 +639,7 @@ def upload_document(
 ):
     """Attach a scanned/soft-copy document to a manually-created contract."""
     from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     dest_dir = Path(settings.MANUAL_UPLOAD_DIR)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
@@ -900,8 +915,8 @@ def import_contracts(
 
 
 @router.get("/{sr_no}")
-def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    contract = _get_contract(db, sr_no)
+def get_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    contract = _get_contract(db, sr_no, user)
     if _expire_due(db):
         db.commit()
         db.refresh(contract)
@@ -912,7 +927,7 @@ def get_contract(sr_no: int, db: Session = Depends(get_db), _: User = Depends(re
 
 @router.get("/{sr_no}/clause-risk")
 def contract_clause_risk(sr_no: int, refresh: bool = False, db: Session = Depends(get_db),
-                         _: User = Depends(require_viewer)):
+                         user: User = Depends(require_viewer)):
     """Clauses in the contract that are not in the company's favour, with reasons,
     plus the document text and the span of each one so the page can highlight
     them inline.
@@ -933,7 +948,7 @@ def contract_clause_risk(sr_no: int, refresh: bool = False, db: Session = Depend
 
     from ..services.contract_risk import analyze_contract_risk
     from ..services.text_anchor import anchor_all
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     text = contract.extracted_text or ""
     fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -960,7 +975,7 @@ def contract_clause_risk(sr_no: int, refresh: bool = False, db: Session = Depend
 def delete_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_super_admin)):
     """Soft-delete a contract record (super admin only). Recoverable from Data
     Retention until purged."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     if contract.legal_hold:
         raise HTTPException(423, "Contract is under legal hold and cannot be deleted. Release the hold first.")
     contract.deleted_at = datetime.now(timezone.utc)
@@ -971,8 +986,8 @@ def delete_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depe
 
 
 @router.get("/{sr_no}/file")
-def get_contract_file(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    contract = _get_contract(db, sr_no)
+def get_contract_file(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    contract = _get_contract(db, sr_no, user)
     if not contract.contract_link or not Path(contract.contract_link).exists():
         raise HTTPException(404, "Document file not found on disk")
     path = Path(contract.contract_link)
@@ -991,7 +1006,7 @@ def get_contract_file(sr_no: int, db: Session = Depends(get_db), _: User = Depen
 
 @router.get("/{sr_no}/ocr-layout")
 def get_contract_ocr_layout(sr_no: int, db: Session = Depends(get_db),
-                            _: User = Depends(require_viewer)):
+                            user: User = Depends(require_viewer)):
     """Where each OCR'd word sits on the page, for shading risks on a scan.
 
     Its own endpoint rather than a field on the contract: this is hundreds of
@@ -1004,7 +1019,7 @@ def get_contract_ocr_layout(sr_no: int, db: Session = Depends(get_db),
     error status for an expected answer is noise in the console and the logs.
     """
     from ..services.json_compat import as_json
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     layout = as_json(contract.ocr_layout)
     if not isinstance(layout, dict) or not layout.get("pages"):
         return {"available": False}
@@ -1012,8 +1027,8 @@ def get_contract_ocr_layout(sr_no: int, db: Session = Depends(get_db),
 
 
 @router.get("/{sr_no}/attachments")
-def list_attachments(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    _get_contract(db, sr_no)
+def list_attachments(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    _get_contract(db, sr_no, user)
     rows = (
         db.query(ContractAttachment, User)
         .outerjoin(User, ContractAttachment.uploaded_by_id == User.id)
@@ -1040,7 +1055,7 @@ def add_attachment(
     user: User = Depends(require_validator),
 ):
     from ..services.upload_guard import ATTACHMENT_EXTS, save_upload
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     dest_dir = Path(settings.ATTACHMENTS_DIR) / str(sr_no)
     dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or "document").name
@@ -1061,9 +1076,9 @@ def add_attachment(
 
 @router.get("/{sr_no}/attachments/{attachment_id}/file")
 def download_attachment(
-    sr_no: int, attachment_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)
+    sr_no: int, attachment_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     attachment = db.get(ContractAttachment, attachment_id)
     if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
         raise HTTPException(404, "Attachment not found")
@@ -1076,7 +1091,7 @@ def download_attachment(
 def delete_attachment(
     sr_no: int, attachment_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     attachment = db.get(ContractAttachment, attachment_id)
     if attachment is None or attachment.deleted_at is not None or attachment.contract_id != sr_no:
         raise HTTPException(404, "Attachment not found")
@@ -1087,8 +1102,8 @@ def delete_attachment(
 
 
 @router.get("/{sr_no}/notes")
-def list_notes(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    _get_contract(db, sr_no)
+def list_notes(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    _get_contract(db, sr_no, user)
     rows = (
         db.query(ContractNote, User)
         .outerjoin(User, ContractNote.author_id == User.id)
@@ -1109,7 +1124,7 @@ def list_notes(sr_no: int, db: Session = Depends(get_db), _: User = Depends(requ
 def add_note(
     sr_no: int, payload: NoteIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     note = ContractNote(contract_id=sr_no, author_id=user.id, body=payload.body.strip())
     db.add(note)
     db.flush()
@@ -1123,7 +1138,7 @@ def add_note(
 def delete_note(
     sr_no: int, note_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     note = db.get(ContractNote, note_id)
     if note is None or note.deleted_at is not None or note.contract_id != sr_no:
         raise HTTPException(404, "Note not found")
@@ -1167,8 +1182,8 @@ def _milestone_out(m: ContractMilestone) -> dict:
 
 
 @router.get("/{sr_no}/milestones")
-def list_milestones(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    _get_contract(db, sr_no)
+def list_milestones(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    _get_contract(db, sr_no, user)
     rows = (
         db.query(ContractMilestone)
         .filter(ContractMilestone.contract_id == sr_no, ContractMilestone.deleted_at.is_(None))
@@ -1179,10 +1194,10 @@ def list_milestones(sr_no: int, db: Session = Depends(get_db), _: User = Depends
 
 
 @router.get("/{sr_no}/deviations")
-def contract_deviations(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def contract_deviations(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Playbook deviation report for a register contract (F5)."""
     from ..services.playbook import analyze_contract_deviations
-    return analyze_contract_deviations(db, _get_contract(db, sr_no))
+    return analyze_contract_deviations(db, _get_contract(db, sr_no, user))
 
 
 @router.post("/{sr_no}/score-risk")
@@ -1190,7 +1205,7 @@ def score_contract_risk(sr_no: int, db: Session = Depends(get_db),
                         user: User = Depends(require_validator)):
     """Score this contract against the playbook and persist the result."""
     from ..services.playbook import score_contract
-    c = _get_contract(db, sr_no)
+    c = _get_contract(db, sr_no, user)
     result = score_contract(db, c)
     log_action(db, "contract", sr_no, "SCORE_RISK", user_id=user.id,
                new_value=str(result.get("risk_score")))
@@ -1235,7 +1250,7 @@ def extract_obligations_endpoint(sr_no: int, db: Session = Depends(get_db),
     """AI-extract this contract's obligations into the milestone register (G4).
     Refreshes prior AI suggestions; manual milestones are preserved."""
     from ..services.obligations import extract_obligations
-    c = _get_contract(db, sr_no)
+    c = _get_contract(db, sr_no, user)
     result = extract_obligations(db, c)
     log_action(db, "contract", sr_no, "EXTRACT_OBLIGATIONS", user_id=user.id,
                new_value=f"{result['created']} obligation(s), ai={result['ai']}")
@@ -1247,7 +1262,7 @@ def extract_obligations_endpoint(sr_no: int, db: Session = Depends(get_db),
 def add_milestone(
     sr_no: int, payload: MilestoneIn, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     if not payload.title.strip():
         raise HTTPException(400, "Title is required")
     m = ContractMilestone(contract_id=sr_no, title=payload.title.strip(),
@@ -1266,7 +1281,7 @@ def update_milestone(
     sr_no: int, milestone_id: int, payload: MilestoneUpdate,
     db: Session = Depends(get_db), user: User = Depends(require_validator),
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     m = db.get(ContractMilestone, milestone_id)
     if m is None or m.deleted_at is not None or m.contract_id != sr_no:
         raise HTTPException(404, "Milestone not found")
@@ -1307,7 +1322,7 @@ def update_milestone(
 def delete_milestone(
     sr_no: int, milestone_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
-    _get_contract_for_write(db, sr_no)
+    _get_contract_for_write(db, sr_no, user)
     m = db.get(ContractMilestone, milestone_id)
     if m is None or m.deleted_at is not None or m.contract_id != sr_no:
         raise HTTPException(404, "Milestone not found")
@@ -1323,7 +1338,7 @@ def set_contract_assignee(
     user: User = Depends(require_validator),
 ):
     """Assign (or unassign, with user_id=null) a validator/admin as the contract owner."""
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     assignee = _resolve_assignee(db, payload.user_id)
     if contract.assignee_id != (assignee.id if assignee else None):
         old = contract.assignee.name if contract.assignee else None
@@ -1344,7 +1359,7 @@ def set_contract_tags(
     sr_no: int, payload: TagAssign, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
     """Replace a contract's tags with the given set of tag ids."""
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     ids = list(dict.fromkeys(payload.tag_ids))  # de-dupe, keep order
     tags = db.query(Tag).filter(Tag.id.in_(ids), Tag.deleted_at.is_(None)).all() if ids else []
     found = {t.id for t in tags}
@@ -1362,8 +1377,8 @@ def set_contract_tags(
 
 
 @router.get("/{sr_no}/audit")
-def contract_audit(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    _get_contract(db, sr_no)
+def contract_audit(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    _get_contract(db, sr_no, user)
     rows = (
         db.query(AuditLog, User)
         .outerjoin(User, AuditLog.user_id == User.id)
@@ -1392,7 +1407,7 @@ def update_contract(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     if contract.legal_hold:
         raise HTTPException(423, "Contract is under legal hold and cannot be edited. Release the hold first.")
     _apply_update(db, contract, payload, user)
@@ -1418,7 +1433,7 @@ def place_legal_hold(sr_no: int, payload: LegalHoldRequest, db: Session = Depend
     it from deletion/purge until released."""
     if not _can_legal_hold(user):
         raise HTTPException(403, "Only Legal or an admin can place a legal hold")
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     contract.legal_hold = True
     contract.legal_hold_reason = (payload.reason or "").strip() or None
     contract.legal_hold_by_id = user.id
@@ -1433,7 +1448,7 @@ def release_legal_hold(sr_no: int, db: Session = Depends(get_db), user: User = D
     """Release a legal hold (Legal/Admin)."""
     if not _can_legal_hold(user):
         raise HTTPException(403, "Only Legal or an admin can release a legal hold")
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     contract.legal_hold = False
     contract.legal_hold_reason = None
     contract.legal_hold_by_id = None
@@ -1444,7 +1459,7 @@ def release_legal_hold(sr_no: int, db: Session = Depends(get_db), user: User = D
 
 
 @router.get("/{sr_no}/field-suggestions")
-def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def field_suggestions(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Suggested field values for the validation screen, from two sources.
 
     History knows what this vendor usually agrees; the document knows what *this*
@@ -1460,7 +1475,7 @@ def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depen
     from ..services.document_suggestions import suggest_from_document
     from ..services.field_learning import suggest_for_contract, vendor_history
 
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     history = vendor_history(db, contract.vendor_id, exclude_sr=contract.sr_no)
     suggestions = suggest_for_contract(db, contract)
 
@@ -1507,12 +1522,12 @@ def field_suggestions(sr_no: int, db: Session = Depends(get_db), _: User = Depen
 
 
 @router.get("/{sr_no}/suggest-department")
-def suggest_department_endpoint(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def suggest_department_endpoint(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """AI department suggestion from validated history (this vendor first, then
     the most similar validated contracts). Returns the department + rationale."""
     from ..services.field_learning import suggest_department
 
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     result = suggest_department(db, contract)
     if not result or not result.get("department_id"):
         return {"department_id": None}
@@ -1633,7 +1648,7 @@ def validate_contract(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     if contract.status not in (ContractStatus.PENDING_VALIDATION, ContractStatus.VALIDATED):
         raise HTTPException(400, f"Contract is {contract.status.value}; cannot validate")
 
@@ -1714,7 +1729,7 @@ def reject_contract(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     contract.status = ContractStatus.REJECTED
     contract.rejection_reason = payload.reason
     log_action(db, "contract", contract.sr_no, "REJECT", user_id=user.id, new_value=payload.reason)
@@ -1731,7 +1746,7 @@ def renew_contract(sr_no: int, db: Session = Depends(get_db), user: User = Depen
     source stays active until you mark it Renewed."""
     from datetime import timedelta
 
-    source = _get_contract(db, sr_no)
+    source = _get_contract(db, sr_no, user)
     if source.status != ContractStatus.VALIDATED:
         raise HTTPException(400, "Only a validated contract can be renewed")
 
@@ -1788,7 +1803,7 @@ def restore_contract(
     sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
     """Bring a rejected or archived contract back into the validation queue."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     if contract.status not in (ContractStatus.REJECTED, ContractStatus.ARCHIVED):
         raise HTTPException(400, "Only rejected or archived contracts can be restored")
     log_action(
@@ -1809,7 +1824,7 @@ def set_lifecycle(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     try:
         new_status = LifecycleStatus(payload.status)
     except ValueError:
@@ -1839,7 +1854,7 @@ def acknowledge_reminders(
     expiry reminders permanently — on the one record type where a missed expiry
     is the failure the system exists to prevent.
     """
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     was = contract.reminders_acknowledged
     contract.reminders_acknowledged = acknowledged
     log_action(db, "contract", contract.sr_no,
@@ -1856,7 +1871,7 @@ def snooze_reminders(
     user: User = Depends(require_validator),
 ):
     """Pause reminders until a future date (from `days` or `until`); both null clears it."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     if payload.until is not None:
         target = payload.until
     elif payload.days is not None and payload.days > 0:
@@ -1880,7 +1895,7 @@ def set_recipients(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     primaries = [r for r in payload.recipients if r.is_primary]
     if payload.recipients and len(primaries) != 1:
         raise HTTPException(400, "Exactly one primary recipient is required")
@@ -1919,11 +1934,11 @@ _THREAD_FIELDS = [
 
 
 @router.get("/{sr_no}/thread")
-def contract_thread(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def contract_thread(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Return every contract in this contract's renewal thread, in chronological
     order, with the fields that changed from the previous version flagged — a
     side-by-side diff across renewals/amendments."""
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     tid = contract.thread_id or contract.sr_no
     members = (
         db.query(Contract)
@@ -1987,13 +2002,13 @@ def _group_member_out(c: Contract, current_sr: int) -> dict:
 
 
 @router.get("/{sr_no}/group")
-def contract_group(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def contract_group(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """The documents that make up this logical contract (NDA/BAA/MSA/SOW…) plus a
     combined renewal history: every contract in any group member's renewal
     thread, in chronological order."""
     from sqlalchemy import or_
 
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     members = _group_members(db, contract)
 
     tids = {m.thread_id or m.sr_no for m in members}
@@ -2022,8 +2037,8 @@ def link_document(
 ):
     """Link another contract into this contract's group so they're treated as
     documents of the same logical contract."""
-    a = _get_contract_for_write(db, sr_no)
-    b = _get_contract(db, payload.sr_no)
+    a = _get_contract_for_write(db, sr_no, user)
+    b = _get_contract(db, payload.sr_no, user)
     if a.sr_no == b.sr_no:
         raise HTTPException(400, "A contract cannot be linked to itself")
 
@@ -2052,7 +2067,7 @@ def unlink_document(
     sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_validator)
 ):
     """Remove this contract from its group (the other members stay linked)."""
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     contract.group_id = None
     log_action(db, "contract", contract.sr_no, "UNLINK_DOCUMENT", user_id=user.id)
     db.commit()
@@ -2060,11 +2075,11 @@ def unlink_document(
 
 
 @router.get("/{sr_no}/reminder-schedule")
-def reminder_schedule(sr_no: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def reminder_schedule(sr_no: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Preview the dates reminders will actually fire for this contract."""
     from ..services.reminders import resolve_rule, upcoming_reminder_dates
 
-    contract = _get_contract(db, sr_no)
+    contract = _get_contract(db, sr_no, user)
     rule = resolve_rule(db, contract)
     offsets = contract.custom_offsets or (rule.offsets if rule else None)
     stopped = contract.lifecycle_status.value in ("RENEWED", "TERMINATED") or contract.reminders_acknowledged
@@ -2101,7 +2116,7 @@ def set_reminder_override(
     db: Session = Depends(get_db),
     user: User = Depends(require_validator),
 ):
-    contract = _get_contract_for_write(db, sr_no)
+    contract = _get_contract_for_write(db, sr_no, user)
     log_field_changes(
         db, "contract", contract.sr_no,
         {
@@ -2124,3 +2139,113 @@ def set_reminder_override(
     contract.escalation_email = payload.escalation_email
     db.commit()
     return contract_out(contract, detail=True)
+
+
+# ---------------------------------------------------------------------------
+# Record-level access (R1)
+# ---------------------------------------------------------------------------
+
+@router.put("/{sr_no}/confidentiality")
+def set_confidentiality(sr_no: int, payload: ConfidentialityIn, db: Session = Depends(get_db),
+                        user: User = Depends(require_validator)):
+    """Classify a contract.
+
+    STANDARD is open to anyone who can reach the register; CONFIDENTIAL adds the
+    owning department; RESTRICTED is the assignee and explicit grants only.
+    Classifying is deliberately an administrator's act — otherwise a user could
+    hide a contract from the people who oversee the register.
+    """
+    contract = _get_contract(db, sr_no, user)
+    record_access.assert_can_classify(db, user, contract)
+    try:
+        level = record_access.Confidentiality(payload.level.strip().upper())
+    except (ValueError, AttributeError):
+        allowed = ", ".join(c.value for c in record_access.Confidentiality)
+        raise HTTPException(400, f"level must be one of: {allowed}")
+    previous = contract.confidentiality
+    contract.confidentiality = level.value
+    contract.classified_by_id = user.id
+    contract.classified_at = datetime.now(timezone.utc)
+    log_action(db, "contract", sr_no, "CLASSIFY", user_id=user.id,
+               field="confidentiality", old_value=previous, new_value=level.value)
+    db.commit()
+    return contract_out(contract, detail=True)
+
+
+@router.get("/{sr_no}/access")
+def list_access_grants(sr_no: int, db: Session = Depends(get_db),
+                       user: User = Depends(require_viewer)):
+    """Who has been granted access to this contract, and under what class."""
+    contract = _get_contract(db, sr_no, user)
+    rows = (
+        db.query(ContractAccessGrant)
+        .filter(ContractAccessGrant.contract_sr_no == sr_no)
+        .order_by(ContractAccessGrant.created_at.desc())
+        .all()
+    )
+    return {
+        "confidentiality": contract.confidentiality,
+        "grants": [{
+            "id": g.id,
+            "user_id": g.user_id,
+            "user_name": g.user.name if g.user else None,
+            "user_email": g.user.email if g.user else None,
+            "reason": g.reason,
+            "granted_by": g.granted_by.name if g.granted_by else None,
+            "created_at": g.created_at.isoformat() if g.created_at else None,
+        } for g in rows],
+    }
+
+
+@router.post("/{sr_no}/access")
+def grant_access(sr_no: int, payload: AccessGrantIn, db: Session = Depends(get_db),
+                 user: User = Depends(require_validator)):
+    """Give one named person access to this contract.
+
+    Re-granting an existing access updates its reason rather than failing: the
+    reason is the part an auditor reads, and refusing the write would leave the
+    older, staler reason in place.
+    """
+    contract = _get_contract(db, sr_no, user)
+    record_access.assert_can_classify(db, user, contract)
+    target = db.get(User, payload.user_id)
+    if target is None or target.deleted_at is not None:
+        raise HTTPException(404, "User not found")
+    reason = (payload.reason or "").strip() or None
+    existing = (
+        db.query(ContractAccessGrant)
+        .filter(ContractAccessGrant.contract_sr_no == sr_no,
+                ContractAccessGrant.user_id == target.id)
+        .first()
+    )
+    if existing is not None:
+        existing.reason = reason
+        existing.granted_by_id = user.id
+    else:
+        db.add(ContractAccessGrant(contract_sr_no=sr_no, user_id=target.id,
+                                   reason=reason, granted_by_id=user.id))
+    log_action(db, "contract", sr_no, "GRANT_ACCESS", user_id=user.id,
+               field="access", new_value=target.email)
+    db.commit()
+    return {"ok": True, "user_id": target.id}
+
+
+@router.delete("/{sr_no}/access/{user_id}")
+def revoke_access(sr_no: int, user_id: int, db: Session = Depends(get_db),
+                  user: User = Depends(require_validator)):
+    """Withdraw one person's access to this contract."""
+    contract = _get_contract(db, sr_no, user)
+    record_access.assert_can_classify(db, user, contract)
+    row = (
+        db.query(ContractAccessGrant)
+        .filter(ContractAccessGrant.contract_sr_no == sr_no,
+                ContractAccessGrant.user_id == user_id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(404, "No such access grant")
+    db.delete(row)
+    log_action(db, "contract", sr_no, "REVOKE_ACCESS", user_id=user.id,
+               field="access", old_value=str(user_id))
+    db.commit()
+    return {"ok": True}

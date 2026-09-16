@@ -275,6 +275,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), admin: User 
         hashed_password=hash_password(payload.password),
         role=role,
         extra_roles=extras,
+        department_id=payload.department_id,
     )
     db.add(user)
     db.flush()
@@ -329,6 +330,13 @@ def update_user(
                        field="role", old_value=", ".join(old), new_value=", ".join(new))
             user.role = new_role
             user.extra_roles = new_extras
+    if payload.department_id is not None and payload.department_id != user.department_id:
+        # Audited like a role change: a department move silently changes which
+        # confidential contracts this person can read (R1).
+        log_action(db, "user", user.id, "DEPARTMENT_CHANGE", user_id=admin.id,
+                   field="department_id", old_value=user.department_id,
+                   new_value=payload.department_id)
+        user.department_id = payload.department_id
     if payload.is_active is not None and payload.is_active != user.is_active:
         log_action(db, "user", user.id, "ACTIVATE" if payload.is_active else "DEACTIVATE", user_id=admin.id,
                    field="is_active", old_value=user.is_active, new_value=payload.is_active)

@@ -47,6 +47,12 @@ DEFAULTS = {
     # log and can be processed anyway from there, so nothing is lost and no
     # tokens are spent on an unsigned draft.
     "require_signed_documents": "true",
+    # Roles that see every contract regardless of its confidentiality class
+    # (R1), on top of SUPER_ADMIN and ADMIN which always do. LEGAL by default:
+    # a legal team that cannot read the sensitive contracts cannot advise on
+    # them. Comma-separated role names; unknown names are ignored, so a typo
+    # narrows access rather than widening it.
+    "confidentiality_bypass_roles": "LEGAL",
     # Auto-create renewal drafts N days before a validated contract expires.
     "auto_renewal_enabled": "false",
     "auto_renewal_lead_days": "60",

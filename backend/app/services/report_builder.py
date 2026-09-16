@@ -9,6 +9,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session, defer, joinedload, selectinload
 
+from . import record_access
 from ..models import Contract, ContractStatus
 
 # A report is something a person reads or exports; past this many rows it is a
@@ -84,15 +85,23 @@ def _apply_filters(query, db: Session, f: dict):
     return query
 
 
-def run_report(db: Session, definition) -> dict:
-    """Return {columns:[{key,label}], rows:[[...]], total} for a definition."""
+def run_report(db: Session, definition, user) -> dict:
+    """Return {columns:[{key,label}], rows:[[...]], total} for a definition.
+
+    `user` scopes the rows to what that person may read (R1) — a report is a
+    bulk read of the register, and an unscoped one would hand back the value,
+    vendor and dates of contracts the reader cannot open. Pass None for an
+    unattended run (scheduled delivery), which restricts it to the open tier:
+    a report emailed to a recipient list must not carry classified rows to
+    whoever happens to be on that list.
+    """
     cols = [c for c in (definition.columns or DEFAULT_COLUMNS)
             if c in COLUMNS or c.startswith("cf_")]
     if not cols:
         cols = DEFAULT_COLUMNS
 
     query = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.deleted_at.is_(None))
         # No report column reads the contract body, and it is the largest column
         # in the schema — deferring it keeps a report over the whole repository

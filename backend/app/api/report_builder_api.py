@@ -119,15 +119,15 @@ def delete_report(report_id: int, db: Session = Depends(get_db), user: User = De
 
 
 @router.post("/{report_id}/run")
-def run(report_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def run(report_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     d = _get(db, report_id)
-    return run_report(db, d)
+    return run_report(db, d, user)
 
 
 @router.get("/{report_id}/export.csv")
-def export_csv(report_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def export_csv(report_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     d = _get(db, report_id)
-    csv_text = report_to_csv(run_report(db, d))
+    csv_text = report_to_csv(run_report(db, d, user))
     fname = (d.name or "report").replace(" ", "_").lower()
     return Response(content=csv_text, media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{fname}.csv"'})

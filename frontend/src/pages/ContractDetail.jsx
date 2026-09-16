@@ -4,11 +4,20 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
 import { StartContractModal } from '../components/StartContractOptions'
+import ContractAccess from '../components/ContractAccess'
 
 // PDF.js is by far the largest thing on this page and only matters once
 // someone opens the original file, so it is fetched at that moment rather
 // than on every contract view.
 const PdfRiskOverlay = lazy(() => import('../components/PdfRiskOverlay'))
+
+// What each confidentiality class actually means, in the words someone
+// choosing one needs: who ends up able to read the contract.
+const CONFIDENTIALITY_HELP = {
+  STANDARD: 'Anyone who can open the contracts register.',
+  CONFIDENTIAL: "The owning department, the assignee, and anyone granted access below.",
+  RESTRICTED: 'Only the assignee and the people granted access below — not the whole department.',
+}
 
 // Split the document text into plain + highlighted segments for each flagged
 // (not-in-the-company's-favour) clause.
@@ -662,6 +671,15 @@ export default function ContractDetail() {
             }}>Score risk</button>
         )}
         {c.legal_hold && <span className="badge REJECTED" title={c.legal_hold_reason || 'Under legal hold'} style={{ marginLeft: 6 }}>🔒 Legal hold</span>}
+        {/* Beside the status, because who may read this record is a fact about
+            the record. Only shown when it is not the open default — a badge on
+            every contract would stop meaning anything. */}
+        {c.confidentiality && c.confidentiality !== 'STANDARD' && (
+          <span className="badge warn" style={{ marginLeft: 6 }}
+                title={CONFIDENTIALITY_HELP[c.confidentiality]}>
+            {c.confidentiality === 'RESTRICTED' ? 'Restricted' : 'Confidential'}
+          </span>
+        )}
         {/* Beside the status, because "this contract will not remind you again"
             is a fact about the record, not a detail of the reminder panel. */}
         {c.reminders_acknowledged && (
@@ -1257,6 +1275,11 @@ export default function ContractDetail() {
           </tbody>
         </table>
       </div>
+
+      {/* Below the audit table: classification is an administrative act, and
+          putting it beside the register fields invites someone to change it
+          while editing the contract's data. */}
+      {(isAdmin || isLegal) && <ContractAccess srNo={srNo} onChange={load} />}
 
       {starting && (
         <StartContractModal

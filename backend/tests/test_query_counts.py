@@ -127,13 +127,13 @@ def test_report_builder_run_query_count_does_not_grow():
 
     _seed(10, "qcr-small")
     db = SessionLocal()
-    small, first = _count_statements(lambda: run_report(db, Definition()))
+    small, first = _count_statements(lambda: run_report(db, Definition(), None))
     db.close()
     assert first["total"] >= 10
 
     _seed(40, "qcr-large")
     db = SessionLocal()
-    large, second = _count_statements(lambda: run_report(db, Definition()))
+    large, second = _count_statements(lambda: run_report(db, Definition(), None))
     db.close()
     # The second run must actually be bigger, or the comparison proves nothing.
     assert second["total"] > first["total"], (first["total"], second["total"])

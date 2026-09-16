@@ -39,12 +39,15 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=8)
     role: str = "VIEWER"
     roles: list[str] | None = None  # optional multi-role; first becomes primary
+    # Home department — drives which CONFIDENTIAL contracts this person can read.
+    department_id: int | None = None
 
 
 class UserUpdate(BaseModel):
     name: str | None = None
     role: str | None = None
     roles: list[str] | None = None  # optional multi-role; replaces the role set
+    department_id: int | None = None
     is_active: bool | None = None
 
 
@@ -325,3 +328,15 @@ class ChangeDecision(BaseModel):
 
 class OtpVerify(BaseModel):
     code: str
+
+
+class ConfidentialityIn(BaseModel):
+    """Set a contract's confidentiality class (R1)."""
+    level: str                       # STANDARD | CONFIDENTIAL | RESTRICTED
+    reason: str | None = None
+
+
+class AccessGrantIn(BaseModel):
+    """Give one named person access to one classified contract (R1)."""
+    user_id: int
+    reason: str | None = None
