@@ -45,6 +45,43 @@ def create_token(user: User) -> str:
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
+# A half-finished login: the password was right, the second factor is still
+# owed. Short-lived, and marked so it cannot be presented as a session — the
+# whole point is that it grants nothing until the code arrives.
+MFA_CHALLENGE_PURPOSE = "mfa"
+MFA_CHALLENGE_MINUTES = 5
+
+
+def create_mfa_challenge(user: User) -> str:
+    payload = {
+        "sub": str(user.id),
+        "purpose": MFA_CHALLENGE_PURPOSE,
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=MFA_CHALLENGE_MINUTES),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+
+
+def read_mfa_challenge(token: str, db: Session) -> User:
+    """The user a challenge token refers to, or 401.
+
+    Checks `purpose` explicitly. Without that check a challenge token — issued
+    before the second factor was supplied — would be accepted by
+    `get_current_user` as an ordinary session, which would make the entire
+    feature decorative.
+    """
+    try:
+        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "Your sign-in attempt expired. Enter your password again.")
+    if payload.get("purpose") != MFA_CHALLENGE_PURPOSE:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid sign-in attempt")
+    user = db.get(User, int(payload["sub"]))
+    if user is None or not user.is_active or user.deleted_at is not None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User inactive")
+    return user
+
+
 # ---------------------------------------------------------------------------
 # Session cookies
 #
@@ -202,6 +239,12 @@ def get_current_user(
         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+    # A half-finished login carries `purpose`, and must never be usable as a
+    # session — otherwise supplying the second factor would be optional and the
+    # whole mechanism decorative. Any purposed token is refused here, so a
+    # future one cannot accidentally inherit session rights either.
+    if payload.get("purpose"):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     user = db.get(User, int(payload["sub"]))
     if user is None or not user.is_active or user.deleted_at is not None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User inactive")
@@ -276,6 +319,8 @@ def optional_current_user(
         return None
     try:
         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+        if payload.get("purpose"):
+            return None        # a half-finished login is not a session
         user = db.get(User, int(payload["sub"]))
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None

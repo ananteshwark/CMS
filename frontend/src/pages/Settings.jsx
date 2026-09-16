@@ -441,6 +441,20 @@ export default function SettingsPage() {
     setNewBU('')
   }
 
+  async function resetMfa(u) {
+    const ok = await confirmDialog({
+      title: 'Clear two-factor authentication?',
+      message: `${u.name || u.email} will sign in with their password alone until they set it up again.`,
+      confirmText: 'Clear it',
+    })
+    if (!ok) return
+    setError(null)
+    try {
+      await api.post(`/auth/users/${u.id}/mfa-reset`, {})
+      setMessage(`Two-factor authentication cleared for ${u.email}.`)
+    } catch (e) { setError(e.message) }
+  }
+
   async function createUser() {
     try {
       await api.post('/auth/users', newUser)
@@ -1549,6 +1563,8 @@ export default function SettingsPage() {
                         {u.is_active ? 'Deactivate' : 'Activate'}
                       </button>
                       <button className="secondary" onClick={() => { setResetFor(u); setResetPw('') }}>Reset password</button>
+                      <button className="secondary" title="Clear this person's second factor — for a lost phone"
+                        onClick={() => resetMfa(u)}>Reset 2FA</button>
                       <button className="danger" onClick={() => deleteUser(u)}>Remove</button>
                     </div>
                   </td>
@@ -1575,6 +1591,32 @@ export default function SettingsPage() {
               </select>
               <button disabled={!newUser.email || newUser.password.length < 8 || newUser.roles.length === 0} onClick={createUser}>Add user</button>
             </div>
+          </div>
+        </div>
+
+        <div className="pane card">
+          <h3>Security policy</h3>
+          <p className="hint">
+            Who can read classified contracts, and who must sign in with a second factor.
+          </p>
+          <label>Roles that can read every contract, whatever its confidentiality</label>
+          <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+            value={(values.confidentiality_bypass_roles || '').split(',').map((r) => r.trim()).filter(Boolean)}
+            onChange={(next) => setValues({ ...values, confidentiality_bypass_roles: next.join(',') })} />
+          <p className="hint">
+            Administrators always can. Legal is included by default — a legal team that
+            cannot read the sensitive contracts cannot advise on them.
+          </p>
+          <label style={{ marginTop: 12 }}>Roles that must use two-factor authentication</label>
+          <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+            value={(values.mfa_required_roles || '').split(',').map((r) => r.trim()).filter(Boolean)}
+            onChange={(next) => setValues({ ...values, mfa_required_roles: next.join(',') })} />
+          <p className="hint">
+            People in these roles are prompted to set it up and cannot turn it off again.
+            They are not locked out before they enrol, so turning this on is safe.
+          </p>
+          <div className="toolbar" style={{ marginTop: 10 }}>
+            <button onClick={saveSettings}>Save security policy</button>
           </div>
         </div>
 

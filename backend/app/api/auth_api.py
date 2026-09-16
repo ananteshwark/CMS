@@ -5,7 +5,9 @@ import secrets
 
 from ..auth import (
     clear_session_cookies,
+    create_mfa_challenge,
     get_current_user,
+    read_mfa_challenge,
     set_session_cookies,
     hash_password,
     require_admin,
@@ -19,11 +21,15 @@ from ..schemas import (
     ChangePassword,
     GoogleLoginRequest,
     LoginRequest,
+    MfaCode,
+    MfaDisable,
+    MfaVerify,
     PasswordReset,
     UserCreate,
     UserUpdate,
 )
 from ..serializers import user_out
+from ..services import mfa
 from ..services.google_auth import GoogleAuthError, decide_google_access, verify_google_id_token
 from ..services.login_throttle import throttle
 from ..services.settings_store import get_setting
@@ -45,10 +51,18 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
         throttle.record_failure(db, key)
         raise HTTPException(401, "Invalid email or password")
     throttle.reset(db, key)
+    if user.mfa_enabled:
+        # No session yet. The challenge token says "this password was right"
+        # and nothing else — it is refused everywhere a session is accepted.
+        return {"mfa_required": True, "challenge": create_mfa_challenge(user)}
     # The token goes back in the body as well as the cookie. The SPA ignores it
     # — it uses the cookie — but API clients and the test suite authenticate
     # with the Authorization header, and dropping it here would break them.
-    return {"token": set_session_cookies(response, user), "user": user_out(user)}
+    return {"token": set_session_cookies(response, user), "user": user_out(user),
+            # Policy says this person needs a second factor and has not set one
+            # up. Not enforced by refusing the login: that would lock out the
+            # whole organisation the moment an administrator set the policy.
+            "mfa_enrolment_required": mfa.is_required_for(db, user)}
 
 
 @router.get("/config")
@@ -366,5 +380,123 @@ def delete_user(user_id: int, db: Session = Depends(get_db), admin: User = Depen
     user.deleted_at = utcnow()
     user.is_active = False
     log_action(db, "user", user.id, "SOFT_DELETE", user_id=admin.id, old_value=user.email)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Multi-factor authentication (R3)
+# ---------------------------------------------------------------------------
+
+@router.post("/mfa/verify")
+def mfa_verify(payload: MfaVerify, response: Response, db: Session = Depends(get_db)):
+    """Second half of a login: exchange a challenge plus a code for a session.
+
+    Throttled on the same counter as the password, so an attacker who has the
+    password cannot then brute-force a six-digit code at leisure — that is the
+    step where the entire second factor would otherwise be worth 20 guesses a
+    second.
+    """
+    user = read_mfa_challenge(payload.challenge, db)
+    key = f"mfa:{user.email.lower()}"
+    wait = throttle.retry_after(db, key)
+    if wait > 0:
+        raise HTTPException(429, "Too many incorrect codes. Try again shortly.",
+                            headers={"Retry-After": str(wait)})
+    try:
+        used = mfa.check(db, user, payload.code)
+    except mfa.MfaError as exc:
+        throttle.record_failure(db, key)
+        raise HTTPException(401, str(exc))
+    throttle.reset(db, key)
+    log_action(db, "user", user.id, "MFA_LOGIN", user_id=user.id, field="method", new_value=used)
+    db.commit()
+    remaining = mfa.status(db, user)["recovery_codes_remaining"]
+    return {
+        "token": set_session_cookies(response, user),
+        "user": user_out(user),
+        "used_recovery_code": used == "recovery",
+        # A user down to their last codes needs telling while they are looking
+        # at the screen, not when the final one fails.
+        "recovery_codes_remaining": remaining,
+    }
+
+
+@router.get("/mfa")
+def mfa_state(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return mfa.status(db, user)
+
+
+@router.post("/mfa/setup")
+def mfa_setup(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Issue a secret and the URI an authenticator app scans. Nothing is
+    enforced until /mfa/confirm proves the app actually holds it."""
+    # The issuer is what the authenticator app shows beside the code, so it
+    # has to identify this system among the others on someone's phone.
+    from ..config import settings as app_settings
+    issuer = app_settings.APP_NAME
+    try:
+        return mfa.begin_enrolment(db, user, issuer)
+    except mfa.MfaError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/mfa/confirm")
+def mfa_confirm(payload: MfaCode, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """Prove the code, switch MFA on, and return the recovery codes once."""
+    try:
+        codes = mfa.confirm_enrolment(db, user, payload.code)
+    except mfa.MfaError as exc:
+        raise HTTPException(400, str(exc))
+    log_action(db, "user", user.id, "MFA_ENABLED", user_id=user.id)
+    db.commit()
+    return {"ok": True, "recovery_codes": codes}
+
+
+@router.post("/mfa/recovery-codes")
+def mfa_new_recovery_codes(payload: MfaCode, db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user)):
+    """Replace the recovery codes. The old ones stop working immediately."""
+    try:
+        codes = mfa.regenerate_recovery_codes(db, user, payload.code)
+    except mfa.MfaError as exc:
+        raise HTTPException(400, str(exc))
+    log_action(db, "user", user.id, "MFA_RECOVERY_REISSUED", user_id=user.id)
+    db.commit()
+    return {"recovery_codes": codes}
+
+
+@router.post("/mfa/disable")
+def mfa_disable(payload: MfaDisable, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """Turn MFA off. Needs the password *and* a code."""
+    if not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(401, "That password is not right")
+    try:
+        mfa.disable(db, user, payload.code)
+    except mfa.MfaError as exc:
+        raise HTTPException(400, str(exc))
+    log_action(db, "user", user.id, "MFA_DISABLED", user_id=user.id)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/mfa-reset")
+def mfa_admin_reset(user_id: int, db: Session = Depends(get_db),
+                    admin: User = Depends(require_admin)):
+    """Clear someone's second factor — the phone that is genuinely gone.
+
+    The account-takeover path of last resort, so it is an administrator acting
+    on somebody else's account, never self-service, and always audited.
+    """
+    target = db.get(User, user_id)
+    if target is None or target.deleted_at is not None:
+        raise HTTPException(404, "User not found")
+    if target.id == admin.id:
+        raise HTTPException(400, "Use the two-factor settings on your own account")
+    mfa.admin_reset(db, target)
+    log_action(db, "user", target.id, "MFA_RESET", user_id=admin.id,
+               field="mfa", old_value="enabled", new_value="cleared")
     db.commit()
     return {"ok": True}

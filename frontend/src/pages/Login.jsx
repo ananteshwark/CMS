@@ -24,7 +24,7 @@ function loadGsi() {
 }
 
 export default function Login() {
-  const { login, loginWithGoogle, adoptServerSession } = useAuth()
+  const { login, completeMfa, loginWithGoogle, adoptServerSession } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
@@ -32,6 +32,10 @@ export default function Login() {
   const [googleClientId, setGoogleClientId] = useState('')
   const [oidc, setOidc] = useState({ enabled: false, label: 'Sign in with SSO' })
   const [version, setVersion] = useState(null)
+  // Set once the password is accepted and a second factor is owed. Holding the
+  // challenge here rather than in a route keeps it out of history and the URL.
+  const [challenge, setChallenge] = useState(null)
+  const [code, setCode] = useState('')
   const btnRef = useRef(null)
 
   useEffect(() => {
@@ -93,12 +97,63 @@ export default function Login() {
     setBusy(true)
     setError(null)
     try {
-      await login(email, password)
+      const res = await login(email, password)
+      if (res?.mfaRequired) setChallenge(res.challenge)
     } catch (err) {
       setError(err.message)
     } finally {
       setBusy(false)
     }
+  }
+
+  async function submitCode(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await completeMfa(challenge, code)
+    } catch (err) {
+      setError(err.message)
+      setCode('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // The password was right; only the code is outstanding. A separate form, so
+  // the browser's password manager does not try to save the code as a password.
+  if (challenge) {
+    return (
+      <div className="login-wrap">
+        <form className="login-card" onSubmit={submitCode}>
+          <h2>Enter your code</h2>
+          <p className="hint">
+            Open your authenticator app and enter the 6-digit code for this account.
+            You can also use one of your recovery codes.
+          </p>
+          <label htmlFor="mfa-code">Code</label>
+          <input
+            id="mfa-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            inputMode="text"
+            autoComplete="one-time-code"
+            autoFocus
+            required
+          />
+          {error && <div className="error">{error}</div>}
+          <div style={{ marginTop: 16 }}>
+            <button disabled={busy || !code.trim()} style={{ width: '100%' }}>Sign in</button>
+          </div>
+          <div style={{ marginTop: 12, textAlign: 'center' }}>
+            <button type="button" className="secondary"
+              onClick={() => { setChallenge(null); setCode(''); setError(null) }}>
+              Back
+            </button>
+          </div>
+        </form>
+      </div>
+    )
   }
 
   return (

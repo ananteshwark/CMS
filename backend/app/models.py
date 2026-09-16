@@ -109,6 +109,15 @@ class User(Base):
         ForeignKey("departments.id"), nullable=True, index=True
     )
     department: Mapped["Department | None"] = relationship(foreign_keys=[department_id])
+    # Multi-factor authentication (R3). The secret exists from the moment
+    # enrolment starts but `mfa_enabled` only becomes true once a code has been
+    # proved — otherwise an abandoned enrolment locks the account out.
+    mfa_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    mfa_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Highest TOTP counter already accepted. A code stays valid for its whole
+    # 30-second step, so without this one read over a shoulder can be replayed.
+    mfa_last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -636,6 +645,22 @@ class ApiToken(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MfaRecoveryCode(Base):
+    """One single-use recovery code, hashed (R3).
+
+    Stored one per row rather than as a list on the user so that spending one
+    is a delete rather than a read-modify-write of a JSON column — two devices
+    racing on the same list would otherwise restore a code that was just used.
+    """
+    __tablename__ = "mfa_recovery_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ContractAccessGrant(Base):

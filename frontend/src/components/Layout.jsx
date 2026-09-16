@@ -248,6 +248,7 @@ export default function Layout({ children }) {
           <div style={{ opacity: 0.7 }}>{user.role}</div>
           <div style={{ marginTop: 6 }}><NotificationBell /></div>
           <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>Change password</button>
+          <NavLink to="/account" className="btn secondary" style={{ marginTop: 6, display: 'block', textAlign: 'center' }}>My account</NavLink>
           <ThemeToggle />
           <button className="secondary" onClick={logout} style={{ marginTop: 6 }}>Sign out</button>
         </div>

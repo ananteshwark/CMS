@@ -483,11 +483,19 @@ def export_contracts(
     sort: str = "sr_no",
     order: str = "desc",
     fmt: str = "xlsx",   # "xlsx" | "csv"
+    # Step-up code (R3). The export carries the whole register out of the
+    # system in one file, which is the action a stolen session is worth most.
+    mfa_code: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(require_viewer),
 ):
     """Export the currently-filtered, currently-sorted contracts view. Honors the
     same sort as the on-screen table; xlsx (default) or csv."""
+    from ..services import mfa
+    try:
+        mfa.require_step_up(db, user, mfa_code, "exporting the contracts register")
+    except mfa.MfaError as exc:
+        raise HTTPException(401, str(exc))
     from fastapi.responses import Response
 
     from ..services.excel_export import contracts_to_register_csv, contracts_to_register_xlsx

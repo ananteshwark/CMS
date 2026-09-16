@@ -147,6 +147,9 @@ class SnoozeRequest(BaseModel):
 class RetentionAction(BaseModel):
     entity_type: str  # contract | vendor | department
     id: int
+    # Step-up code for the purge, which is irreversible (R3). Ignored by the
+    # reversible actions on the same schema.
+    mfa_code: str | None = None
 
 
 class MilestoneIn(BaseModel):
@@ -340,3 +343,20 @@ class AccessGrantIn(BaseModel):
     """Give one named person access to one classified contract (R1)."""
     user_id: int
     reason: str | None = None
+
+
+class MfaVerify(BaseModel):
+    """Second half of a login: the challenge from /login plus the code."""
+    challenge: str
+    code: str
+
+
+class MfaCode(BaseModel):
+    code: str
+
+
+class MfaDisable(BaseModel):
+    """Turning MFA off needs both factors, or it is a way to remove the second
+    factor using only the first."""
+    password: str
+    code: str

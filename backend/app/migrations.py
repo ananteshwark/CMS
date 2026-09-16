@@ -103,6 +103,12 @@ _ADD_COLUMNS = [
     ("contracts", "classified_by_id", "INTEGER"),
     ("contracts", "classified_at", "TIMESTAMP"),
     ("users", "department_id", "INTEGER"),
+    # Multi-factor authentication (R3). Off for every existing account, so an
+    # upgrade never locks anybody out; enrolment is what turns it on.
+    ("users", "mfa_secret", "VARCHAR(64)"),
+    ("users", "mfa_enabled", "BOOLEAN DEFAULT 0"),
+    ("users", "mfa_confirmed_at", "TIMESTAMP"),
+    ("users", "mfa_last_counter", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

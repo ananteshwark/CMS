@@ -53,6 +53,11 @@ DEFAULTS = {
     # them. Comma-separated role names; unknown names are ignored, so a typo
     # narrows access rather than widening it.
     "confidentiality_bypass_roles": "LEGAL",
+    # Roles whose members must hold a second factor (R3). Empty by default, so
+    # switching the feature on never locks an organisation out of its own
+    # system; an administrator turns it on for the roles that need it. Users in
+    # these roles are prompted to enrol, not refused at the door.
+    "mfa_required_roles": "",
     # Auto-create renewal drafts N days before a validated contract expires.
     "auto_renewal_enabled": "false",
     "auto_renewal_lead_days": "60",
