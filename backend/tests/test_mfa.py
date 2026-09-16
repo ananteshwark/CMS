@@ -24,7 +24,7 @@ import time
 
 import pytest
 
-from app.models import MfaRecoveryCode, User, UserRole
+from app.models import AuditLog, MfaRecoveryCode, User, UserRole
 from app.services import totp
 
 
@@ -64,6 +64,12 @@ def person(client):
     finally:
         session = SessionLocal()
         session.query(MfaRecoveryCode).filter(MfaRecoveryCode.user_id == uid).delete()
+        # Audit rows reference the user. Postgres enforces that foreign key and
+        # SQLite does not, so leaving them made the teardown pass locally and
+        # fail in CI. Signing in and enrolling both write audit rows, so every
+        # user this fixture creates has some by the time it is torn down.
+        session.query(AuditLog).filter(AuditLog.user_id == uid).delete(
+            synchronize_session=False)
         session.query(User).filter(User.id == uid).delete()
         session.commit()
         session.close()

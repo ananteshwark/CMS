@@ -25,7 +25,17 @@ export default function MfaSettings() {
   const load = useCallback(async () => {
     try { setState(await api.get('/auth/mfa')) } catch (e) { setError(e.message) }
   }, [])
-  useEffect(() => { load() }, [load])
+
+  // Cancel-guarded rather than calling `load` in the effect body: the page can
+  // be left while the request is in flight, and setting state afterwards is
+  // both a lint warning and a real leak.
+  useEffect(() => {
+    let cancelled = false
+    api.get('/auth/mfa')
+      .then((d) => { if (!cancelled) setState(d) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [])
 
   // Draw the QR whenever a new enrolment starts.
   useEffect(() => {

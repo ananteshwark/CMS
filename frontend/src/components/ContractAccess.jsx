@@ -32,9 +32,23 @@ export default function ContractAccess({ srNo, onChange }) {
     } catch (e) { setError(e.message) }
   }, [srNo])
 
-  useEffect(() => { load() }, [load])
+  // Fetched with a cancel guard rather than by calling `load` directly: the
+  // panel can be unmounted while the request is in flight, and setting state
+  // afterwards is both a warning and a real leak.
   useEffect(() => {
-    api.get('/users').then((r) => setUsers(r.items || r || [])).catch(() => {})
+    let cancelled = false
+    api.get(`/contracts/${srNo}/access`)
+      .then((d) => { if (!cancelled) setState(d) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [srNo])
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/users')
+      .then((r) => { if (!cancelled) setUsers(r.items || r || []) })
+      .catch(() => {})
+    return () => { cancelled = true }
   }, [])
 
   async function setLevel(level) {

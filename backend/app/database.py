@@ -16,9 +16,20 @@ class Base(DeclarativeBase):
     pass
 
 
+# Seal each audit entry into the hash chain as it is written (R12). Attached
+# here rather than in each caller: the value of the chain is having no gaps, so
+# a call site that could forget must not exist.
+def _install_integrity_hooks() -> None:
+    from .services.integrity import install
+    install(SessionLocal)
+
+
 def get_db():
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
+
+
+_install_integrity_hooks()

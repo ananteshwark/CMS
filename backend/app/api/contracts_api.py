@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from ..services import record_access
+from ..services import integrity, record_access
 from ..services.file_serving import safe_file_response
 from sqlalchemy.orm import Session
 
@@ -59,6 +59,8 @@ from ..services.vendor_matching import normalize_vendor_name
 import logging
 
 logger = logging.getLogger(__name__)
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/contracts", tags=["contracts"])
 
@@ -1006,9 +1008,17 @@ def get_contract_file(sr_no: int, db: Session = Depends(get_db), user: User = De
         ".jpeg": "image/jpeg",
         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }
+    # Check the file against the hash recorded when it was filed (R12). The
+    # verdict rides on a header rather than blocking the download: somebody
+    # investigating a suspected alteration needs to see the file more than
+    # anyone, and refusing to serve it would hide the evidence with the problem.
+    verdict = integrity.check_document(db, contract)
+    if verdict["status"] == "modified":
+        log.warning("Contract %s document does not match its recorded hash", sr_no)
     return FileResponse(
         str(path), media_type=media_types.get(path.suffix.lower(), "application/octet-stream"),
         filename=path.name,
+        headers={"X-Document-Integrity": verdict["status"]},
     )
 
 
@@ -1711,6 +1721,12 @@ def validate_contract(
         extract_obligations(db, contract)
     except Exception:
         logger.exception("Obligation extraction failed for contract %s", contract.sr_no)
+    # Fix the document's hash at the moment the record is accepted (R12): that
+    # is the version a reader will later be asked to trust.
+    try:
+        integrity.record_document_hash(db, contract)
+    except Exception:
+        logger.exception("Could not record the document hash for contract %s", contract.sr_no)
     # Playbook risk position (F5), persisted for filtering/reporting/trending.
     try:
         from ..services.playbook import score_contract
@@ -2257,3 +2273,17 @@ def revoke_access(sr_no: int, user_id: int, db: Session = Depends(get_db),
                field="access", old_value=str(user_id))
     db.commit()
     return {"ok": True}
+
+
+@router.get("/{sr_no}/integrity")
+def contract_integrity(sr_no: int, db: Session = Depends(get_db),
+                       user: User = Depends(require_viewer)):
+    """Whether the stored document still matches the hash recorded for it."""
+    contract = _get_contract(db, sr_no, user)
+    verdict = integrity.check_document(db, contract)
+    return {
+        "sr_no": sr_no,
+        **verdict,
+        "verified_at": (contract.document_verified_at.isoformat()
+                        if contract.document_verified_at else None),
+    }

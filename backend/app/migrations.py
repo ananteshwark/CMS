@@ -109,6 +109,16 @@ _ADD_COLUMNS = [
     ("users", "mfa_enabled", "BOOLEAN DEFAULT 0"),
     ("users", "mfa_confirmed_at", "TIMESTAMP"),
     ("users", "mfa_last_counter", "INTEGER"),
+    # Audit hash chain (R12). Rows written before this stay unhashed and the
+    # verifier reports them as "unsealed" rather than as tampering — they
+    # genuinely predate the chain, and calling that corruption would make the
+    # first verification useless.
+    ("audit_log", "prev_hash", "VARCHAR(64)"),
+    ("audit_log", "entry_hash", "VARCHAR(64)"),
+    # Document integrity (R12): the hash of the file as filed, so what is
+    # served can be checked against what was stored.
+    ("contracts", "document_sha256", "VARCHAR(64)"),
+    ("contracts", "document_verified_at", "TIMESTAMP"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

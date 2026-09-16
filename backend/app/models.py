@@ -402,6 +402,12 @@ class Contract(Base):
     confidentiality: Mapped[str] = mapped_column(
         String(20), default="STANDARD", server_default="STANDARD", index=True
     )
+    # Document integrity (R12): the hash of the file as filed. Checked when the
+    # document is served, so what a reader receives can be shown to be what was
+    # stored — the question that decides a disputed contract.
+    document_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    document_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
     classified_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     classified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -884,6 +890,11 @@ class AuditLog(Base):
     new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Hash chain (R12). Each entry's hash covers the previous entry's, so
+    # altering or removing any row breaks every hash after it. The log called
+    # itself immutable; this is what makes that checkable rather than asserted.
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    entry_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
 
 class PromptTemplate(Base):

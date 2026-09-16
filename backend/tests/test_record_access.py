@@ -16,6 +16,7 @@ import uuid
 import pytest
 
 from app.models import (
+    AuditLog,
     Contract,
     ContractAccessGrant,
     ContractMilestone,
@@ -113,6 +114,10 @@ def world(client):
         session.query(ContractAccessGrant).filter(
             ContractAccessGrant.contract_sr_no.in_(made["contracts"])).delete(synchronize_session=False)
         session.query(Contract).filter(Contract.sr_no.in_(made["contracts"])).delete(synchronize_session=False)
+        # Audit rows hold a foreign key to the user. Postgres enforces it and
+        # SQLite does not, so these deletes passed locally and failed in CI.
+        session.query(AuditLog).filter(AuditLog.user_id.in_(made["users"])).delete(
+            synchronize_session=False)
         session.query(User).filter(User.id.in_(made["users"])).delete(synchronize_session=False)
         session.commit()
         session.close()
