@@ -16,6 +16,7 @@ SECRET_KEYS = {
     "slack_webhook_url", "teams_webhook_url",
     "event_webhook_url", "event_webhook_secret",
     "docusign_private_key", "docusign_webhook_secret",
+    "dsc_certificate_b64", "dsc_certificate_password", "dsc_token_pin",
     "oidc_client_secret",
 }
 
@@ -158,6 +159,16 @@ DEFAULTS = {
     "docusign_user_id": "",
     "docusign_private_key": "",           # RSA private key (write-only secret)
     "docusign_webhook_secret": "",        # optional HMAC for DocuSign Connect
+    # Digital Signature Certificate signing (R2) — the offline path, and the
+    # form the IT Act 2000 recognises. 'server' signs here with the
+    # organisation's own certificate; 'token' leaves signing to the person
+    # holding the USB token and verifies what they upload.
+    "dsc_mode": "server",
+    "dsc_certificate_b64": "",            # the .pfx, base64 (write-only secret)
+    "dsc_certificate_password": "",       # its passphrase (write-only secret)
+    "dsc_pkcs11_module": "",              # e.g. /usr/lib/libeToken.so
+    "dsc_token_pin": "",                  # write-only secret
+    "dsc_token_label": "",
     # Approval gates (Module F): require Legal sign-off, and Finance sign-off
     # above a contract-value threshold, before sending for signature.
     "approval_require_legal": "false",

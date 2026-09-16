@@ -515,3 +515,88 @@ def delete_letterhead(bu: str = "", kind: str = "all", db: Session = Depends(get
                field=f"letterhead:{LH.normalize_key(bu) or '(default)'}:{kind}")
     db.commit()
     return result
+
+
+# ---------------------------------------------------------------------------
+# Digital Signature Certificate (R2)
+# ---------------------------------------------------------------------------
+
+@router.post("/dsc/certificate")
+async def upload_signing_certificate(
+    password: str = "",
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    """Store the organisation's signing certificate (.pfx / .p12).
+
+    Opened with the supplied passphrase before it is stored, so a wrong password
+    or a corrupt file is refused here rather than at the moment somebody tries
+    to execute a contract — which is the worst time to discover it.
+    """
+    import base64
+
+    from ..services.pdf_sign import PdfSignError, Pkcs12Signer
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "That file is empty.")
+    if len(raw) > 1024 * 1024:
+        raise HTTPException(400, "That file is too large to be a certificate.")
+    try:
+        signer = Pkcs12Signer(raw, password)
+    except PdfSignError as exc:
+        raise HTTPException(400, str(exc))
+
+    cert = signer.certificate
+    set_setting(db, "dsc_certificate_b64", base64.b64encode(raw).decode())
+    set_setting(db, "dsc_certificate_password", password)
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="dsc_certificate",
+               new_value=signer.common_name)
+    db.commit()
+    return {
+        "ok": True,
+        "common_name": signer.common_name,
+        "subject": cert.subject.rfc4514_string(),
+        "issuer": cert.issuer.rfc4514_string(),
+        "valid_from": cert.not_valid_before_utc.isoformat(),
+        "valid_to": cert.not_valid_after_utc.isoformat(),
+        "chain_length": len(signer.chain),
+    }
+
+
+@router.get("/dsc/certificate")
+def signing_certificate_status(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """What certificate is configured, and whether it is still in date.
+
+    An expired certificate signs without complaint and produces a signature no
+    verifier accepts, so the expiry is surfaced before it bites rather than
+    after a contract has been executed with it.
+    """
+    import base64
+    from datetime import datetime, timezone
+
+    from ..services.pdf_sign import PdfSignError, Pkcs12Signer
+
+    raw = get_setting(db, "dsc_certificate_b64") or ""
+    if not raw:
+        return {"configured": False}
+    try:
+        signer = Pkcs12Signer(base64.b64decode(raw), get_setting(db, "dsc_certificate_password"))
+    except (PdfSignError, ValueError) as exc:
+        return {"configured": True, "usable": False, "problem": str(exc)}
+    cert = signer.certificate
+    now = datetime.now(timezone.utc)
+    expires = cert.not_valid_after_utc
+    return {
+        "configured": True,
+        "usable": True,
+        "common_name": signer.common_name,
+        "subject": cert.subject.rfc4514_string(),
+        "issuer": cert.issuer.rfc4514_string(),
+        "valid_from": cert.not_valid_before_utc.isoformat(),
+        "valid_to": expires.isoformat(),
+        "expired": expires < now,
+        "days_remaining": (expires - now).days,
+        "chain_length": len(signer.chain),
+    }

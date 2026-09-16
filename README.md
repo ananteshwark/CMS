@@ -115,6 +115,26 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Archived files stay on disk and in the ingestion log, and a validator can
   **Process anyway** when the check got it wrong. Turn the gate off entirely with
   `require_signed_documents`.
+- **Signing a contract without leaving the building.** The air-gapped claim used
+  to hold for the whole lifecycle except the one step that makes a contract
+  binding: signature went to DocuSign's cloud. Selecting **Digital Signature
+  Certificate** as the e-signature provider signs the PDF here, in the form the
+  IT Act 2000 recognises, with no network at all. Two modes, because Indian
+  practice uses both: `server` signs with the organisation's own `.pfx`
+  certificate the moment a contract is sent, and `token` leaves signing to the
+  person holding the USB DSC — they download the contract, sign it with their own
+  DSC utility, and upload it, and the upload is refused unless it carries a valid
+  signature covering the whole document (the easy mistake is uploading the
+  original by accident).
+
+  The signature is a standard `adbe.pkcs7.detached` written as a PDF incremental
+  update, so the original bytes are preserved exactly and any reader — Acrobat,
+  Foxit, poppler's `pdfsig` — verifies it. The certificate is checked with its
+  passphrase when uploaded, and its expiry is shown in Settings, because an
+  expired certificate signs without complaint and produces a signature nobody
+  accepts. Two things are deliberately absent, both because they need a network:
+  a trusted timestamp, and embedded revocation data for long-term validation. A
+  site with an internal TSA can add the first without changing what is written.
 - **Extraction covers the whole validation form**, including `savings_amount`,
   `phi_shared`, and the admin's own **custom fields** — those are defined at
   runtime, so the prompt and the structured-output schema are built per call from

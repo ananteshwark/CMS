@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
 import LetterheadSettings from '../components/LetterheadSettings'
+import SigningCertificate from '../components/SigningCertificate'
 import MultiSelect from '../components/MultiSelect'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
@@ -1041,14 +1042,15 @@ export default function SettingsPage() {
 
       {tab === 'signatures' && (<>
       <div className="card">
-        <h3>E-signature (DocuSign)</h3>
-        <p className="hint">Credentials are stored server-side only (the private key and webhook secret are write-only).</p>
+        <h3>E-signature</h3>
+        <p className="hint">Credentials are stored server-side only (the private key, certificate and webhook secret are write-only).</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
             <label>Provider</label>
             <select value={values.esign_provider} onChange={set('esign_provider')}>
               <option value="mock">Mock (testing — drive status via webhook)</option>
-              <option value="docusign">DocuSign</option>
+              <option value="docusign">DocuSign (cloud)</option>
+              <option value="dsc">Digital Signature Certificate (on this server)</option>
             </select>
           </div>
           <div>
@@ -1056,6 +1058,29 @@ export default function SettingsPage() {
             <input value={values.docusign_base_url} onChange={set('docusign_base_url')} placeholder="https://demo.docusign.net" />
           </div>
         </div>
+        {values.esign_provider === 'dsc' && (
+          <>
+            <p className="hint" style={{ marginTop: 10 }}>
+              Signs contracts here with a Digital Signature Certificate — the form
+              recognised under the IT Act 2000, and the only option that works with no
+              internet connection.
+            </p>
+            <div style={{ maxWidth: 420 }}>
+              <label>How contracts are signed</label>
+              <select value={values.dsc_mode} onChange={set('dsc_mode')}>
+                <option value="server">With the organisation’s certificate, on this server</option>
+                <option value="token">By each signatory, on their own USB token</option>
+              </select>
+            </div>
+            {values.dsc_mode === 'token' ? (
+              <p className="hint">
+                The signatory downloads the contract, signs it with their own DSC utility,
+                and uploads the signed file. It is checked for a valid signature covering
+                the whole document before the contract is marked executed.
+              </p>
+            ) : <SigningCertificate />}
+          </>
+        )}
         {values.esign_provider === 'docusign' && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
