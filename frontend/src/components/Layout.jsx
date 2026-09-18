@@ -236,6 +236,7 @@ export default function Layout({ children }) {
           {show('vendors') && <NavLink to="/vendors">Vendors</NavLink>}
           {show('rules') && <NavLink to="/rules">Reminder Rules</NavLink>}
           {show('portfolio') && <NavLink to="/portfolio">Portfolio</NavLink>}
+          {show('leakage') && <NavLink to="/leakage">Value Leakage</NavLink>}
           {show('reports') && <NavLink to="/reports">Reports</NavLink>}
           {show('report_builder') && <NavLink to="/report-builder">Report Builder</NavLink>}
           {show('ai_governance', canAuthor) && <NavLink to="/ai-governance">AI Governance</NavLink>}

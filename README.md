@@ -145,6 +145,41 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   filename — which the sender controls — is reduced to a safe basename. Each
   attachment is imported exactly once, keyed on Message-ID, with a content hash
   fallback for the scanners and fax gateways that omit it.
+- **Service credits, and the money a portfolio quietly loses.** A contract's
+  service levels were text. The register could find "99.5% uptime" in a document
+  and could not answer the question that follows it: did the vendor deliver, and
+  if not, what do they owe us? Nobody asked, because asking meant reading the
+  clause, working the credit out by hand, and then finding the claim window had
+  closed three weeks ago. That is value leakage — money the contract already
+  entitles you to, lost because nothing was counting.
+
+  A contract's commitments are now records: the metric, the target, whether it
+  must be met *at least* or *at most*, the credit table, the fee a percentage is
+  a percentage of, and the days the contract allows for claiming. Somebody
+  records what the vendor delivered each period and the register says what it
+  earned. Three details carry it. The **worst** matching tier wins, because
+  credit tables are a ladder and a bad month satisfies every rung — taking the
+  first match under-claims by exactly the amount worth claiming for. A
+  percentage with **no fee behind it stays a percentage**, reported as such
+  rather than as a number nobody can invoice. And exactly on target is a promise
+  kept, not a breach — the alternative invents claims that get argued and lost.
+
+  A breach raises an **obligation with the claim deadline on it**. That is the
+  step that actually recovers the money: a report is read quarterly at best,
+  while an obligation is chased by the reminder run that already exists. A
+  credit whose window closes moves to lost, recorded as a state change so "we
+  lost this much last year" stays the same number next quarter.
+
+  The **Value Leakage** page reads across the portfolio for four more patterns
+  already latent in the data: credits unclaimed and credits lost, auto-renewals
+  that rolled because the notice window passed with no decision recorded,
+  payments made against a contract that had ended and no renewal covers, and
+  billing above the value the contract was signed for. As much care went into
+  what it must *not* report — the contract that was properly renewed, the final
+  invoice inside a 45-day trailing window, a currency that cannot be compared to
+  the contract's — because a report that flags every well-managed contract is
+  read once. Nothing is estimated, currencies are never summed, and each finding
+  names the invoice and the date rather than offering a modelled total.
 - **Accounts that close when somebody leaves.** Accounts arrived here three ways
   — an administrator typing them in, Google sign-in, OIDC auto-provision — and
   left by none. When somebody resigned their account stayed open until a person

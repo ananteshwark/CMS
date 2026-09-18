@@ -602,6 +602,96 @@ class PaymentScheduleItem(Base):
     contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
 
 
+class ClaimStatus(str, enum.Enum):
+    """Where a service-credit stands.
+
+    CLAIMABLE is the state that costs money: the credit was earned and nobody
+    has asked for it. EXPIRED is the same credit after its claim window closed —
+    kept separate because one is still recoverable and the other is the loss
+    this feature exists to make visible.
+    """
+    NONE = "NONE"
+    CLAIMABLE = "CLAIMABLE"
+    CLAIMED = "CLAIMED"
+    WAIVED = "WAIVED"
+    EXPIRED = "EXPIRED"
+
+
+class ServiceLevel(Base):
+    """One measurable commitment a contract makes, and what it costs to miss it (R14).
+
+    The register knew a contract promised 99.5% uptime only as a sentence in the
+    text. That is enough to search and not enough to act: nobody could say
+    whether the promise was kept, and the credit due when it was not went
+    unclaimed because no number anywhere said it was owed.
+    """
+    __tablename__ = "service_levels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    metric: Mapped[str] = mapped_column(String(60), default="uptime_pct")
+    unit: Mapped[str] = mapped_column(String(20), default="%")
+    target: Mapped[float] = mapped_column(Float)
+    # "at_least" for uptime, "at_most" for a response time. Without it, a
+    # four-hour response target would read as a breach whenever it was met.
+    direction: Mapped[str] = mapped_column(String(10), default="at_least")
+    period: Mapped[str] = mapped_column(String(20), default="monthly")
+    # [{"threshold": 99.0, "credit_pct": 10}, …] — the worst tier the reading
+    # falls into wins, which is how service-credit tables are written.
+    credit_tiers: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # What a percentage is a percentage *of*. A credit expressed as "5% of the
+    # monthly fee" is not money until this says what the monthly fee is.
+    period_fee: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    # Most service-credit clauses require the claim within N days of the period
+    # closing. Miss it and the money is gone, which makes this the field that
+    # turns a report into a deadline.
+    claim_window_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_generated: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
+
+
+class ServiceLevelReading(Base):
+    """What the vendor actually delivered in one period, and what that earned.
+
+    The verdict and the credit are *stored*, not recomputed on read. A service
+    credit is a claim against a counterparty: it has to be the number that was
+    calculated when the period closed, not one that quietly changes because
+    somebody corrected the tier table afterwards.
+    """
+    __tablename__ = "service_level_readings"
+    __table_args__ = (UniqueConstraint("service_level_id", "period_start"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    service_level_id: Mapped[int] = mapped_column(ForeignKey("service_levels.id"), index=True)
+    period_start: Mapped[date] = mapped_column(Date, index=True)
+    period_end: Mapped[date] = mapped_column(Date)
+    value: Mapped[float] = mapped_column(Float)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    met: Mapped[bool] = mapped_column(Boolean, default=True)
+    credit_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    credit_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    claim_status: Mapped[ClaimStatus] = mapped_column(
+        Enum(ClaimStatus), default=ClaimStatus.NONE, index=True)
+    claim_by: Mapped[date | None] = mapped_column(Date, nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    claim_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    waived_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    service_level: Mapped["ServiceLevel"] = relationship(foreign_keys=[service_level_id])
+
+
 class CustomFieldDef(Base):
     """An admin-defined custom field for contracts (G7). Applies to all contract
     types, or only to a specific type. Values are stored on Contract.custom_fields

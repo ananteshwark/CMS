@@ -44,6 +44,7 @@ from .api import (
     requests_api,
     rules_api,
     saved_filters_api,
+    service_levels_api,
     settings_api,
     tasks_api,
     tags_api,
@@ -305,6 +306,8 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (approval_action_api.router, None),
     (ai_governance_api.router, "ai_governance"),
     (portfolio_api.router, "portfolio"),
+    (service_levels_api.router, None),
+    (service_levels_api.report_router, "leakage"),
 ]
 
 for router, page_key in ROUTER_PAGES:

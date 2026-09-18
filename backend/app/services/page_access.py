@@ -44,6 +44,7 @@ PAGES: list[dict] = [
     {"key": "vendors", "label": "Vendors"},
     {"key": "rules", "label": "Reminder Rules"},
     {"key": "portfolio", "label": "Portfolio Intelligence"},
+    {"key": "leakage", "label": "Value Leakage"},
     {"key": "reports", "label": "Reports"},
     {"key": "ai_governance", "label": "AI Governance"},
     {"key": "report_builder", "label": "Report Builder"},
@@ -73,6 +74,10 @@ DEFAULT_ACCESS: dict[str, list[str]] = {
     # Report definitions shape what leadership sees — keep authoring of them tighter.
     "report_builder": ["ADMIN", "VALIDATOR", "LEGAL", "APPROVER"],
     "portfolio": _ALL,
+    # Every finding here names a contract's money, and the page already filters
+    # by what the reader may see — so the page itself is open and the records
+    # behind it are not.
+    "leakage": _ALL,
     "ai_governance": _AUTHOR,
     "audit": _ADMIN, "retention": _ADMIN, "settings": _ADMIN,
 }

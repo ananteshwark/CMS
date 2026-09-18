@@ -6,6 +6,7 @@ import { confirmDialog } from '../confirm'
 import { StartContractModal } from '../components/StartContractOptions'
 import ContractAccess from '../components/ContractAccess'
 import ContractHierarchy from '../components/ContractHierarchy'
+import ServiceLevels from '../components/ServiceLevels'
 
 // PDF.js is by far the largest thing on this page and only matters once
 // someone opens the original file, so it is fetched at that moment rather
@@ -1283,6 +1284,8 @@ export default function ContractDetail() {
       {/* Above the access panel: where a contract sits is something every
           reader needs, while who may read it is an administrator's concern. */}
       <ContractHierarchy srNo={srNo} canEdit={canValidate} />
+
+      <ServiceLevels srNo={srNo} canEdit={canValidate} />
 
       {(isAdmin || isLegal) && <ContractAccess srNo={srNo} onChange={load} />}
 

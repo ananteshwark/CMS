@@ -41,6 +41,7 @@ const Obligations = lazy(() => import('./pages/Obligations'))
 const ReportBuilder = lazy(() => import('./pages/ReportBuilder'))
 const AiGovernance = lazy(() => import('./pages/AiGovernance'))
 const Portfolio = lazy(() => import('./pages/Portfolio'))
+const Leakage = lazy(() => import('./pages/Leakage'))
 const Audit = lazy(() => import('./pages/Audit'))
 const MyAccount = lazy(() => import('./pages/MyAccount'))
 const Retention = lazy(() => import('./pages/Retention'))
@@ -117,6 +118,7 @@ export default function App() {
           <Route path="/report-builder" element={<ReportBuilder />} />
           <Route path="/ai-governance" element={<AiGovernance />} />
           <Route path="/portfolio" element={<Portfolio />} />
+          <Route path="/leakage" element={<Leakage />} />
           <Route path="/audit" element={<Audit />} />
           <Route path="/retention" element={<Retention />} />
           <Route path="/settings" element={<SettingsPage />} />
