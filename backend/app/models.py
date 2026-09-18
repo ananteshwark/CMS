@@ -644,12 +644,19 @@ class FxRate(Base):
 
 
 class ApiToken(Base):
-    """A hashed API token for the documented read-only REST API (G17). The raw
-    token is shown once at creation; only its SHA-256 hash is stored."""
+    """A hashed API token for the documented REST API. The raw token is shown
+    once at creation; only its SHA-256 hash is stored.
+
+    `scopes` decides what it may do (R8). It defaults to read-only, and a token
+    created before scopes existed has none recorded — both are treated as read,
+    so adding writes cannot retrospectively grant them to a token somebody
+    issued for reporting two years ago.
+    """
     __tablename__ = "api_tokens"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    scopes: Mapped[list | None] = mapped_column(JSON, nullable=True)
     prefix: Mapped[str] = mapped_column(String(16), index=True)   # first chars, for display/lookup
     token_hash: Mapped[str] = mapped_column(String(128), index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -696,6 +703,29 @@ class ContractAccessGrant(Base):
 
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
     granted_by: Mapped["User | None"] = relationship(foreign_keys=[granted_by_id])
+
+
+class ApiIdempotencyKey(Base):
+    """One remembered write, so a retry does not act twice (R8).
+
+    An integration that times out cannot tell whether its request arrived. Left
+    to itself it retries, and without this that means two contract requests, or
+    a milestone closed twice. The stored response is replayed instead, so the
+    caller sees exactly what the first attempt returned.
+    """
+    __tablename__ = "api_idempotency_keys"
+    __table_args__ = (UniqueConstraint("token_id", "key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("api_tokens.id"), index=True)
+    key: Mapped[str] = mapped_column(String(128), index=True)
+    endpoint: Mapped[str] = mapped_column(String(160))
+    # Hash of the request body. The same key with a *different* body is a
+    # client bug, and replaying the first response would hide it.
+    request_hash: Mapped[str] = mapped_column(String(64))
+    response_json: Mapped[str] = mapped_column(Text)
+    status_code: Mapped[int] = mapped_column(Integer, default=200)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ContractRecipient(Base):

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
 import LetterheadSettings from '../components/LetterheadSettings'
@@ -1989,6 +1989,29 @@ function FxRatesAdmin() {
   )
 }
 
+/**
+ * The write scopes, each with the sentence that says what it actually permits.
+ *
+ * An administrator issuing a token is deciding how much of the register an
+ * outside system can change, and "write:obligations" on its own does not tell
+ * them that — so the description is shown beside the box, not behind a tooltip.
+ */
+function ScopePicker({ options, selected, onToggle }) {
+  return (
+    <div style={{ display: 'grid', gap: 4 }}>
+      {options.map((s) => (
+        <label key={s.scope} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={selected.includes(s.scope)}
+                 onChange={() => onToggle(s.scope)} />
+          <span>
+            <code>{s.scope}</code> <span className="hint">— {s.description}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
 function ApiTokensAdmin() {
   const [tokens, setTokens] = useState([])
   const [name, setName] = useState('')
@@ -1996,16 +2019,45 @@ function ApiTokensAdmin() {
   const [newToken, setNewToken] = useState(null)   // raw token shown once
   const [catalog, setCatalog] = useState(null)
   const [error, setError] = useState(null)
+  // The scope list comes from the API rather than being written out here, so a
+  // scope added to the server cannot go missing from the form that grants it.
+  const [scopeCatalog, setScopeCatalog] = useState([])
+  const [newScopes, setNewScopes] = useState([])
+  const [editing, setEditing] = useState(null)     // token id whose scopes are open
+  const [draftScopes, setDraftScopes] = useState([])
 
   const load = () => api.get('/api-tokens').then(setTokens).catch(() => {})
   useEffect(() => { load() }, [])
+  useEffect(() => {
+    let cancelled = false
+    api.get('/api-tokens/scopes')
+      .then((rows) => { if (!cancelled) setScopeCatalog(rows) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  // `read` is granted to every token and cannot be taken away, so it is shown
+  // as a fact rather than offered as a choice.
+  const grantable = scopeCatalog.filter((s) => !s.always)
+  const toggle = (list, scope) => (
+    list.includes(scope) ? list.filter((s) => s !== scope) : [...list, scope]
+  )
 
   async function create() {
     if (!name.trim()) return
     setError(null)
     try {
-      const t = await api.post('/api-tokens', { name: name.trim(), expires_on: expires || null })
-      setNewToken(t.token); setName(''); setExpires(''); load()
+      const t = await api.post('/api-tokens', {
+        name: name.trim(), expires_on: expires || null, scopes: newScopes,
+      })
+      setNewToken(t.token); setName(''); setExpires(''); setNewScopes([]); load()
+    } catch (e) { setError(e.message) }
+  }
+  async function saveScopes(id) {
+    setError(null)
+    try {
+      await api.put(`/api-tokens/${id}/scopes`, { scopes: draftScopes })
+      setEditing(null); load()
     } catch (e) { setError(e.message) }
   }
   async function revoke(id) {
@@ -2022,11 +2074,18 @@ function ApiTokensAdmin() {
 
   return (
     <div className="card">
-      <h3>API tokens <span className="hint">— read-only REST API (G17)</span></h3>
+      <h3>API tokens <span className="hint">— documented REST API (G17)</span></h3>
       {error && <div className="error">{error}</div>}
       <p className="hint">
-        Tokens authenticate the documented read-only API under <code>/api/v1</code> (contracts, obligations, event catalog).
+        Tokens authenticate the documented API under <code>/api/v1</code> (contracts, obligations, event catalog).
         Send the token in an <code>X-API-Key</code> header. The token is shown once at creation.
+      </p>
+      <p className="hint">
+        Every token can read. A token can only write what you tick below, and a
+        token created before scopes existed can read only — adding an endpoint
+        never widens a token that is already in use. Writes accept an
+        <code> Idempotency-Key</code> header so a caller that retries a timed-out
+        request does not create the same record twice.
       </p>
       {newToken && (
         <div className="success" style={{ wordBreak: 'break-all' }}>
@@ -2036,22 +2095,44 @@ function ApiTokensAdmin() {
       )}
       {tokens.length > 0 && (
         <table className="grid">
-          <thead><tr><th>Name</th><th>Prefix</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Prefix</th><th>Can do</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {tokens.map((t) => (
-              <tr key={t.id}>
-                <td>{t.name}</td>
-                <td className="hint">{t.prefix}…</td>
-                <td className="hint">{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</td>
-                <td className="hint">{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : '—'}</td>
-                <td>{t.active ? <span className="badge VALIDATED">active</span> : <span className="badge REJECTED">revoked</span>}</td>
-                <td>
-                  <div className="toolbar" style={{ margin: 0 }}>
-                    {t.active && <button className="secondary" onClick={() => revoke(t.id)}>Revoke</button>}
-                    <button className="danger" onClick={() => remove(t.id)}>×</button>
-                  </div>
-                </td>
-              </tr>
+              <Fragment key={t.id}>
+                <tr>
+                  <td>{t.name}</td>
+                  <td className="hint">{t.prefix}…</td>
+                  <td className="hint">
+                    {(t.scopes || ['read']).filter((s) => s !== 'read').length === 0
+                      ? 'read only'
+                      : (t.scopes || []).filter((s) => s !== 'read').join(', ')}
+                  </td>
+                  <td className="hint">{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</td>
+                  <td className="hint">{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : '—'}</td>
+                  <td>{t.active ? <span className="badge VALIDATED">active</span> : <span className="badge REJECTED">revoked</span>}</td>
+                  <td>
+                    <div className="toolbar" style={{ margin: 0 }}>
+                      <button className="secondary" onClick={() => {
+                        setEditing(editing === t.id ? null : t.id)
+                        setDraftScopes((t.scopes || []).filter((s) => s !== 'read'))
+                      }}>{editing === t.id ? 'Cancel' : 'Scopes'}</button>
+                      {t.active && <button className="secondary" onClick={() => revoke(t.id)}>Revoke</button>}
+                      <button className="danger" onClick={() => remove(t.id)}>×</button>
+                    </div>
+                  </td>
+                </tr>
+                {editing === t.id && (
+                  <tr>
+                    <td colSpan={7}>
+                      <ScopePicker options={grantable} selected={draftScopes}
+                                   onToggle={(s) => setDraftScopes(toggle(draftScopes, s))} />
+                      <button style={{ marginTop: 6 }} onClick={() => saveScopes(t.id)}>
+                        Save scopes for {t.name}
+                      </button>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -2063,6 +2144,13 @@ function ApiTokensAdmin() {
         <span className="spacer" />
         <button className="secondary" onClick={showCatalog}>Event catalog</button>
       </div>
+      {grantable.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <div className="hint">What the new token may write (it can always read):</div>
+          <ScopePicker options={grantable} selected={newScopes}
+                       onToggle={(s) => setNewScopes(toggle(newScopes, s))} />
+        </div>
+      )}
       {catalog && (
         <p className="hint" style={{ marginTop: 6 }}>
           {catalog === 'need-token' ? 'Create a token first, then call GET /api/v1/events/catalog with the X-API-Key header.' : catalog}

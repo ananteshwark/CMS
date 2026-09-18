@@ -145,6 +145,38 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   filename — which the sender controls — is reduced to a safe basename. Each
   attachment is imported exactly once, keyed on Message-ID, with a content hash
   fallback for the scanners and fax gateways that omit it.
+- **An API that can be written to, not only read.** Integration ran one way: an
+  ERP or purchasing system could see the register but could not raise a contract
+  request, attach a signed copy or close a milestone. Cloud SaaS connectors are
+  rightly out of scope for an air-gapped install, which makes the open API the
+  *only* integration route — and half of it was missing. Four writes now exist
+  (`POST /api/v1/contract-requests`, `POST /api/v1/contracts/{sr_no}/documents`,
+  `PATCH /api/v1/obligations/{id}`, `POST /api/v1/contracts/{sr_no}/notes`), and
+  two things had to be right before offering them.
+
+  *A token gains nothing retrospectively.* Each write names the scope it needs,
+  an administrator ticks scopes when issuing a token (or changes them later, and
+  the change is audited with what it was), and **an absent scope list reads as
+  read-only**. Every token issued before scopes existed has no list recorded, and
+  the other reading — "no restriction, so allow everything" — would have handed
+  write access to every integration in the field on the day this shipped,
+  including the reporting token somebody created two years ago and forgot.
+
+  *A retry does not act twice.* An integration whose request times out cannot
+  tell whether it arrived, so it retries; without protection that is a second
+  contract request or a milestone closed twice. Writes honour an
+  `Idempotency-Key` header, storing the key in the same transaction as the write
+  it describes so the two cannot come apart. The same key with a *different* body
+  is refused with 409 rather than replayed — that is a client bug, and replaying
+  would hide it while silently dropping the second write. Keys are scoped per
+  token, so two integrations both counting from 1 do not replay each other.
+
+  Writes are attributed in the audit log to the token by name with **no user
+  id**: nobody signed in, and putting a person's name against something they did
+  not do is the one thing an audit trail must never do. Record-level security
+  applies to writes exactly as it does to reads — a token is not a person, so it
+  has the open tier only, and a write against a classified contract is refused
+  with 404 rather than 403.
 - **Signing a contract without leaving the building.** The air-gapped claim used
   to hold for the whole lifecycle except the one step that makes a contract
   binding: signature went to DocuSign's cloud. Selecting **Digital Signature
@@ -462,3 +494,32 @@ run of the daily check against an in-memory DB).
 Interactive docs at `http://localhost:8000/docs` (OpenAPI). All endpoints are
 under `/api` and JWT-protected; role checks: Admin (configuration), Validator
 (queue + edits), Viewer (read-only).
+
+### Integration API (`/api/v1`)
+
+Authenticated by an API token in an `X-API-Key` header, issued under Admin
+Settings → API tokens. `GET /api/v1/scopes` tells a caller what its own token
+holds, so a refusal can be diagnosed without asking an administrator.
+
+| Endpoint | Scope |
+| --- | --- |
+| `GET /contracts`, `/contracts/{sr_no}`, `/obligations`, `/events/catalog` | `read` |
+| `POST /contract-requests` | `write:requests` |
+| `POST /contracts/{sr_no}/documents` (multipart) | `write:documents` |
+| `PATCH /obligations/{id}` | `write:obligations` |
+| `POST /contracts/{sr_no}/notes` | `write:notes` |
+
+Every token holds `read`; write scopes are granted explicitly and a token with
+none is read-only. JSON writes accept an `Idempotency-Key` header and replay the
+first response for a repeat of the same request:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/contract-requests \
+  -H "X-API-Key: cms_…" -H "Idempotency-Key: po-44817" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Radiology reporting SOW", "counterparty_name": "Acme", "priority": "high"}'
+```
+
+The document upload is deliberately not key-idempotent: a file is not a JSON
+body to fingerprint, and a document that arrives twice is visible in the
+attachment list and removable, unlike a state change that happened twice.

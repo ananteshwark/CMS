@@ -122,6 +122,9 @@ _ADD_COLUMNS = [
     ("contracts", "document_verified_at", "TIMESTAMP"),
     # Master-agreement hierarchy (R7).
     ("contracts", "parent_sr_no", "INTEGER"),
+    # API token scopes (R8). NULL on every existing token, which reads as
+    # read-only — adding writes must not grant them to tokens already issued.
+    ("api_tokens", "scopes", "JSON"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.
