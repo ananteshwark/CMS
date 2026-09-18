@@ -826,6 +826,117 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
+        <h3>Directory sync (LDAP / Active Directory)</h3>
+        <p className="hint">
+          Accounts could be created three ways here and closed none, so somebody
+          who left kept working access until a person remembered to switch it off
+          — and because local password login always remains available, disabling
+          them in Active Directory did not close this door. Point this at the
+          directory the organisation already runs and leavers are closed here too.
+        </p>
+        <p className="hint">
+          Nothing is ever deleted, only closed: a user is referenced by the
+          contracts they validated and every audit entry they wrote. Accounts the
+          directory has never matched — the break-glass administrator, a service
+          account — are reported and left alone.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div>
+            <label htmlFor="dir-enabled">Directory sync</label>
+            <select id="dir-enabled" value={values.directory_enabled} onChange={set('directory_enabled')}>
+              <option value="false">Off</option><option value="true">On</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="dir-uri">Server</label>
+            <input id="dir-uri" value={values.directory_server_uri || ''} onChange={set('directory_server_uri')}
+                   placeholder="ldaps://dc01.internal:636" />
+          </div>
+          <div>
+            <label htmlFor="dir-bind">Bind DN <span className="hint">(read-only service account)</span></label>
+            <input id="dir-bind" value={values.directory_bind_dn || ''} onChange={set('directory_bind_dn')}
+                   placeholder="CN=svc-cms,OU=Service,DC=example,DC=com" />
+          </div>
+          <div>
+            <label htmlFor="dir-pass">Bind password</label>
+            <input id="dir-pass" type="password" autoComplete="new-password"
+                   value={values.directory_bind_password || ''} onChange={set('directory_bind_password')} />
+          </div>
+          <div>
+            <label htmlFor="dir-base">Search base</label>
+            <input id="dir-base" value={values.directory_base_dn || ''} onChange={set('directory_base_dn')}
+                   placeholder="OU=Staff,DC=example,DC=com" />
+          </div>
+          <div>
+            <label htmlFor="dir-filter">User filter</label>
+            <input id="dir-filter" value={values.directory_user_filter || ''} onChange={set('directory_user_filter')}
+                   placeholder="(&(objectClass=user)(objectCategory=person))" />
+          </div>
+          <div>
+            <label htmlFor="dir-mail">Email attribute</label>
+            <input id="dir-mail" value={values.directory_attr_email || ''} onChange={set('directory_attr_email')} placeholder="mail" />
+          </div>
+          <div>
+            <label htmlFor="dir-name">Name attribute</label>
+            <input id="dir-name" value={values.directory_attr_name || ''} onChange={set('directory_attr_name')} placeholder="displayName" />
+          </div>
+          <div>
+            <label htmlFor="dir-dept">Department attribute</label>
+            <input id="dir-dept" value={values.directory_attr_department || ''} onChange={set('directory_attr_department')} placeholder="department" />
+          </div>
+          <div>
+            <label htmlFor="dir-groups">Groups attribute</label>
+            <input id="dir-groups" value={values.directory_attr_groups || ''} onChange={set('directory_attr_groups')} placeholder="memberOf" />
+          </div>
+          <div>
+            <label htmlFor="dir-role">Default role</label>
+            <select id="dir-role" value={values.directory_default_role} onChange={set('directory_default_role')}>
+              {['REQUESTER', 'VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="dir-deprov">People no longer in the directory</label>
+            <select id="dir-deprov" value={values.directory_deprovision} onChange={set('directory_deprovision')}>
+              <option value="disable">Close their account</option>
+              <option value="report">Only report them</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="dir-ceiling">Stop if a run would close more than</label>
+            <input id="dir-ceiling" type="number" min="0" max="100"
+                   value={values.directory_max_disable_percent || ''}
+                   onChange={set('directory_max_disable_percent')} />
+            <span className="hint">% of directory accounts. 0 turns the guard off.</span>
+          </div>
+          <div>
+            <label htmlFor="dir-nightly">Run every night</label>
+            <select id="dir-nightly" value={values.directory_sync_enabled} onChange={set('directory_sync_enabled')}>
+              <option value="false">Off</option><option value="true">On</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="dir-time">At</label>
+            <input id="dir-time" type="time" value={values.directory_sync_time || ''} onChange={set('directory_sync_time')} />
+          </div>
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <label htmlFor="dir-map">Group → role mapping <span className="hint">(JSON; the first matching group wins)</span></label>
+          <textarea id="dir-map" rows={4} value={values.directory_group_map || ''}
+                    onChange={set('directory_group_map')}
+                    placeholder='[{"group": "CN=CMS-Admins,OU=Groups,DC=example,DC=com", "role": "ADMIN"}]' />
+          <p className="hint">
+            A group cannot be mapped to Super Admin: whoever administers the
+            directory groups would otherwise be able to take the top of this
+            application by editing a membership.
+          </p>
+        </div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save directory settings</button></div>
+      </div>
+
+      <DirectorySync />
+      <AccessReview />
+
+      <div className="card">
         <h3>Mailbox monitoring</h3>
         <p className="hint">
           Watches a mailbox for contract attachments and runs them through the same
@@ -1985,6 +2096,187 @@ function FxRatesAdmin() {
         <input type="number" step="0.0001" placeholder={`Rate → ${base}`} value={form.rate_to_base} onChange={(e) => setForm({ ...form, rate_to_base: e.target.value })} style={{ maxWidth: 140 }} />
         <button disabled={!form.currency.trim() || !form.rate_to_base} onClick={upsert}>Set rate</button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Test, then plan, then run — in that order, with the plan on the screen first.
+ *
+ * The first sync against a real directory is where the search base turns out to
+ * be one OU too high, and the difference between meeting that as a list of
+ * names and meeting it as a queue of people who cannot sign in is the whole
+ * value of this panel. Nothing here submits a plan: the server recomputes it,
+ * so what the browser is showing can only ever be out of date, never wrong.
+ */
+function DirectorySync() {
+  const [status, setStatus] = useState(null)
+  const [tested, setTested] = useState(null)
+  const [plan, setPlan] = useState(null)
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState(null)
+
+  const load = useCallback(() => {
+    api.get('/directory/status').then(setStatus).catch(() => {})
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    api.get('/directory/status')
+      .then((d) => { if (!cancelled) setStatus(d) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  async function run(what, fn) {
+    setError(null); setBusy(what)
+    try { return await fn() } catch (e) { setError(e.message); return null } finally { setBusy(null) }
+  }
+
+  const test = () => run('test', async () => { setTested(await api.post('/directory/test')) })
+  const preview = () => run('plan', async () => { setPlan(await api.get('/directory/plan')) })
+  const sync = () => run('sync', async () => {
+    const ok = await confirmDialog({
+      title: 'Run the directory sync?',
+      message: plan
+        ? `${plan.create.length} accounts will be created and `
+          + `${plan.disable.length} closed. Accounts are closed, never deleted.`
+        : 'This will create, update and close accounts to match the directory. '
+          + 'Preview it first if you have not already.',
+      confirmText: 'Run sync',
+    })
+    if (!ok) return
+    await api.post('/directory/sync')
+    setPlan(null)
+    load()
+  })
+
+  if (!status) return null
+  const last = status.last_sync
+
+  return (
+    <div className="card">
+      <h3>Run the directory sync</h3>
+      {error && <div className="error">{error}</div>}
+      {!status.configured && (
+        <p className="hint">No directory server is configured yet — fill in the panel above first.</p>
+      )}
+      <div className="toolbar" style={{ margin: '6px 0' }}>
+        <button className="secondary" disabled={busy !== null} onClick={test}>
+          {busy === 'test' ? 'Checking…' : 'Test connection'}
+        </button>
+        <button className="secondary" disabled={busy !== null} onClick={preview}>
+          {busy === 'plan' ? 'Working out…' : 'Preview changes'}
+        </button>
+        <button disabled={busy !== null || !status.enabled} onClick={sync}>
+          {busy === 'sync' ? 'Running…' : 'Run sync now'}
+        </button>
+      </div>
+
+      {tested && (
+        <div className={tested.ok ? 'success' : 'error'}>{tested.message}</div>
+      )}
+
+      {plan && (
+        <div style={{ marginTop: 10 }}>
+          {plan.blocked && <div className="error">{plan.blocked}</div>}
+          <p className="hint">
+            The directory returned {plan.directory_count} people; {plan.governed_count} accounts
+            here are governed by it.
+          </p>
+          <PlanList title="Would be created" rows={plan.create}
+                    render={(r) => `${r.email} — ${r.name} (${r.role})`} />
+          <PlanList title="Would be updated" rows={plan.update}
+                    render={(r) => `${r.email} — ${Object.keys(r.changes).join(', ')}`} />
+          <PlanList
+            title={plan.deprovision === 'disable' ? 'Would be closed' : 'Leavers (reported only)'}
+            rows={plan.disable} render={(r) => `${r.email} — ${r.why}`} />
+          <PlanList title="Protected from closure" rows={plan.protected}
+                    render={(r) => `${r.email} — ${r.reason}`} />
+          <PlanList title="In the directory but closed here (left closed)"
+                    rows={plan.closed_locally} render={(r) => r.email} />
+          <PlanList title="No directory governs these — never closed by a sync"
+                    rows={plan.unmanaged} render={(r) => `${r.email} (${r.role})`} />
+        </div>
+      )}
+
+      {last && (
+        <p className="hint" style={{ marginTop: 10 }}>
+          Last run {new Date(last.at).toLocaleString()}: {last.ok ? last.message : `did not run — ${last.message}`}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function PlanList({ title, rows, render }) {
+  if (!rows || rows.length === 0) return null
+  return (
+    <div style={{ marginTop: 8 }}>
+      <strong>{title} ({rows.length})</strong>
+      <ul style={{ margin: '4px 0 0 18px' }}>
+        {rows.map((r, i) => <li key={r.email || i}>{render(r)}</li>)}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * The annual "who can get into this system, and should they still" question.
+ *
+ * Assembling it by hand from three screens is slow enough that it gets done
+ * once a year and stale enough that it is wrong by February. The counts here
+ * are the ones a reviewer actually chases; the export is the artifact they were
+ * asked for.
+ */
+function AccessReview() {
+  const [summary, setSummary] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/directory/access-review')
+      .then((d) => { if (!cancelled) setSummary(d.summary) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  if (!summary) return error ? <div className="card"><div className="error">{error}</div></div> : null
+
+  return (
+    <div className="card">
+      <h3>Access review</h3>
+      <p className="hint">
+        Everyone and everything that can reach this system, in one list — people
+        and API tokens together, because a token that can write is a way in
+        exactly as a dormant administrator account is.
+      </p>
+      <table className="grid">
+        <tbody>
+          <tr><th style={{ width: 280 }}>Accounts</th><td>{summary.active_users} open of {summary.users}</td></tr>
+          <tr><th>Administrators</th><td>{summary.privileged}</td></tr>
+          <tr>
+            <th>Unused for {summary.dormant_days} days or never</th>
+            <td>{summary.dormant}</td>
+          </tr>
+          <tr><th>Without a second factor</th><td>{summary.without_second_factor}</td></tr>
+          <tr>
+            <th>Governed by no directory</th>
+            <td>{summary.unmanaged} <span className="hint">— nobody&rsquo;s leaving process will close these</span></td>
+          </tr>
+          <tr>
+            <th>API tokens</th>
+            <td>{summary.api_tokens}, of which {summary.writing_tokens} can write</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="toolbar" style={{ marginTop: 8 }}>
+        <button onClick={() => api
+          .download('/directory/access-review.csv', 'access-review.csv')
+          .catch((e) => setError(e.message))}>
+          Export the full list (CSV)
+        </button>
+      </div>
+      <p className="hint">The export is recorded in the audit log.</p>
     </div>
   )
 }

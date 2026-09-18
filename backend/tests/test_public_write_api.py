@@ -17,6 +17,7 @@ including the case that matters most: the same key with a *different* body is a
 client bug and must be refused rather than quietly replayed.
 """
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -61,8 +62,6 @@ def contract(session, tag):
     yield sr
     session.query(ContractNote).filter(ContractNote.contract_id == sr).delete()
     session.query(ContractMilestone).filter(ContractMilestone.contract_id == sr).delete()
-    session.query(AuditLog).filter(AuditLog.entity_type == "contract",
-                                   AuditLog.entity_id == sr).delete()
     session.query(Contract).filter(Contract.sr_no == sr).delete()
     session.commit()
 
@@ -84,13 +83,17 @@ def issue(client, admin_headers, session):
 
     yield _issue
 
+    # Revoked and soft-deleted the way the screen does it. The audit rows these
+    # wrote are left alone: each one is a link in the tamper-evident chain (R12),
+    # and removing one from the middle breaks every later verification.
     for token_id in made:
         from app.models import ApiIdempotencyKey
         session.query(ApiIdempotencyKey).filter(
             ApiIdempotencyKey.token_id == token_id).delete()
-        session.query(AuditLog).filter(AuditLog.entity_type == "api_token",
-                                       AuditLog.entity_id == token_id).delete()
-        session.query(ApiToken).filter(ApiToken.id == token_id).delete()
+        token = session.get(ApiToken, token_id)
+        if token is not None:
+            token.active = False
+            token.deleted_at = datetime.now(timezone.utc)
         session.commit()
 
 
@@ -259,9 +262,11 @@ class TestAdminGrantsScopes:
                              json={"scopes": ["write:requests"]})
             assert res.status_code in (401, 403)
         finally:
+            # Retired rather than removed: the audit rows it wrote are chain
+            # links, and Postgres holds a foreign key from the log to the actor.
             user = session.query(User).filter(User.email == email).first()
-            session.query(AuditLog).filter(AuditLog.user_id == user.id).delete()
-            session.delete(user)
+            user.deleted_at = datetime.now(timezone.utc)
+            user.is_active = False
             session.commit()
 
     def test_the_admin_screen_reads_the_scope_list_from_the_api(self, client, admin_headers):
@@ -568,8 +573,6 @@ class TestWritesRespectRecordAccess:
         yield sr
         session.query(ContractNote).filter(ContractNote.contract_id == sr).delete()
         session.query(ContractMilestone).filter(ContractMilestone.contract_id == sr).delete()
-        session.query(AuditLog).filter(AuditLog.entity_type == "contract",
-                                       AuditLog.entity_id == sr).delete()
         session.query(Contract).filter(Contract.sr_no == sr).delete()
         session.commit()
 
@@ -636,9 +639,6 @@ class TestAuditAttribution:
             )
             assert len(entries) == 1 and entries[0].user_id is None
         finally:
-            session.query(AuditLog).filter(
-                AuditLog.entity_type == "contract_request",
-                AuditLog.entity_id == made.json()["id"]).delete()
             session.query(ContractRequest).filter(
                 ContractRequest.id == made.json()["id"]).delete()
             session.commit()

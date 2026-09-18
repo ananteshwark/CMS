@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 _scheduler: BackgroundScheduler | None = None
 _JOB_ID = "daily-reminder-check"
 _DIGEST_JOB_ID = "scheduled-digest"
+_DIRECTORY_JOB_ID = "directory-sync"
 
 
 def _job():
@@ -42,6 +43,31 @@ def _digest_job():
         log.exception("Scheduled digest run failed")
     finally:
         db.close()
+
+
+def _directory_job():
+    """Nightly directory sync (R9).
+
+    Runs on the leader process only, like every other job here. Its own guards
+    decide whether to act: a sync that is switched off, unreachable or would
+    close too many accounts records why and changes nothing, so a failure
+    overnight leaves the register exactly as it was.
+    """
+    from .directory import run_scheduled
+    try:
+        run_scheduled()
+    except Exception:
+        log.exception("Directory sync job failed")
+
+
+def _directory_trigger(tz) -> CronTrigger:
+    db = SessionLocal()
+    try:
+        raw = get_setting(db, "directory_sync_time")
+    finally:
+        db.close()
+    hour, minute = _parse_hhmm(raw, (2, 30))
+    return CronTrigger(hour=hour, minute=minute, timezone=tz)
 
 
 def _parse_hhmm(raw: str, default: tuple[int, int]) -> tuple[int, int]:
@@ -87,6 +113,7 @@ def start_scheduler() -> BackgroundScheduler:
     hour, minute = _run_time()
     _scheduler.add_job(_job, CronTrigger(hour=hour, minute=minute, timezone=tz), id=_JOB_ID)
     _scheduler.add_job(_digest_job, _digest_trigger(tz), id=_DIGEST_JOB_ID)
+    _scheduler.add_job(_directory_job, _directory_trigger(tz), id=_DIRECTORY_JOB_ID)
     _scheduler.start()
     log.info("Reminder scheduler started (daily at %02d:%02d %s)", hour, minute, settings.TIMEZONE)
     return _scheduler
@@ -110,12 +137,22 @@ def reschedule_digest():
     log.info("Digest schedule updated")
 
 
+def reschedule_directory():
+    """Apply an admin change to the nightly directory-sync time."""
+    if _scheduler is None:
+        return
+    _scheduler.reschedule_job(_DIRECTORY_JOB_ID,
+                              trigger=_directory_trigger(ZoneInfo(settings.TIMEZONE)))
+    log.info("Directory sync schedule updated")
+
+
 def jobs_status() -> list[dict]:
     """Next-run time (ISO, app timezone) for each scheduled job, for the
     admin System Status panel. Empty when the scheduler isn't running."""
     if _scheduler is None:
         return []
-    labels = {_JOB_ID: "Daily reminder check", _DIGEST_JOB_ID: "Scheduled digest"}
+    labels = {_JOB_ID: "Daily reminder check", _DIGEST_JOB_ID: "Scheduled digest",
+              _DIRECTORY_JOB_ID: "Directory sync"}
     out = []
     for job in _scheduler.get_jobs():
         nxt = job.next_run_time

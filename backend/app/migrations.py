@@ -125,6 +125,12 @@ _ADD_COLUMNS = [
     # API token scopes (R8). NULL on every existing token, which reads as
     # read-only — adding writes must not grant them to tokens already issued.
     ("api_tokens", "scopes", "JSON"),
+    # Directory sync and deprovisioning (R9). NULL directory_dn means the
+    # account is not governed by the directory, which is the safe reading for
+    # every account that exists before the first sync runs.
+    ("users", "directory_dn", "VARCHAR(512)"),
+    ("users", "directory_synced_at", "TIMESTAMP"),
+    ("users", "last_login_at", "TIMESTAMP"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

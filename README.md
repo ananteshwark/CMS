@@ -145,6 +145,37 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   filename — which the sender controls — is reduced to a safe basename. Each
   attachment is imported exactly once, keyed on Message-ID, with a content hash
   fallback for the scanners and fax gateways that omit it.
+- **Accounts that close when somebody leaves.** Accounts arrived here three ways
+  — an administrator typing them in, Google sign-in, OIDC auto-provision — and
+  left by none. When somebody resigned their account stayed open until a person
+  remembered to switch it off, and because local password login always remains
+  available, disabling them in Active Directory did not close this door. On an
+  air-gapped box that *is* the control: there is no cloud IdP session to revoke.
+
+  Directory sync (LDAP/AD, over the internal network) now matches the register of
+  accounts against the directory and proposes a set of changes. The dangerous
+  part of that is the fix itself, so five decisions shape it. **Nothing is
+  deleted, only closed** — a user is referenced by the contracts they validated
+  and every audit row they wrote, and a closure is reversible. **Only governed
+  accounts are deprovisioned**: an account becomes governed the first time it
+  matches a directory entry, so the break-glass administrator and the service
+  account are reported as unmanaged and never touched. **An empty result does
+  nothing at all**, because "no users found" is a wrong base DN far more often
+  than a company with no staff. **A run that would close more than a set share of
+  accounts stops and asks.** And **the directory cannot grant or remove Super
+  Admin**, or whoever administers the AD groups would own this application.
+
+  The panel runs test → preview → sync in that order, and the preview is a list
+  of names; the server recomputes the plan when you press Run, so the browser can
+  never hand back an edited one. An account closed by a sync stops working at
+  once rather than when its token expires, because every request re-checks it.
+  `ldap3` is an optional dependency, imported only when this is switched on.
+
+  Alongside it, an **access review export**: every person and every API token in
+  one CSV, with the flags a reviewer actually chases — dormant for 90 days or
+  never used, privileged, no second factor, governed by no directory, a token
+  that can write, a token with no expiry. One table rather than three, because a
+  separate export is the one that gets skimmed. The export is itself audited.
 - **An API that can be written to, not only read.** Integration ran one way: an
   ERP or purchasing system could see the register but could not raise a contract
   request, attach a signed copy or close a milestone. Cloud SaaS connectors are

@@ -80,6 +80,9 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
     if {"digest_frequency", "digest_day_of_week", "digest_time"} & set(payload.values):
         from ..services.scheduler import reschedule_digest
         reschedule_digest()
+    if "directory_sync_time" in payload.values:
+        from ..services.scheduler import reschedule_directory
+        reschedule_directory()
     return all_settings(db)
 
 

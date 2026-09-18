@@ -19,6 +19,7 @@ SECRET_KEYS = {
     "dsc_certificate_b64", "dsc_certificate_password", "dsc_token_pin",
     "mailbox_password",
     "oidc_client_secret",
+    "directory_bind_password",
 }
 
 # Internal runtime state stored in AppSetting but NOT admin-editable — kept out
@@ -35,6 +36,8 @@ INTERNAL_KEYS = {
     "master_currencies", "master_business_units",
     # Snapshot of ingestion switches before a "pause all" (internal state).
     "ingestion_prepause",
+    # Result of the last directory sync (R9), written by the run itself.
+    "directory_last_sync",
 }
 
 DEFAULTS = {
@@ -251,6 +254,33 @@ DEFAULTS = {
     "oidc_allowed_domain": "",           # optional email-domain allowlist
     "oidc_auto_provision": "false",      # create unknown users on first login
     "oidc_default_role": "VIEWER",
+    # Directory sync and deprovisioning (R9). Accounts were created by three
+    # routes and removed by none, so a leaver kept working access until somebody
+    # remembered. These point at the internal LDAP/AD the organisation already
+    # runs; nothing here reaches the internet.
+    "directory_enabled": "false",
+    "directory_server_uri": "",           # ldaps://dc01.internal:636
+    "directory_bind_dn": "",              # read-only service account
+    "directory_bind_password": "",        # write-only secret (masked on read)
+    "directory_base_dn": "",              # OU=Staff,DC=example,DC=com
+    "directory_user_filter": "(&(objectClass=user)(objectCategory=person))",
+    "directory_attr_email": "mail",
+    "directory_attr_name": "displayName",
+    "directory_attr_department": "department",
+    "directory_attr_groups": "memberOf",
+    # group DN → CMS role, as JSON. First match wins, read in listed order.
+    "directory_group_map": "[]",
+    "directory_default_role": "VIEWER",
+    # Accounts the directory no longer lists: "disable" closes them, "report"
+    # only names them. Never "delete" — a user is referenced by the contracts
+    # they validated and by every audit row they wrote.
+    "directory_deprovision": "disable",
+    # A run that would close more than this share of the governed accounts stops
+    # and asks. A wrong base DN otherwise locks everybody out of a box with no
+    # password reset and no network. 0 turns the guard off.
+    "directory_max_disable_percent": "20",
+    "directory_sync_enabled": "false",    # nightly run
+    "directory_sync_time": "02:30",
 }
 
 # Per-feature prompt/model override keys (I3). Registered here so the settings

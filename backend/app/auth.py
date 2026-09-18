@@ -134,10 +134,35 @@ def _cookie_security() -> dict:
     }
 
 
+def _record_login(user: User) -> None:
+    """Note that a session was issued for this account (R9).
+
+    Done here rather than in each sign-in endpoint because this is the one place
+    a session begins — password, second factor, Google and OIDC all end up
+    calling it, and a sign-in route added later cannot forget to. An access
+    review then has a real answer for "when was this account last used", which
+    is what separates a working account from one nobody has touched since 2023.
+
+    A failure to record it never refuses a valid login: the stamp is reporting,
+    and losing a day of it is not worth locking somebody out over.
+    """
+    from sqlalchemy.orm import object_session
+
+    db = object_session(user)
+    if db is None:
+        return
+    try:
+        user.last_login_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def set_session_cookies(response: Response, user: User) -> str:
     """Start (or renew) a cookie session. Returns the token, for callers that
     also hand it back in the body during the transition."""
     token = create_token(user)
+    _record_login(user)
     max_age = settings.JWT_EXPIRY_MINUTES * 60
     security = _cookie_security()
     response.set_cookie(SESSION_COOKIE, token, httponly=True, max_age=max_age, **security)

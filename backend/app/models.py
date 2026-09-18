@@ -119,6 +119,17 @@ class User(Base):
     # 30-second step, so without this one read over a shoulder can be replayed.
     mfa_last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Directory sync (R9). `directory_dn` is set the first time the account is
+    # matched to a directory entry, and it is what makes the account *governed*:
+    # only governed accounts are ever deprovisioned by a sync, so turning sync on
+    # cannot close the local break-glass administrator. The DN rather than the
+    # email because people are renamed and remarried and the DN survives it.
+    directory_dn: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
+    directory_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When a session was last issued for this account. An access review needs to
+    # separate "in use" from "opened once in 2023 and forgotten", and the second
+    # is the account an attacker wants.
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
