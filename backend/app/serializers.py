@@ -131,6 +131,9 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "derived_fields": c.derived_fields or [],
         "learned_fields": c.learned_fields or [],
         "confidence": c.confidence or {},
+        # The master agreement this contract sits under (R7), so a list row can
+        # show that an SOW is not a standalone commitment.
+        "parent_sr_no": c.parent_sr_no,
         "renews_contract_id": c.renews_contract_id,
         "thread_id": c.thread_id,
         "group_id": c.group_id,

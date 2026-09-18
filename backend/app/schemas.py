@@ -360,3 +360,8 @@ class MfaDisable(BaseModel):
     factor using only the first."""
     password: str
     code: str
+
+
+class ParentIn(BaseModel):
+    """Put a contract under a master agreement (R7)."""
+    parent_sr_no: int

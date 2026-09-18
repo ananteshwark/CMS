@@ -115,6 +115,20 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Archived files stay on disk and in the ingestion log, and a validator can
   **Process anyway** when the check got it wrong. Turn the gate off entirely with
   `require_signed_documents`.
+- **Master agreements and what sits under them.** The register had renewal
+  chains — time-successive, this year's contract replacing last year's — and
+  amendments as attachments, but no way to say one contract *operates under*
+  another. An SOW can now sit under its MSA, and two things follow. Terms flow
+  down: an SOW rarely restates the master's payment terms or notice period, so
+  those are resolved from the master **at read time and labelled as inherited**,
+  rather than copied at link time — a copy goes stale the moment the master is
+  amended, silently, which is the worst way for a contract term to be wrong.
+  And exposure rolls up: a master's real commitment is its own value plus
+  everything beneath it, which is what makes "our total exposure to this vendor"
+  answerable. Currencies are reported separately and never summed, because this
+  install has no FX rate and one number mixing rupees and dollars is worse than
+  two honest ones. Loops and excessive nesting are refused with a reason; a
+  child the reader may not open appears in neither the list nor the roll-up.
 - **Contracts that arrive by email.** There were two ingestion sources — a
   watched folder and Google Drive — and executed contracts arrive as email
   attachments almost everywhere, so somebody was saving them to a folder by

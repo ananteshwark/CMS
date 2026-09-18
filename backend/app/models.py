@@ -418,6 +418,13 @@ class Contract(Base):
     # Who is responsible for validating/owning this contract
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
 
+    # Master-agreement hierarchy (R7): an SOW or work order points at the MSA it
+    # sits under. Distinct from the renewal chain below, which is time-successive
+    # — this is containment, and it is what lets an SOW inherit the master's
+    # terms and a vendor's total exposure roll up.
+    parent_sr_no: Mapped[int | None] = mapped_column(
+        ForeignKey("contracts.sr_no"), nullable=True, index=True)
+
     # Renewal chain: renewals point at the contract they renew; thread_id groups the chain
     renews_contract_id: Mapped[int | None] = mapped_column(
         ForeignKey("contracts.sr_no"), nullable=True

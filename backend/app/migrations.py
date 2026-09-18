@@ -120,6 +120,8 @@ _ADD_COLUMNS = [
     # served can be checked against what was stored.
     ("contracts", "document_sha256", "VARCHAR(64)"),
     ("contracts", "document_verified_at", "TIMESTAMP"),
+    # Master-agreement hierarchy (R7).
+    ("contracts", "parent_sr_no", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

@@ -42,6 +42,7 @@ from ..schemas import (
     LinkDocument,
     MilestoneIn,
     MilestoneUpdate,
+    ParentIn,
     NoteIn,
     RecipientsUpdate,
     RejectRequest,
@@ -2287,3 +2288,53 @@ def contract_integrity(sr_no: int, db: Session = Depends(get_db),
         "verified_at": (contract.document_verified_at.isoformat()
                         if contract.document_verified_at else None),
     }
+
+
+# ---------------------------------------------------------------------------
+# Master-agreement hierarchy (R7)
+# ---------------------------------------------------------------------------
+
+@router.get("/{sr_no}/hierarchy")
+def contract_hierarchy(sr_no: int, db: Session = Depends(get_db),
+                       user: User = Depends(require_viewer)):
+    """Where this contract sits: what it is under, what is under it, which of
+    its terms come from the master, and what the whole branch commits."""
+    from ..services import hierarchy
+    contract = _get_contract(db, sr_no, user)
+    return hierarchy.summary(db, contract, user)
+
+
+@router.put("/{sr_no}/parent")
+def set_contract_parent(sr_no: int, payload: ParentIn, db: Session = Depends(get_db),
+                        user: User = Depends(require_validator)):
+    """Put this contract under a master agreement, or move it to another one."""
+    from ..services import hierarchy
+    contract = _get_contract_for_write(db, sr_no, user)
+    parent = _get_contract(db, payload.parent_sr_no, user)
+    previous = contract.parent_sr_no
+    try:
+        hierarchy.link(db, contract, parent)
+    except hierarchy.HierarchyError as exc:
+        raise HTTPException(400, str(exc))
+    log_action(db, "contract", sr_no, "SET_PARENT", user_id=user.id, field="parent_sr_no",
+               old_value=previous, new_value=parent.sr_no)
+    db.commit()
+    return hierarchy.summary(db, contract, user)
+
+
+@router.delete("/{sr_no}/parent")
+def clear_contract_parent(sr_no: int, db: Session = Depends(get_db),
+                          user: User = Depends(require_validator)):
+    """Detach this contract from its master agreement. It keeps its own terms —
+    anything it was inheriting simply becomes blank, which is the honest
+    outcome rather than silently freezing a copy of the master's."""
+    from ..services import hierarchy
+    contract = _get_contract_for_write(db, sr_no, user)
+    if contract.parent_sr_no is None:
+        raise HTTPException(400, "This contract does not sit under another one.")
+    previous = contract.parent_sr_no
+    hierarchy.unlink(db, contract)
+    log_action(db, "contract", sr_no, "CLEAR_PARENT", user_id=user.id,
+               field="parent_sr_no", old_value=previous, new_value=None)
+    db.commit()
+    return hierarchy.summary(db, contract, user)

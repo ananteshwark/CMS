@@ -5,6 +5,7 @@ import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
 import { StartContractModal } from '../components/StartContractOptions'
 import ContractAccess from '../components/ContractAccess'
+import ContractHierarchy from '../components/ContractHierarchy'
 
 // PDF.js is by far the largest thing on this page and only matters once
 // someone opens the original file, so it is fetched at that moment rather
@@ -1279,6 +1280,10 @@ export default function ContractDetail() {
       {/* Below the audit table: classification is an administrative act, and
           putting it beside the register fields invites someone to change it
           while editing the contract's data. */}
+      {/* Above the access panel: where a contract sits is something every
+          reader needs, while who may read it is an administrator's concern. */}
+      <ContractHierarchy srNo={srNo} canEdit={canValidate} />
+
       {(isAdmin || isLegal) && <ContractAccess srNo={srNo} onChange={load} />}
 
       {starting && (
