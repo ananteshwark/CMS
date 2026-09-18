@@ -115,6 +115,22 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Archived files stay on disk and in the ingestion log, and a validator can
   **Process anyway** when the check got it wrong. Turn the gate off entirely with
   `require_signed_documents`.
+- **Contracts that arrive by email.** There were two ingestion sources — a
+  watched folder and Google Drive — and executed contracts arrive as email
+  attachments almost everywhere, so somebody was saving them to a folder by
+  hand. That is exactly the manual step the pipeline exists to remove, and the
+  point at which contracts go missing. A monitored mailbox (IMAP, so an internal
+  Exchange server works) now feeds attachments into the same pipeline, recording
+  **who sent it and under what subject** against each file — "where did this
+  contract come from" is the first question asked about one nobody recognises.
+
+  An email address is an open door in a way a watched folder is not: anyone who
+  knows it can put a file in front of the extraction pipeline. So there is a
+  sender allowlist (a full address, or a domain as `@example.com`), attachments
+  are filtered by extension and size before anything is written to disk, and the
+  filename — which the sender controls — is reduced to a safe basename. Each
+  attachment is imported exactly once, keyed on Message-ID, with a content hash
+  fallback for the scanners and fax gateways that omit it.
 - **Signing a contract without leaving the building.** The air-gapped claim used
   to hold for the whole lifecycle except the one step that makes a contract
   binding: signature went to DocuSign's cloud. Selecting **Digital Signature

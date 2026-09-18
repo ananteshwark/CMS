@@ -1,6 +1,7 @@
 """Holds references to long-lived background services (watcher, scheduler)."""
 watcher_instance = None
 gdrive_watcher_instance = None
+mailbox_watcher_instance = None
 
 # The APScheduler instance, when this worker is the background leader (R4).
 scheduler_instance = None

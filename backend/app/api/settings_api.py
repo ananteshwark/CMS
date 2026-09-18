@@ -63,6 +63,14 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), user
         & set(payload.values)
     ):
         runtime.gdrive_watcher_instance.restart()
+    if runtime.mailbox_watcher_instance is not None and (
+        {"mailbox_enabled", "mailbox_host", "mailbox_port", "mailbox_ssl",
+         "mailbox_starttls", "mailbox_username", "mailbox_password", "mailbox_folder",
+         "mailbox_poll_seconds", "mailbox_staging_dir", "mailbox_allowed_senders",
+         "mailbox_max_attachment_mb", "supported_extensions"}
+        & set(payload.values)
+    ):
+        runtime.mailbox_watcher_instance.restart()
     if "extraction_enabled" in payload.values:
         from ..services.extraction_worker import set_extraction_enabled
         set_extraction_enabled(payload.values["extraction_enabled"] != "false")
@@ -123,6 +131,7 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
     scheduled jobs (reminders, digest) will next fire."""
     from .. import runtime
     from ..services.gdrive import last_poll as gdrive_last_poll
+    from ..services.mailbox import last_poll as mailbox_last_poll
     from ..services.scheduler import jobs_status
 
     watcher = runtime.watcher_instance
@@ -162,6 +171,14 @@ def system_status(db: Session = Depends(get_db), _: User = Depends(require_admin
             "last_poll": gdrive_last_poll(),
             "configured": bool(get_setting(db, "gdrive_credentials_json")
                                and get_setting(db, "gdrive_folder_ids").strip()),
+        },
+        "mailbox": {
+            "enabled": get_setting(db, "mailbox_enabled") == "true",
+            "running": bool(runtime.mailbox_watcher_instance is not None
+                            and runtime.mailbox_watcher_instance.running()),
+            "last_poll": mailbox_last_poll(),
+            "configured": bool(get_setting(db, "mailbox_host")
+                               and get_setting(db, "mailbox_username")),
         },
         "digest": {
             "enabled": get_setting(db, "digest_enabled") == "true",
@@ -284,6 +301,16 @@ def event_webhook_test(db: Session = Depends(get_db), _: User = Depends(require_
     except Exception as exc:
         raise HTTPException(400, f"Delivery failed: {exc}")
     return {"ok": True, "signed": bool(secret)}
+
+
+@router.post("/mailbox/poll-now")
+def mailbox_poll_now(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Poll the mailbox now and report what happened — per-message counts plus
+    actionable errors, so a zero-import poll explains itself."""
+    from ..services.extraction_worker import extraction_queue
+    from ..services.mailbox import MailboxWatcher
+
+    return MailboxWatcher(extraction_queue).poll_report(manual=True)
 
 
 @router.post("/gdrive/poll-now")

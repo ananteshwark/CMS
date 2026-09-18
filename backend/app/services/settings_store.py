@@ -17,6 +17,7 @@ SECRET_KEYS = {
     "event_webhook_url", "event_webhook_secret",
     "docusign_private_key", "docusign_webhook_secret",
     "dsc_certificate_b64", "dsc_certificate_password", "dsc_token_pin",
+    "mailbox_password",
     "oidc_client_secret",
 }
 
@@ -150,6 +151,23 @@ DEFAULTS = {
     "gdrive_credentials_json": "",        # service-account JSON (write-only secret)
     "gdrive_poll_seconds": "300",
     "gdrive_staging_dir": settings.GDRIVE_STAGING,
+    # Mailbox ingestion (R6). Executed contracts arrive as email attachments
+    # almost everywhere, and somebody was saving them to a folder by hand.
+    "mailbox_enabled": "false",
+    "mailbox_host": "",
+    "mailbox_port": "993",
+    "mailbox_ssl": "true",
+    "mailbox_starttls": "false",
+    "mailbox_username": "",
+    "mailbox_password": "",                # write-only secret
+    "mailbox_folder": "INBOX",
+    "mailbox_poll_seconds": "300",
+    "mailbox_staging_dir": "./mail_staging",
+    # Who may deposit contracts by email. Blank accepts anyone who knows the
+    # address, which is an open door onto the extraction pipeline; an entry is
+    # a full address or a domain written as @example.com.
+    "mailbox_allowed_senders": "",
+    "mailbox_max_attachment_mb": "25",
     # E-signature (Module E). Provider: 'mock' (default) | 'docusign'.
     "esign_provider": "mock",
     "docusign_base_url": "https://demo.docusign.net",

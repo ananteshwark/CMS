@@ -140,6 +140,7 @@ async def lifespan(app: FastAPI):
     def start_background() -> None:
         from .services.extraction_worker import extraction_queue, start_worker
         from .services.gdrive import GoogleDriveWatcher
+        from .services.mailbox import MailboxWatcher
         from .services.scheduler import start_scheduler
         from .services.watcher import FolderWatcher
 
@@ -148,6 +149,8 @@ async def lifespan(app: FastAPI):
         runtime.watcher_instance.start()
         runtime.gdrive_watcher_instance = GoogleDriveWatcher(extraction_queue)
         runtime.gdrive_watcher_instance.start()
+        runtime.mailbox_watcher_instance = MailboxWatcher(extraction_queue)
+        runtime.mailbox_watcher_instance.start()
         runtime.scheduler_instance = start_scheduler()
 
     def stop_background() -> None:
@@ -157,6 +160,9 @@ async def lifespan(app: FastAPI):
         if runtime.gdrive_watcher_instance is not None:
             runtime.gdrive_watcher_instance.stop()
             runtime.gdrive_watcher_instance = None
+        if runtime.mailbox_watcher_instance is not None:
+            runtime.mailbox_watcher_instance.stop()
+            runtime.mailbox_watcher_instance = None
         if runtime.scheduler_instance is not None:
             from .services.scheduler import stop_scheduler
             stop_scheduler()

@@ -30,6 +30,19 @@ function driveHealth(gdrive) {
   return `Last poll ${stamp} — ${last.message}`
 }
 
+// One line describing what the mailbox poller last did, for the same reason the
+// Drive one has it: "Enabled" alone cannot distinguish a working poller from one
+// whose password changed three weeks ago.
+function mailboxHealth(mailbox) {
+  if (!mailbox.enabled) return 'Disabled'
+  if (!mailbox.configured) return 'Not configured — add a server and username'
+  const last = mailbox.last_poll
+  if (!last) return 'No poll has completed yet'
+  const when = new Date(last.at)
+  const stamp = Number.isNaN(when.getTime()) ? last.at : when.toLocaleString()
+  return `Last poll ${stamp} — ${last.message}`
+}
+
 // Admin Settings is split into tabs so each configuration area is uncluttered.
 const SETTINGS_TABS = [
   ['general', 'General'],
@@ -333,6 +346,7 @@ export default function SettingsPage() {
   const [aiTest, setAiTest] = useState(null)     // result of the last provider probe
   const [aiTesting, setAiTesting] = useState(false)
   const [systemStatus, setSystemStatus] = useState(null)
+  const [mailReport, setMailReport] = useState(null)
   const [driveReport, setDriveReport] = useState(null)
   const [tags, setTags] = useState([])
   const [newTag, setNewTag] = useState({ name: '', color: '' })
@@ -377,6 +391,16 @@ export default function SettingsPage() {
     try {
       setValues(await api.put('/settings', { values }))
       setMessage('Settings saved — watcher/scheduler updated live')
+    } catch (e) { setError(e.message) }
+  }
+
+  async function pollMailboxNow() {
+    setError(null); setMessage(null); setMailReport(null)
+    try {
+      const res = await api.post('/settings/mailbox/poll-now')
+      setMailReport(res)
+      if (res.ok) setMessage(res.message); else setError(res.message)
+      api.get('/settings/system-status').then(setSystemStatus).catch(() => {})
     } catch (e) { setError(e.message) }
   }
 
@@ -799,6 +823,103 @@ export default function SettingsPage() {
           </div>
         </div>
         <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save SSO settings</button></div>
+      </div>
+
+      <div className="card">
+        <h3>Mailbox monitoring</h3>
+        <p className="hint">
+          Watches a mailbox for contract attachments and runs them through the same
+          pipeline as the watched folders — executed contracts arrive by email almost
+          everywhere, and saving them to a folder by hand is where they go missing.
+          Who sent it and under what subject is recorded against each file.
+        </p>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label htmlFor="mb-enabled">Mailbox monitoring</label>
+            <select id="mb-enabled" value={values.mailbox_enabled} onChange={set('mailbox_enabled')}>
+              <option value="false">Disabled</option><option value="true">Enabled</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="mb-host">IMAP server</label>
+            <input id="mb-host" value={values.mailbox_host} onChange={set('mailbox_host')}
+              placeholder="mail.example.com" />
+          </div>
+          <div>
+            <label htmlFor="mb-port">Port</label>
+            <input id="mb-port" type="number" value={values.mailbox_port} onChange={set('mailbox_port')} />
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label htmlFor="mb-ssl">Connection</label>
+            <select id="mb-ssl" value={values.mailbox_ssl} onChange={set('mailbox_ssl')}>
+              <option value="true">SSL/TLS (usually port 993)</option>
+              <option value="false">Plain, or STARTTLS (usually port 143)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="mb-user">Username</label>
+            <input id="mb-user" value={values.mailbox_username} onChange={set('mailbox_username')}
+              placeholder="contracts@example.com" autoComplete="off" />
+          </div>
+          <div>
+            <label htmlFor="mb-pass">Password</label>
+            <input id="mb-pass" type="password" value={values.mailbox_password}
+              onChange={set('mailbox_password')} autoComplete="off" />
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+          <div>
+            <label htmlFor="mb-folder">Folder</label>
+            <input id="mb-folder" value={values.mailbox_folder} onChange={set('mailbox_folder')}
+              placeholder="INBOX" />
+          </div>
+          <div>
+            <label htmlFor="mb-interval">Poll interval (seconds, min 30)</label>
+            <input id="mb-interval" type="number" min="30" step="30"
+              value={values.mailbox_poll_seconds} onChange={set('mailbox_poll_seconds')} />
+          </div>
+          <div>
+            <label htmlFor="mb-max">Largest attachment (MB)</label>
+            <input id="mb-max" type="number" min="1" value={values.mailbox_max_attachment_mb}
+              onChange={set('mailbox_max_attachment_mb')} />
+          </div>
+        </div>
+        <label htmlFor="mb-senders">Accept contracts from — one address or @domain per line</label>
+        <textarea id="mb-senders" rows={2} value={values.mailbox_allowed_senders}
+          onChange={set('mailbox_allowed_senders')} placeholder={'@example.com\ndeals@vendor.com'} />
+        <p className="hint">
+          Leave blank to accept from anyone who knows the address — which is an open
+          door onto the extraction pipeline. A domain entry admits everyone at that
+          domain, which is usually the rule you want.
+        </p>
+        {systemStatus?.mailbox && (
+          <p className="hint" style={{ marginTop: 6 }}>
+            <strong>Status:</strong> {mailboxHealth(systemStatus.mailbox)}
+          </p>
+        )}
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button onClick={saveSettings}>Save mailbox settings</button>
+          <button className="secondary" onClick={pollMailboxNow}>Poll mailbox now</button>
+        </div>
+        {mailReport && (
+          <div className="card" style={{ marginTop: 10, background: mailReport.ok ? '#f2f8f2' : '#fff6f4', borderColor: mailReport.ok ? '#bfe0bf' : '#f2c4bb' }}>
+            <div className="toolbar" style={{ margin: 0 }}>
+              <strong>Poll result</strong>
+              <span className="hint">
+                imported {mailReport.imported} from {mailReport.messages} unread message(s)
+                {mailReport.skipped_sender ? ` · ${mailReport.skipped_sender} refused on the sender list` : ''}
+              </span>
+            </div>
+            <p style={{ margin: '6px 0 0' }}>{mailReport.message}</p>
+            {(mailReport.skipped || []).length > 0 && (
+              <ul className="hint" style={{ marginTop: 6 }}>
+                {mailReport.skipped.slice(0, 8).map((s, i) => <li key={i}>{s}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="card">

@@ -7,6 +7,14 @@ import { usePersistedState, clearPersisted } from '../usePersistedState'
 const STATUSES = ['', 'QUEUED', 'EXTRACTING', 'EXTRACTED', 'PENDING_VALIDATION', 'VALIDATED', 'DUPLICATE', 'ARCHIVED', 'FAILED']
 const K = 'cms_filters_ingestion'
 
+// Where a file came from. A source missing from here reads as "Local", which
+// is wrong and hides the provenance — so every source belongs in this map.
+const SOURCE_LABELS = {
+  LOCAL: 'Local',
+  GDRIVE: 'Google Drive',
+  MAIL: 'Email',
+}
+
 export default function IngestionLog() {
   const { canValidate } = useAuth()
   const [searchParams] = useSearchParams()
@@ -94,7 +102,7 @@ export default function IngestionLog() {
           {data.items.map((f) => (
             <tr key={f.id}>
               <td title={f.path}>{f.filename}<div className="hint">{(f.size_bytes / 1024).toFixed(0)} KB · {f.sha256.slice(0, 10)}…</div></td>
-              <td><span className="badge">{f.source === 'GDRIVE' ? 'Google Drive' : 'Local'}</span></td>
+              <td><span className="badge">{SOURCE_LABELS[f.source] || 'Local'}</span></td>
               <td>{f.subfolder}</td>
               <td><span className={`badge ${f.status}`}>{f.status}</span></td>
               <td>
