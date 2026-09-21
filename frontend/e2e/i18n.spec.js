@@ -87,12 +87,20 @@ test.describe('language', () => {
     '/obligations', '/validation', '/contracts', '/', '/tasks', '/requests',
     '/duplicates', '/audit', '/retention', '/vendors', '/ingestion',
     '/leakage', '/contracts/import', '/account', '/reports', '/portfolio',
+    '/vendors/1',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
     // Headings and column headers only. The cells hold contract data — vendor
     // names, services, file names — which is whatever was typed into them and
     // is not ours to translate.
+    //
+    // A record page's own title is the exception: /vendors/1 heads itself with
+    // the counterparty's name, which is data that happens to sit in an h2.
+    // Those carry data-i18n="data" in the markup and are skipped here. It is
+    // an attribute rather than a list of paths on purpose — the exemption
+    // lives on the one heading it applies to, where a reviewer meets it, and
+    // exempting a whole page would hide every real regression on it.
     await login(page)
     await page.locator('#locale-switcher').selectOption('hi')
     const found = []
@@ -101,7 +109,9 @@ test.describe('language', () => {
       await page.waitForLoadState('networkidle')
       const words = await page.evaluate(() => {
         const out = []
-        for (const el of document.querySelectorAll('.main h2, .main h3, .main th')) {
+        const ours = ':not([data-i18n="data"])'
+        const selector = ['h2', 'h3', 'th'].map((tag) => `.main ${tag}${ours}`).join(', ')
+        for (const el of document.querySelectorAll(selector)) {
           const hit = (el.textContent || '').match(/[A-Za-z]{2,}/g)
           if (hit) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
         }

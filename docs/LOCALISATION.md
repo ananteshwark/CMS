@@ -10,8 +10,9 @@ notifications and the account box, which is what every reader meets first), the
 dashboard, the contract register, the validation queue, obligations, tasks,
 contract requests, duplicate review, the audit log, data retention, the vendor
 master, the ingestion log, value leakage, the bulk importer, My account
-(including two-factor setup and the Word add-in), Reports & Search and
-Portfolio intelligence.
+(including two-factor setup and the Word add-in), Reports & Search, Portfolio
+intelligence and the counterparty record (history, compliance vault and risk
+score).
 
 **Not yet:** Admin Settings, the record screens (contract detail, the
 validation screen) and the authoring suite. They still hold their English
@@ -118,6 +119,12 @@ The list is what makes a key the server adds later degrade into a readable
 `notice days` rather than into `attr.notice_days` on somebody's screen. Free
 text the server composed — an error message, a leakage finding's wording — is a
 different problem and is [not translated](#backend-messages-are-not-translated).
+
+**A heading that is really data says so.** `/vendors/1` heads itself with the
+counterparty's name, which belongs in an `h2` and is nobody's to translate. It
+carries `data-i18n="data"`, and the browser check below skips those. Use it on
+the heading itself and only for a value that came out of the database —
+exempting the whole page instead would hide every real regression on it.
 
 ## What is checked
 
