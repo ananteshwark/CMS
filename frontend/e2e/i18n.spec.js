@@ -83,7 +83,7 @@ test.describe('language', () => {
   // Pages whose own text has been converted. Adding a page here is the last
   // step of translating it, and the list doubles as the record of how far the
   // work has got.
-  const TRANSLATED = ['/obligations', '/validation']
+  const TRANSLATED = ['/obligations', '/validation', '/contracts']
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
     // Headings and column headers only. The cells hold contract data — vendor
@@ -106,6 +106,40 @@ test.describe('language', () => {
       if (words.length) found.push(`${path}: ${words.join(', ')}`)
     }
     expect(found, found.join(' | ')).toEqual([])
+  })
+
+  test('translating a filter does not change what it asks the server for', async ({ page }) => {
+    // The status and lifecycle filters show a translated word and send the
+    // server's own enum name. If the two ever merge, the filter still looks
+    // right and quietly returns nothing — the worst kind of failure, because
+    // an empty register reads as "no contracts match" rather than as a bug.
+    await login(page)
+    await page.locator('#locale-switcher').selectOption('hi')
+    // The register defaults its status filter to the validated view, so the
+    // page already asks for status=VALIDATED before anything is clicked. The
+    // first version of this test read that request, which is not the one the
+    // click causes — it passed with the bug in place. So: pick a status that
+    // is *not* already selected, and read the request that produces.
+    await page.goto('/contracts')
+    await page.waitForLoadState('networkidle')
+
+    const filtered = page.waitForRequest(
+      (r) => r.url().includes('/api/contracts?') && r.url().includes('status='),
+      { timeout: 10_000 },
+    )
+    await page.locator('.multiselect-btn').first().click()
+    await page.getByText('अस्वीकृत', { exact: true }).first().click()   // status.REJECTED
+
+    // It is a multi-select, so the parameter repeats — reading only the first
+    // one finds the status that was already there and never looks at the one
+    // just clicked.
+    const url = decodeURIComponent((await filtered).url())
+    const sent = [...url.matchAll(/status=([^&]*)/g)].map((m) => m[1])
+    expect(sent, 'the newly picked status never reached the request').toContain('REJECTED')
+    for (const value of sent) {
+      // Enum names only: uppercase and underscores.
+      expect(value, `sent "${value}" — the label, not the enum`).toMatch(/^[A-Z_]+$/)
+    }
   })
 
   test('no key names reach the screen', async ({ page }) => {

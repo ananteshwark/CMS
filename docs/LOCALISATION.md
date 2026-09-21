@@ -4,8 +4,8 @@ The interface can be read in more than one language. English is the source;
 Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
-**Status: the shell, the obligations page and the validation queue are
-translated; the other screens are not.** The shell is the navigation, sign-in,
+**Status: the shell, the contract register, the obligations page and the
+validation queue are translated; the other screens are not.** The shell is the navigation, sign-in,
 search, notifications and the account box — the parts every reader meets first.
 The remaining pages still hold their English inline, and
 [Translating a page](#translating-a-page) is how they get done, a page at a
@@ -85,6 +85,17 @@ wrong way.
 Leave emoji and glyphs outside the string: `{GLYPH} {t('theme.dark')}`, so
 every catalogue does not have to carry a copy of the picture.
 
+**Translate the label, never the value.** A filter, a select or a status badge
+shows a translated word and sends the server its own enum name:
+
+```jsx
+options={['VALIDATED', 'REJECTED'].map((v) => ({ value: v, label: t(`status.${v}`) }))}
+```
+
+Merging the two is the worst failure this feature has, because it does not look
+like one: the filter still reads correctly and simply returns nothing, and an
+empty register reads as "no contracts match" rather than as a bug.
+
 ## What is checked
 
 | Check | Where | Catches |
@@ -98,6 +109,7 @@ every catalogue does not have to carry a copy of the picture.
 | `<html lang>` follows the switcher | same | A screen reader pronouncing Devanagari as though it were English. |
 | Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
 | A translated page's headings and column headers stay translated | same | A page drifting back as it is edited. |
+| A translated filter still sends the server's enum, not the label | same | A filter that looks right and quietly returns nothing. |
 | No key names reach the screen | same | Anything that slipped past the above. |
 
 The last five run in a real browser because the unit tests would pass just as
