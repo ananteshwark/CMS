@@ -26,6 +26,7 @@ from .api import (
     custom_fields_api,
     dashboard_api,
     directory_api,
+    rehearsal_api,
     fx_api,
     esign_api,
     internal_entities_api,
@@ -302,6 +303,8 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (public_api.router, None),
     (api_tokens_api.router, None),
     (directory_api.router, None),
+    # Admin-only and read-only; it hangs off the reminder-rules page.
+    (rehearsal_api.router, "rules"),
     (compliance_api.router, None),
     (fx_api.router, None),
     (approval_action_api.router, None),

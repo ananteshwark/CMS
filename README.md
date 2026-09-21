@@ -629,6 +629,33 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Word the artwork is a header part with page-anchored images, which is what
   makes it repeat on every page and reach the paper's edge.
 
+## Rehearsing a reminder change
+
+The one thing an administrator cannot undo here is an email. Change a reminder
+rule mapped to a department with four hundred contracts and the next nightly
+run tells four hundred counterparties something. Everything else — a custom
+field, a template, a page permission — is on screen and reversible by changing
+it back.
+
+So the reminder rules page can rehearse. **See the next run** lists the sends
+the engine would make tonight, with the addresses they would reach; inside the
+rule editor, **See what this would send** answers the same question for the
+rule as it stands on screen, saved or not, and says which sends would start,
+which would stop, and which addresses would hear from the system for the first
+time. Nothing is sent and nothing is saved, including the proposed rule.
+
+It shares the engine rather than describing it: `reminders.due_contracts`
+decides what fires, `run_daily_check` sends those, and the rehearsal displays
+them. A preview that reimplemented the selection would agree with the real run
+right up until somebody edited one of the two copies — and the only reason to
+show a rehearsal is so it can be trusted. A test runs both and fails if they
+disagree.
+
+This is deliberately not a second copy of the database. A parallel environment
+would double the storage on an air-gapped box, need its own migrations, and
+still not answer the question actually being asked, which is always some form
+of *what goes out tonight, and to whom*.
+
 ## Localisation
 
 The interface reads in English or Hindi, switched from the sidebar and from the

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Modal from '../components/Modal'
+import ReminderRehearsal from '../components/ReminderRehearsal'
 
 const EMPTY = {
   name: '', offsets: '90, 60, 30, 15, 7, 1', periodicity_days: '', post_expiry_days: '',
@@ -16,6 +17,8 @@ export default function Rules() {
   const [log, setLog] = useState([])
   const [logStatus, setLogStatus] = useState('')
   const [editing, setEditing] = useState(null) // null | {id?, ...form}
+  const [rehearsing, setRehearsing] = useState(false)
+  const [showTonight, setShowTonight] = useState(false)
   const [error, setError] = useState(null)
   const [message, setMessage] = useState(null)
 
@@ -82,8 +85,16 @@ export default function Rules() {
       {message && <div className="success">{message}</div>}
       <div className="toolbar">
         {isAdmin && <button onClick={() => startEdit(null)}>+ New rule</button>}
+        {isAdmin && (
+          <button className="secondary" onClick={() => setShowTonight((v) => !v)}>
+            {showTonight ? 'Hide the next run' : 'See the next run'}
+          </button>
+        )}
+        {/* Next to "Run daily check now", which is the button that actually
+            sends. Looking first should be no further away than doing. */}
         {isAdmin && <button className="secondary" onClick={runNow}>Run daily check now</button>}
       </div>
+      {showTonight && <ReminderRehearsal onClose={() => setShowTonight(false)} />}
 
       <table className="grid">
         <thead>
@@ -170,8 +181,28 @@ export default function Rules() {
           </select>
           <div className="toolbar" style={{ marginTop: 14 }}>
             <button disabled={!editing.name} onClick={save}>Save rule</button>
+            <button className="secondary" onClick={() => setRehearsing((v) => !v)}>
+              {rehearsing ? 'Hide what this would send' : 'See what this would send'}
+            </button>
             <button className="secondary" onClick={() => setEditing(null)}>Cancel</button>
           </div>
+          {/* Inside the editor and above Save on purpose: the question "what
+              does this do" is asked while deciding whether to save, not after.
+              The rule passed here is the unsaved one on screen. */}
+          {rehearsing && (
+            <ReminderRehearsal rule={{
+              id: editing.id || null,
+              name: editing.name || '(proposed)',
+              offsets: String(editing.offsets || '')
+                .split(',').map((x) => parseInt(x.trim(), 10)).filter(Number.isFinite),
+              periodicity_days: editing.periodicity_days ? Number(editing.periodicity_days) : null,
+              post_expiry_days: editing.post_expiry_days ? Number(editing.post_expiry_days) : null,
+              escalation_after: editing.escalation_after ? Number(editing.escalation_after) : null,
+              escalation_email: editing.escalation_email || null,
+              channels: editing.channels,
+              department_ids: editing.department_ids,
+            }} />
+          )}
         </Modal>
       )}
 
