@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import { StartContractModal } from '../components/StartContractOptions'
 import { promptDialog } from '../confirm'
 import { useAuth } from '../auth'
@@ -19,12 +20,16 @@ const EMPTY = { title: '', counterparty_name: '', contract_type: '', department_
 const TENURES = ['6 Months', '1 Year', '2 Years', '3 Years', '5 Years']
 
 function StatusBadge({ s }) {
+  const { t } = useI18n()
   const cls = s === 'CONVERTED' ? 'VALIDATED' : s === 'REJECTED' ? 'REJECTED'
     : s === 'IN_REVIEW' ? 'warn' : 'PENDING_VALIDATION'
-  return <span className={`badge ${cls}`}>{s.replace('_', ' ').toLowerCase()}</span>
+  // The enum came out as "in review" by lower-casing it, which only works in
+  // a language where that is the phrase.
+  return <span className={`badge ${cls}`}>{t(`requestStatus.${s}`)}</span>
 }
 
 export default function ContractRequests() {
+  const { t, fmt } = useI18n()
   const navigate = useNavigate()
   const [data, setData] = useState({ requests: [], can_triage: false })
   const [departments, setDepartments] = useState([])
@@ -117,8 +122,8 @@ export default function ContractRequests() {
     try { await api.patch(`/requests/${id}`, patch); load() } catch (e) { setError(e.message) }
   }
   async function reject(id) {
-    const reason = await promptDialog('Reason for declining this request?',
-      { title: 'Decline request', confirmLabel: 'Decline', danger: true, required: true })
+    const reason = await promptDialog(t('requests.declinePrompt'),
+      { title: t('requests.declineTitle'), confirmLabel: t('requests.decline'), danger: true, required: true })
     if (reason && reason.trim()) triage(id, { status: 'REJECTED', decision_reason: reason.trim() })
   }
   // Converting silently picked a template matching the contract type. The
@@ -157,23 +162,20 @@ export default function ContractRequests() {
   return (
     <div>
       <div className="toolbar" style={{ alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>Contract Requests</h2>
+        <h2 style={{ margin: 0 }}>{t('requests.title')}</h2>
         <span className="spacer" />
         {canTriage && (
-          <select aria-label="Statuses filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">All statuses</option>
-            <option value="SUBMITTED">Submitted</option>
-            <option value="IN_REVIEW">In review</option>
-            <option value="CONVERTED">Converted</option>
-            <option value="REJECTED">Rejected</option>
+          <select aria-label={t('requests.statusFilter')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="">{t('requests.allStatuses')}</option>
+            {['SUBMITTED', 'IN_REVIEW', 'CONVERTED', 'REJECTED'].map((v) => (
+              <option key={v} value={v}>{t(`requestStatus.${v}`)}</option>
+            ))}
           </select>
         )}
-        <button onClick={() => { setForm(EMPTY); setCreating(true) }}>+ New request</button>
+        <button onClick={() => { setForm(EMPTY); setCreating(true) }}>+ {t('requests.new')}</button>
       </div>
       <p className="hint">
-        {canTriage
-          ? 'Triage incoming requests: assign, review, decline, or convert into an authoring draft.'
-          : 'Request a new contract. Legal will review and start the draft; you can track status here.'}
+        {canTriage ? t('requests.triageHint') : t('requests.requesterHint')}
       </p>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
@@ -181,8 +183,10 @@ export default function ContractRequests() {
       <table className="grid">
         <thead>
           <tr>
-            <th>Title</th>{canTriage && <th>Requested by</th>}<th>Counterparty</th><th>Type</th>
-            <th>Value</th><th>Needed by</th><th>Priority</th><th>Status</th><th></th>
+            <th>{t('requests.colTitle')}</th>{canTriage && <th>{t('requests.colRequestedBy')}</th>}
+            <th>{t('requests.colCounterparty')}</th><th>{t('requests.colType')}</th>
+            <th>{t('requests.colValue')}</th><th>{t('requests.colNeededBy')}</th>
+            <th>{t('requests.colPriority')}</th><th>{t('requests.colStatus')}</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -192,130 +196,134 @@ export default function ContractRequests() {
               {canTriage && <td>{r.requested_by_name || '—'}</td>}
               <td>{r.counterparty_name || '—'}</td>
               <td>{r.contract_type || '—'}</td>
-              <td>{r.estimated_value != null ? `${r.currency || ''} ${r.estimated_value.toLocaleString('en-IN')}` : '—'}</td>
+              <td>{r.estimated_value != null ? fmt.currency(r.estimated_value, r.currency || 'INR') : '—'}</td>
               <td>{r.needed_by || '—'}</td>
-              <td>{r.priority === 'high' ? <span className="badge warn">high</span> : r.priority}</td>
+              <td>{r.priority === 'high'
+                ? <span className="badge warn">{t('priority.high')}</span>
+                : t(`priority.${r.priority}`)}</td>
               <td><StatusBadge s={r.status} /></td>
               <td>
                 <div className="toolbar" style={{ margin: 0 }}>
-                  {r.draft_id && <button className="secondary" onClick={() => navigate(`/authoring/drafts/${r.draft_id}`)}>Open draft</button>}
+                  {r.draft_id && <button className="secondary" onClick={() => navigate(`/authoring/drafts/${r.draft_id}`)}>{t('requests.openDraft')}</button>}
                   {canTriage && r.status !== 'CONVERTED' && r.status !== 'REJECTED' && (
                     <>
-                      {r.status === 'SUBMITTED' && <button className="secondary" onClick={() => triage(r.id, { status: 'IN_REVIEW' })}>Review</button>}
-                      <button onClick={() => convert(r)}>Convert →</button>
-                      <button className="danger" onClick={() => reject(r.id)}>Decline</button>
+                      {r.status === 'SUBMITTED' && <button className="secondary" onClick={() => triage(r.id, { status: 'IN_REVIEW' })}>{t('requests.review')}</button>}
+                      <button onClick={() => convert(r)}>{t('requests.convert')}</button>
+                      <button className="danger" onClick={() => reject(r.id)}>{t('requests.decline')}</button>
                     </>
                   )}
                 </div>
-                {r.status === 'REJECTED' && r.decision_reason && <div className="hint">Declined: {r.decision_reason}</div>}
+                {r.status === 'REJECTED' && r.decision_reason && <div className="hint">{t('requests.declinedWith', { reason: r.decision_reason })}</div>}
                 {/* What the requester told us, so triage does not have to ask again. */}
                 <div className="hint" style={{ marginTop: 4 }}>
-                  {r.internal_entity && <span>Entity: {r.internal_entity} · </span>}
-                  {r.spoc_name && <span>SPOC: {r.spoc_name} · </span>}
-                  {r.tenure && <span>Tenure: {r.tenure}{r.end_date ? ` (to ${r.end_date})` : ''} · </span>}
-                  {r.phi_shared != null && <span>PHI: {r.phi_shared ? 'Yes' : 'No'} · </span>}
+                  {r.internal_entity && <span>{t('requests.entity', { value: r.internal_entity })} · </span>}
+                  {r.spoc_name && <span>{t('requests.spoc', { value: r.spoc_name })} · </span>}
+                  {r.tenure && <span>{r.end_date
+                    ? t('requests.tenureTo', { value: r.tenure, end: r.end_date })
+                    : t('requests.tenure', { value: r.tenure })} · </span>}
+                  {r.phi_shared != null && <span>{t('requests.phi', { value: r.phi_shared ? t('common.yes') : t('common.no') })} · </span>}
                   {r.template_filename && (
-                    <button className="linklike" title="Download the counterparty template attached to this request"
+                    <button className="linklike" title={t('requests.templateTitle')}
                       onClick={() => api.download(`/requests/${r.id}/template`, r.template_filename)}>
                       📎 {r.template_filename}
                     </button>
                   )}
                 </div>
-                {r.purpose && <div className="hint">Purpose: {r.purpose}</div>}
+                {r.purpose && <div className="hint">{t('requests.purpose', { value: r.purpose })}</div>}
               </td>
             </tr>
           ))}
           {data.requests.length === 0 && (
-            <tr><td colSpan={canTriage ? 9 : 8} className="hint">No requests yet.</td></tr>
+            <tr><td colSpan={canTriage ? 9 : 8} className="hint">{t('requests.empty')}</td></tr>
           )}
         </tbody>
       </table>
 
       {creating && (
         <Modal onClose={() => setCreating(false)} role="dialog" style={{ maxWidth: 560 }}>
-            <h3>Request a contract</h3>
+            <h3>{t('requests.formTitle')}</h3>
 
             {/* H3: describe it in a sentence and let the copilot fill the form. */}
             <div style={{ background: 'var(--surface-2, #f7fafc)', padding: 10, borderRadius: 6, marginBottom: 12 }}>
-              <label htmlFor="request-freetext" style={{ marginTop: 0 }}>Describe it in your own words</label>
+              <label htmlFor="request-freetext" style={{ marginTop: 0 }}>{t('requests.describeLabel')}</label>
               <div className="toolbar" style={{ margin: 0 }}>
-                <input id="request-freetext" placeholder="e.g. we urgently need an NDA with Globex Health before the pilot in March"
+                <input id="request-freetext" placeholder={t('requests.describePlaceholder')}
                   value={nlText} onChange={(e) => setNlText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); interpret() } }}
                   style={{ flex: 1 }} />
                 <button type="button" className="secondary" disabled={!nlText.trim() || interpreting}
-                  onClick={interpret}>{interpreting ? 'Reading…' : 'Fill the form'}</button>
+                  onClick={interpret}>{interpreting ? t('requests.reading') : t('requests.fillForm')}</button>
               </div>
               {hint && <p className="hint" style={{ margin: '6px 0 0' }}>{hint}</p>}
             </div>
 
-            <label htmlFor="contractrequests-what-do-you-need">What do you need? *</label>
-            <input id="contractrequests-what-do-you-need" value={form.title} onChange={set('title')} placeholder="e.g. NDA with Globex Corporation" />
+            <label htmlFor="contractrequests-what-do-you-need">{t('requests.whatDoYouNeed')}</label>
+            <input id="contractrequests-what-do-you-need" value={form.title} onChange={set('title')} placeholder={t('requests.whatPlaceholder')} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div><label htmlFor="contractrequests-counterparty">Counterparty</label><input id="contractrequests-counterparty" value={form.counterparty_name} onChange={set('counterparty_name')} placeholder="Vendor / other party" /></div>
-              <div><label htmlFor="contractrequests-contract-type">Contract type</label><input id="contractrequests-contract-type" list="req-types" value={form.contract_type} onChange={set('contract_type')} placeholder="e.g. NDA, MSA" />
+              <div><label htmlFor="contractrequests-counterparty">{t('requests.colCounterparty')}</label><input id="contractrequests-counterparty" value={form.counterparty_name} onChange={set('counterparty_name')} placeholder={t('requests.counterpartyPlaceholder')} /></div>
+              <div><label htmlFor="contractrequests-contract-type">{t('requests.contractType')}</label><input id="contractrequests-contract-type" list="req-types" value={form.contract_type} onChange={set('contract_type')} placeholder={t('requests.typePlaceholder')} />
                 <datalist id="req-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
               </div>
-              <div><label htmlFor="contractrequests-department">Department</label><select id="contractrequests-department" value={form.department_id} onChange={set('department_id')}>
+              <div><label htmlFor="contractrequests-department">{t('requests.department')}</label><select id="contractrequests-department" value={form.department_id} onChange={set('department_id')}>
                   <option value="">—</option>
                   {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
               </div>
-              <div><label htmlFor="contractrequests-estimated-value">Estimated value</label><input id="contractrequests-estimated-value" type="number" min="0" value={form.estimated_value} onChange={set('estimated_value')} /></div>
-              <div><label htmlFor="contractrequests-needed-by">Needed by</label><input id="contractrequests-needed-by" type="date" value={form.needed_by} onChange={set('needed_by')} /></div>
-              <div><label htmlFor="contractrequests-priority">Priority</label><select id="contractrequests-priority" value={form.priority} onChange={set('priority')}>{PRIORITY.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+              <div><label htmlFor="contractrequests-estimated-value">{t('requests.estimatedValue')}</label><input id="contractrequests-estimated-value" type="number" min="0" value={form.estimated_value} onChange={set('estimated_value')} /></div>
+              <div><label htmlFor="contractrequests-needed-by">{t('requests.neededBy')}</label><input id="contractrequests-needed-by" type="date" value={form.needed_by} onChange={set('needed_by')} /></div>
+              <div><label htmlFor="contractrequests-priority">{t('requests.colPriority')}</label><select id="contractrequests-priority" value={form.priority} onChange={set('priority')}>{PRIORITY.map((p) => <option key={p} value={p}>{t(`priority.${p}`)}</option>)}</select>
               </div>
-              <div><label htmlFor="contractrequests-internal-entity">Internal entity</label><select id="contractrequests-internal-entity" value={form.internal_entity} onChange={set('internal_entity')}>
-                  <option value="">— select —</option>
+              <div><label htmlFor="contractrequests-internal-entity">{t('requests.internalEntity')}</label><select id="contractrequests-internal-entity" value={form.internal_entity} onChange={set('internal_entity')}>
+                  <option value="">{t('common.select')}</option>
                   {entities.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
                 </select>
               </div>
-              <div><label htmlFor="contractrequests-phi-shared">PHI shared</label><select id="contractrequests-phi-shared" value={form.phi_shared} onChange={set('phi_shared')}>
-                  <option value="">— not set —</option>
-                  <option value="yes">Yes</option>
-                  <option value="no">No</option>
+              <div><label htmlFor="contractrequests-phi-shared">{t('requests.phiShared')}</label><select id="contractrequests-phi-shared" value={form.phi_shared} onChange={set('phi_shared')}>
+                  <option value="">{t('common.notSet')}</option>
+                  <option value="yes">{t('common.yes')}</option>
+                  <option value="no">{t('common.no')}</option>
                 </select>
               </div>
-              <div><label htmlFor="contractrequests-start-date">Start date</label><input id="contractrequests-start-date" type="date" value={form.start_date} onChange={set('start_date')} />
+              <div><label htmlFor="contractrequests-start-date">{t('requests.startDate')}</label><input id="contractrequests-start-date" type="date" value={form.start_date} onChange={set('start_date')} />
               </div>
-              <div><label htmlFor="contractrequests-tenure">Tenure</label><input id="contractrequests-tenure" list="req-tenures" value={form.tenure} onChange={set('tenure')} placeholder="e.g. 2 Years" />
+              <div><label htmlFor="contractrequests-tenure">{t('requests.tenureLabel')}</label><input id="contractrequests-tenure" list="req-tenures" value={form.tenure} onChange={set('tenure')} placeholder={t('requests.tenurePlaceholder')} />
                 <datalist id="req-tenures">{TENURES.map((t) => <option key={t} value={t} />)}</datalist>
               </div>
-              <div><label htmlFor="contractrequests-end-date">End date</label><input id="contractrequests-end-date" type="date" value={derivedEnd} onChange={set('end_date')} />
+              <div><label htmlFor="contractrequests-end-date">{t('requests.endDate')}</label><input id="contractrequests-end-date" type="date" value={derivedEnd} onChange={set('end_date')} />
                 {form.start_date && form.tenure && !form.end_date && (
-                  <span className="hint derived">calculated from start date + tenure</span>
+                  <span className="hint derived">{t('requests.derivedEnd')}</span>
                 )}
               </div>
-              <div><label htmlFor="contractrequests-user-spoc">User SPOC</label><input id="contractrequests-user-spoc" value={form.spoc_name} onChange={set('spoc_name')}
-                  placeholder={user?.name || user?.email || 'you'} />
-                <span className="hint">defaults to you if left blank</span>
+              <div><label htmlFor="contractrequests-user-spoc">{t('requests.userSpoc')}</label><input id="contractrequests-user-spoc" value={form.spoc_name} onChange={set('spoc_name')}
+                  placeholder={user?.name || user?.email || t('requests.spocPlaceholder')} />
+                <span className="hint">{t('requests.spocDefault')}</span>
               </div>
             </div>
-            <label htmlFor="contractrequests-purpose-of-engagement">Purpose of engagement</label>
+            <label htmlFor="contractrequests-purpose-of-engagement">{t('requests.purposeLabel')}</label>
             <input id="contractrequests-purpose-of-engagement" value={form.purpose} onChange={set('purpose')}
-              placeholder="What this contract is for" />
-            <label htmlFor="contractrequests-counterparty-registered-address">Counterparty registered address</label>
+              placeholder={t('requests.purposePlaceholder')} />
+            <label htmlFor="contractrequests-counterparty-registered-address">{t('requests.addressLabel')}</label>
             <textarea id="contractrequests-counterparty-registered-address" rows={3} value={form.counterparty_address} onChange={set('counterparty_address')}
-              placeholder="Registered office address as it should appear on the contract" />
-            <span className="field-label" id="counterparty-template-label">Counterparty template <span className="hint">— if they have given you their paper</span></span>
+              placeholder={t('requests.addressPlaceholder')} />
+            <span className="field-label" id="counterparty-template-label">{t('requests.templateLabel')} <span className="hint">{t('requests.templateHint')}</span></span>
             <div role="group" aria-labelledby="counterparty-template-label" className="toolbar" style={{ margin: 0 }}>
               <label className="btn secondary" style={{ margin: 0, cursor: 'pointer' }}>
-                {templateFile ? 'Choose a different file…' : '⬆ Attach Word/PDF…'}
+                {templateFile ? t('requests.chooseDifferent') : t('requests.attachFile')}
                 <input type="file" accept=".pdf,.docx" style={{ display: 'none' }}
                   onChange={(e) => setTemplateFile(e.target.files[0] || null)} />
               </label>
               {templateFile && (
                 <span className="hint">
                   {templateFile.name}{' '}
-                  <button type="button" className="linklike" onClick={() => setTemplateFile(null)}>remove</button>
+                  <button type="button" className="linklike" onClick={() => setTemplateFile(null)}>{t('requests.removeFile')}</button>
                 </span>
               )}
             </div>
-            <label htmlFor="contractrequests-details-context">Details / context</label>
-            <textarea id="contractrequests-details-context" rows={3} value={form.description} onChange={set('description')} placeholder="Key terms, background, urgency…" />
+            <label htmlFor="contractrequests-details-context">{t('requests.detailsLabel')}</label>
+            <textarea id="contractrequests-details-context" rows={3} value={form.description} onChange={set('description')} placeholder={t('requests.detailsPlaceholder')} />
             <div className="toolbar" style={{ marginTop: 12 }}>
-              <button disabled={!form.title.trim()} onClick={submit}>Submit request</button>
-              <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>
+              <button disabled={!form.title.trim()} onClick={submit}>{t('requests.submit')}</button>
+              <button className="secondary" onClick={() => setCreating(false)}>{t('action.cancel')}</button>
             </div>
         </Modal>
       )}

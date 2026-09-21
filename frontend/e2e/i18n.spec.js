@@ -83,7 +83,7 @@ test.describe('language', () => {
   // Pages whose own text has been converted. Adding a page here is the last
   // step of translating it, and the list doubles as the record of how far the
   // work has got.
-  const TRANSLATED = ['/obligations', '/validation', '/contracts', '/']
+  const TRANSLATED = ['/obligations', '/validation', '/contracts', '/', '/tasks', '/requests']
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
     // Headings and column headers only. The cells hold contract data — vendor
