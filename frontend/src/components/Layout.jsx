@@ -2,23 +2,29 @@ import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useI18n, useT } from '../i18n'
 import { cycleTheme, getTheme } from '../theme'
+import LocaleSwitcher from './LocaleSwitcher'
 import Modal from './Modal'
 import RouteAnnouncer from './RouteAnnouncer'
 
-const THEME_LABEL = { system: '🖥 System', light: '☀ Light', dark: '🌙 Dark' }
+// The glyph is a picture and the same in every language; only the word after
+// it is translated, so a catalogue never has to carry an emoji.
+const THEME_GLYPH = { system: '🖥', light: '☀', dark: '🌙' }
 
 function ThemeToggle() {
+  const t = useT()
   const [theme, setTheme] = useState(getTheme())
   return (
     <button className="secondary" style={{ marginTop: 6 }}
-      title="Switch light / dark / system theme" onClick={() => setTheme(cycleTheme())}>
-      {THEME_LABEL[theme] || 'Theme'}
+      title={t('theme.switchTitle')} onClick={() => setTheme(cycleTheme())}>
+      {THEME_GLYPH[theme]} {t(`theme.${theme}`)}
     </button>
   )
 }
 
 function GlobalSearch() {
+  const t = useT()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -29,7 +35,7 @@ function GlobalSearch() {
     const term = q.trim()
     if (term.length < 2) { setResults({ contracts: [], vendors: [] }); setOpen(false); return }
     setLoading(true); setOpen(true)
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       Promise.all([
         api.get(`/contracts?q=${encodeURIComponent(term)}&limit=6`).then((r) => r.items || []).catch(() => []),
         api.get(`/vendors?q=${encodeURIComponent(term)}`).then((r) => (Array.isArray(r) ? r : r.items || [])).catch(() => []),
@@ -38,7 +44,7 @@ function GlobalSearch() {
         setLoading(false)
       })
     }, 250)
-    return () => clearTimeout(t)
+    return () => clearTimeout(timer)
   }, [q])
 
   function go(path) { setOpen(false); setQ(''); navigate(path) }
@@ -51,17 +57,17 @@ function GlobalSearch() {
   const empty = !loading && results.contracts.length === 0 && results.vendors.length === 0
   return (
     <div className="global-search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}>
-      <input type="search" placeholder="Search contracts & vendors…" value={q}
+      <input type="search" placeholder={t('search.placeholder')} value={q}
         onChange={(e) => setQ(e.target.value)} onKeyDown={onKeyDown}
         onFocus={() => { if (q.trim().length >= 2) setOpen(true) }}
-        aria-label="Global search" />
+        aria-label={t('search.label')} />
       {open && (
         <div className="search-menu" role="listbox">
-          {loading && <p className="hint" style={{ margin: 6 }}>Searching…</p>}
-          {empty && <p className="hint" style={{ margin: 6 }}>No matches.</p>}
+          {loading && <p className="hint" style={{ margin: 6 }}>{t('search.searching')}</p>}
+          {empty && <p className="hint" style={{ margin: 6 }}>{t('search.noMatches')}</p>}
           {results.contracts.length > 0 && (
             <>
-              <div className="search-group">Contracts</div>
+              <div className="search-group">{t('search.contracts')}</div>
               {results.contracts.map((c) => (
                 <button key={`c${c.sr_no}`} className="search-item" onClick={() => go(`/contracts/${c.sr_no}`)}>
                   <strong>#{c.sr_no}</strong> {c.vendor_name || '—'}
@@ -72,17 +78,17 @@ function GlobalSearch() {
           )}
           {results.vendors.length > 0 && (
             <>
-              <div className="search-group">Vendors</div>
+              <div className="search-group">{t('search.vendors')}</div>
               {results.vendors.map((v) => (
                 <button key={`v${v.id}`} className="search-item" onClick={() => go(`/vendors/${v.id}`)}>
-                  {v.name} <span className="hint"> · {v.contract_count ?? 0} contracts</span>
+                  {v.name} <span className="hint"> · {t('search.vendorContracts', { count: v.contract_count ?? 0 })}</span>
                 </button>
               ))}
             </>
           )}
           {(results.contracts.length > 0 || results.vendors.length > 0) && (
             <button className="search-item all" onClick={() => go(`/contracts?q=${encodeURIComponent(q.trim())}`)}>
-              See all contract results for “{q.trim()}” →
+              {t('search.seeAll', { term: q.trim() })}
             </button>
           )}
         </div>
@@ -92,6 +98,7 @@ function GlobalSearch() {
 }
 
 function NotificationBell() {
+  const { t, fmt } = useI18n()
   const navigate = useNavigate()
   const [unread, setUnread] = useState(0)
   const [open, setOpen] = useState(false)
@@ -101,8 +108,8 @@ function NotificationBell() {
 
   useEffect(() => {
     refresh()
-    const t = setInterval(refresh, 60000)  // poll each minute
-    return () => clearInterval(t)
+    const timer = setInterval(refresh, 60000)  // poll each minute
+    return () => clearInterval(timer)
   }, [])
 
   function toggle() {
@@ -126,22 +133,22 @@ function NotificationBell() {
   return (
     <div className="bell">
       <button className="secondary" onClick={toggle} style={{ width: '100%' }}>
-        🔔 Notifications{unread > 0 ? ` (${unread})` : ''}
+        🔔 {unread > 0 ? t('notifications.openWithCount', { count: unread }) : t('notifications.open')}
       </button>
       {open && (
         <div className="bell-menu">
           <div className="toolbar" style={{ margin: '0 0 6px' }}>
-            <strong>Notifications</strong>
+            <strong>{t('notifications.title')}</strong>
             <span className="spacer" />
-            <button className="secondary" onClick={markAll} style={{ padding: '2px 8px' }}>Mark all read</button>
+            <button className="secondary" onClick={markAll} style={{ padding: '2px 8px' }}>{t('notifications.markAllRead')}</button>
           </div>
-          {items.length === 0 && <p className="hint">Nothing yet.</p>}
+          {items.length === 0 && <p className="hint">{t('notifications.empty')}</p>}
           {items.map((n) => (
             <button key={n.id} type="button"
               className={`as-button bell-item${n.read ? '' : ' unread'}`}
               style={{ display: 'block', width: '100%' }} onClick={() => openItem(n)}>
               <div>{n.message}</div>
-              <div className="hint" style={{ fontSize: '0.6875rem' }}>{new Date(n.created_at).toLocaleString()}</div>
+              <div className="hint" style={{ fontSize: '0.6875rem' }}>{fmt.dateTime(n.created_at)}</div>
             </button>
           ))}
         </div>
@@ -151,6 +158,7 @@ function NotificationBell() {
 }
 
 function ChangePasswordModal({ onClose }) {
+  const t = useT()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [error, setError] = useState(null)
@@ -165,23 +173,23 @@ function ChangePasswordModal({ onClose }) {
   }
 
   return (
-    <Modal onClose={onClose} label="Change my password" style={{ maxWidth: 400 }}>
-      <h3>Change my password</h3>
+    <Modal onClose={onClose} label={t('account.changeMyPassword')} style={{ maxWidth: 400 }}>
+      <h3>{t('account.changeMyPassword')}</h3>
       {done ? (
         <>
-          <div className="success">Password updated.</div>
-          <button onClick={onClose}>Close</button>
+          <div className="success">{t('account.passwordUpdated')}</div>
+          <button onClick={onClose}>{t('action.close')}</button>
         </>
       ) : (
         <>
-          <label htmlFor="layout-current-password">Current password</label>
+          <label htmlFor="layout-current-password">{t('account.currentPassword')}</label>
           <input id="layout-current-password" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-          <label htmlFor="layout-new-password-min-8">New password (min 8 characters)</label>
+          <label htmlFor="layout-new-password-min-8">{t('account.newPassword')}</label>
           <input id="layout-new-password-min-8" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
           {error && <div className="error">{error}</div>}
           <div className="toolbar" style={{ marginTop: 12 }}>
-            <button disabled={!current || next.length < 8} onClick={submit}>Update password</button>
-            <button className="secondary" onClick={onClose}>Cancel</button>
+            <button disabled={!current || next.length < 8} onClick={submit}>{t('account.updatePassword')}</button>
+            <button className="secondary" onClick={onClose}>{t('action.cancel')}</button>
           </div>
         </>
       )}
@@ -201,6 +209,7 @@ function AppVersion() {
 }
 
 export default function Layout({ children }) {
+  const t = useT()
   const { user, logout, isAdmin, canAuthor, canSeePage } = useAuth()
   const [showPw, setShowPw] = useState(false)
   const [navOpen, setNavOpen] = useState(false)  // mobile off-canvas sidebar
@@ -213,12 +222,12 @@ export default function Layout({ children }) {
           page begins with the whole navigation — fifteen links to pass before
           the content, on every page, every time. */}
       <RouteAnnouncer />
-      <a className="skip-link" href="#main">Skip to main content</a>
+      <a className="skip-link" href="#main">{t('nav.skipToContent')}</a>
       
       <div className="mobile-topbar">
-        <button className="hamburger" aria-label="Open navigation" aria-expanded={navOpen}
+        <button className="hamburger" aria-label={t('nav.open')} aria-expanded={navOpen}
           onClick={() => setNavOpen(true)}>☰</button>
-        <span className="mobile-title">Contract MS</span>
+        <span className="mobile-title">{t('app.shortName')}</span>
       </div>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside className="sidebar">
@@ -230,41 +239,42 @@ export default function Layout({ children }) {
             path is the same as the mouse path. */}
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
         <nav onClick={() => setNavOpen(false)}>
-          {show('dashboard') && <NavLink to="/" end>Dashboard</NavLink>}
-          {show('requests') && <NavLink to="/requests">Contract Requests</NavLink>}
-          {show('tasks') && <NavLink to="/tasks">My Tasks</NavLink>}
-          {show('ingestion') && <NavLink to="/ingestion">Ingestion Log</NavLink>}
-          {show('validation') && <NavLink to="/validation">Validation Queue</NavLink>}
-          {show('duplicates') && <NavLink to="/duplicates">Duplicate Review</NavLink>}
-          {show('contracts') && <NavLink to="/contracts">Contracts</NavLink>}
-          {show('repository_ai') && <NavLink to="/repository-ai">🔎 Repository AI</NavLink>}
-          {show('obligations') && <NavLink to="/obligations">Obligations</NavLink>}
-          {show('authoring', canAuthor) && <NavLink to="/authoring/new">✎ Author contract</NavLink>}
-          {show('drafts', canAuthor) && <NavLink to="/authoring/drafts">Drafting Queue</NavLink>}
-          {show('reviews', canAuthor) && <NavLink to="/reviews">Reviews</NavLink>}
-          {show('templates', canAuthor) && <NavLink to="/authoring/templates">Templates</NavLink>}
-          {show('clauses', canAuthor) && <NavLink to="/authoring/clauses">Clause Library</NavLink>}
-          {show('redline', canAuthor) && <NavLink to="/authoring/inbox">Redline Inbox</NavLink>}
-          {show('signatures', canAuthor) && <NavLink to="/authoring/signatures">Signatures</NavLink>}
-          {show('vendors') && <NavLink to="/vendors">Vendors</NavLink>}
-          {show('rules') && <NavLink to="/rules">Reminder Rules</NavLink>}
-          {show('portfolio') && <NavLink to="/portfolio">Portfolio</NavLink>}
-          {show('leakage') && <NavLink to="/leakage">Value Leakage</NavLink>}
-          {show('reports') && <NavLink to="/reports">Reports</NavLink>}
-          {show('report_builder') && <NavLink to="/report-builder">Report Builder</NavLink>}
-          {show('ai_governance', canAuthor) && <NavLink to="/ai-governance">AI Governance</NavLink>}
-          {show('audit', isAdmin) && <NavLink to="/audit">Audit Log</NavLink>}
-          {show('retention', isAdmin) && <NavLink to="/retention">Data Retention</NavLink>}
-          {show('settings', isAdmin) && <NavLink to="/settings">Admin Settings</NavLink>}
+          {show('dashboard') && <NavLink to="/" end>{t('nav.dashboard')}</NavLink>}
+          {show('requests') && <NavLink to="/requests">{t('nav.requests')}</NavLink>}
+          {show('tasks') && <NavLink to="/tasks">{t('nav.tasks')}</NavLink>}
+          {show('ingestion') && <NavLink to="/ingestion">{t('nav.ingestion')}</NavLink>}
+          {show('validation') && <NavLink to="/validation">{t('nav.validation')}</NavLink>}
+          {show('duplicates') && <NavLink to="/duplicates">{t('nav.duplicates')}</NavLink>}
+          {show('contracts') && <NavLink to="/contracts">{t('nav.contracts')}</NavLink>}
+          {show('repository_ai') && <NavLink to="/repository-ai">🔎 {t('nav.repositoryAi')}</NavLink>}
+          {show('obligations') && <NavLink to="/obligations">{t('nav.obligations')}</NavLink>}
+          {show('authoring', canAuthor) && <NavLink to="/authoring/new">✎ {t('nav.authoring')}</NavLink>}
+          {show('drafts', canAuthor) && <NavLink to="/authoring/drafts">{t('nav.drafts')}</NavLink>}
+          {show('reviews', canAuthor) && <NavLink to="/reviews">{t('nav.reviews')}</NavLink>}
+          {show('templates', canAuthor) && <NavLink to="/authoring/templates">{t('nav.templates')}</NavLink>}
+          {show('clauses', canAuthor) && <NavLink to="/authoring/clauses">{t('nav.clauses')}</NavLink>}
+          {show('redline', canAuthor) && <NavLink to="/authoring/inbox">{t('nav.redline')}</NavLink>}
+          {show('signatures', canAuthor) && <NavLink to="/authoring/signatures">{t('nav.signatures')}</NavLink>}
+          {show('vendors') && <NavLink to="/vendors">{t('nav.vendors')}</NavLink>}
+          {show('rules') && <NavLink to="/rules">{t('nav.rules')}</NavLink>}
+          {show('portfolio') && <NavLink to="/portfolio">{t('nav.portfolio')}</NavLink>}
+          {show('leakage') && <NavLink to="/leakage">{t('nav.leakage')}</NavLink>}
+          {show('reports') && <NavLink to="/reports">{t('nav.reports')}</NavLink>}
+          {show('report_builder') && <NavLink to="/report-builder">{t('nav.reportBuilder')}</NavLink>}
+          {show('ai_governance', canAuthor) && <NavLink to="/ai-governance">{t('nav.aiGovernance')}</NavLink>}
+          {show('audit', isAdmin) && <NavLink to="/audit">{t('nav.audit')}</NavLink>}
+          {show('retention', isAdmin) && <NavLink to="/retention">{t('nav.retention')}</NavLink>}
+          {show('settings', isAdmin) && <NavLink to="/settings">{t('nav.settings')}</NavLink>}
         </nav>
         <div className="userbox">
           <div>{user.name}</div>
           <div style={{ opacity: 0.7 }}>{user.role}</div>
           <div style={{ marginTop: 6 }}><NotificationBell /></div>
-          <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>Change password</button>
-          <NavLink to="/account" className="btn secondary" style={{ marginTop: 6, display: 'block', textAlign: 'center' }}>My account</NavLink>
+          <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>{t('account.changePassword')}</button>
+          <NavLink to="/account" className="btn secondary" style={{ marginTop: 6, display: 'block', textAlign: 'center' }}>{t('account.myAccount')}</NavLink>
           <ThemeToggle />
-          <button className="secondary" onClick={logout} style={{ marginTop: 6 }}>Sign out</button>
+          <LocaleSwitcher />
+          <button className="secondary" onClick={logout} style={{ marginTop: 6 }}>{t('account.signOut')}</button>
         </div>
         <AppVersion />
       </aside>

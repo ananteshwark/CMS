@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useT } from '../i18n'
+import LocaleSwitcher from '../components/LocaleSwitcher'
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
 
@@ -24,6 +26,7 @@ function loadGsi() {
 }
 
 export default function Login() {
+  const t = useT()
   const { login, completeMfa, loginWithGoogle, adoptServerSession } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -126,12 +129,9 @@ export default function Login() {
     return (
       <div className="login-wrap">
         <form className="login-card" onSubmit={submitCode}>
-          <h2>Enter your code</h2>
-          <p className="hint">
-            Open your authenticator app and enter the 6-digit code for this account.
-            You can also use one of your recovery codes.
-          </p>
-          <label htmlFor="mfa-code">Code</label>
+          <h2>{t('login.mfaTitle')}</h2>
+          <p className="hint">{t('login.mfaHint')}</p>
+          <label htmlFor="mfa-code">{t('login.code')}</label>
           <input
             id="mfa-code"
             value={code}
@@ -148,12 +148,12 @@ export default function Login() {
           />
           {error && <div className="error">{error}</div>}
           <div style={{ marginTop: 16 }}>
-            <button disabled={busy || !code.trim()} style={{ width: '100%' }}>Sign in</button>
+            <button disabled={busy || !code.trim()} style={{ width: '100%' }}>{t('login.signIn')}</button>
           </div>
           <div style={{ marginTop: 12, textAlign: 'center' }}>
             <button type="button" className="secondary"
               onClick={() => { setChallenge(null); setCode(''); setError(null) }}>
-              Back
+              {t('login.back')}
             </button>
           </div>
         </form>
@@ -164,18 +164,18 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <h2>Contract Management System</h2>
-        <label htmlFor="login-email">Email</label>
+        <h2>{t('app.name')}</h2>
+        <label htmlFor="login-email">{t('login.email')}</label>
         <input id="login-email" value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
-        <label htmlFor="login-password">Password</label>
+        <label htmlFor="login-password">{t('login.password')}</label>
         <input id="login-password" value={password} onChange={(e) => setPassword(e.target.value)} type="password" required />
         {error && <div className="error">{error}</div>}
         <div style={{ marginTop: 16 }}>
-          <button disabled={busy} style={{ width: '100%' }}>Sign in</button>
+          <button disabled={busy} style={{ width: '100%' }}>{t('login.signIn')}</button>
         </div>
         {(googleClientId || oidc.enabled) && (
           <div style={{ textAlign: 'center', color: 'var(--muted)', margin: '16px 0 12px', fontSize: '0.75rem' }}>
-            — or —
+            {t('login.or')}
           </div>
         )}
         {oidc.enabled && (
@@ -186,6 +186,7 @@ export default function Login() {
         {googleClientId && (
           <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
         )}
+        <div style={{ marginTop: 18 }}><LocaleSwitcher id="login-locale" /></div>
         {version && (
           <div style={{ textAlign: 'center', color: 'var(--muted)', marginTop: 18, fontSize: '0.75rem' }}>
             v{version}

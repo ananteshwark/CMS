@@ -629,6 +629,18 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Word the artwork is a header part with page-anchored images, which is what
   makes it repeat on every page and reach the paper's edge.
 
+## Localisation
+
+The interface reads in English or Hindi, switched from the sidebar and from the
+sign-in page — a reader who cannot read English cannot sign in to reach the
+sidebar. Adding a language is a JSON file and two lines, with no code change;
+[`docs/LOCALISATION.md`](docs/LOCALISATION.md) has the steps and the current
+coverage, which is the application shell rather than every screen.
+
+There is no i18n dependency. Plural forms come from `Intl.PluralRules` and
+dates, numbers and currency from `Intl` too, so a locale with six plural forms
+gets six, and an offline bundle carries one less vendored package.
+
 ## Accessibility
 
 The application targets **WCAG 2.1 Level AA** and is *partially conformant*.

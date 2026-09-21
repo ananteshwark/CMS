@@ -1,0 +1,111 @@
+# Localisation
+
+The interface can be read in more than one language. English is the source;
+Hindi is the second catalogue, which exists to prove the machinery end to end
+rather than to be the last one.
+
+**Status: the shell is translated, most screens are not.** Navigation, sign-in,
+search, notifications and the account box come through the catalogue. The
+individual pages still hold their English inline. That is a deliberate order —
+the machinery and the parts every reader meets first, then the pages — and
+[Translating a page](#translating-a-page) is how the rest gets done.
+
+## How it works
+
+`frontend/src/i18n/` is about 200 lines and has no dependency. `react-i18next`
+would do this and more, but "more" is the problem: another package to vendor
+into an air-gapped bundle, when almost everything it adds — plural rules, date
+and number formatting, locale negotiation — the browser has had built in for
+years as `Intl`. What is left is a lookup, an interpolation and a React
+context.
+
+```jsx
+import { useI18n, useT } from '../i18n'
+
+const t = useT()
+t('nav.contracts')                                  // → "Contracts"
+t('search.seeAll', { term: 'acme' })                // → placeholders
+t('search.vendorContracts', { count: 4 })           // → plural forms
+
+const { t, fmt, locale, setLocale } = useI18n()
+fmt.date(contract.end_date)                         // in the reader's locale
+fmt.number(1234567)                                 // 12,34,567 in en-IN
+fmt.currency(50000, contract.currency)
+```
+
+**Keys are names, not English.** `t('nav.contracts')`, never `t('Contracts')`.
+Using the English text as its own key reads better at the call site and then
+silently unsets every translation the day somebody fixes a typo in it.
+
+**Plurals come from `Intl.PluralRules`.** A catalogue entry can be
+`{"one": "…", "other": "…"}`, and the form is chosen by the locale's own rules.
+English and Hindi have two forms; Arabic has six and Polish has three. Writing
+`count === 1 ? a : b` at a call site works until the day it has to be found
+again in every file.
+
+**A missing key falls back to English**, not to the key. A reader who meets an
+English word understands less than they meant to; a reader who meets
+`nav.contracts` thinks the application is broken.
+
+## Adding a language
+
+Three steps, no code:
+
+1. Copy `frontend/src/i18n/en.json` to `xx.json` and translate the values.
+   Leave the keys alone.
+2. Import it in `frontend/src/i18n/index.js` and add it to `CATALOGUES` and to
+   `LOCALES`, naming the language **in that language** — somebody looking for
+   Hindi is looking for `हिन्दी`, not for "Hindi".
+3. `npx vitest run src/i18n`.
+
+That last step is the point of the whole arrangement. The tests check that the
+new catalogue translates every English key, invents none of its own, keeps the
+same placeholders in every string, and gives every plural entry an `other`
+form. A key you forget is not a crash — it quietly serves English to somebody
+who asked for your language, on one screen, until a person notices and reports
+it. The tests notice instead.
+
+Right-to-left scripts need CSS work that has not been done. Adding an Arabic
+or Hebrew catalogue will translate the words and leave the layout mirrored the
+wrong way.
+
+## Translating a page
+
+1. Add the strings to `en.json` with names that say where they belong:
+   `contracts.filterByVendor`, not `label1`.
+2. Translate them in every other catalogue. `npx vitest run src/i18n` names
+   the ones you missed.
+3. Replace the literals with `t('…')` in the page.
+4. Route any `toLocaleString`/`toLocaleDateString` through `fmt`, which uses
+   the reader's locale rather than the `'en-IN'` that 26 call sites had
+   hardcoded.
+
+Leave emoji and glyphs outside the string: `{GLYPH} {t('theme.dark')}`, so
+every catalogue does not have to carry a copy of the picture.
+
+## What is checked
+
+| Check | Where | Catches |
+| --- | --- | --- |
+| Every locale translates every English key | `src/i18n/i18n.test.js` | The silent one: your language quietly serving English. |
+| No locale invents keys English lacks | same | Leftovers from a renamed key, which look like coverage. |
+| Placeholders match English in both directions | same | A sentence rendered with a hole in it, or with `{name}` shown to the reader. |
+| Every plural entry has an `other` form | same | A language whose forms your catalogue did not spell out. |
+| Every `t()` key in the source exists in English | same | A typo at a call site, which renders the key. |
+| The switcher changes the page, and the choice survives a reload | `e2e/i18n.spec.js` | The provider never mounted, or the preference never stored. |
+| `<html lang>` follows the switcher | same | A screen reader pronouncing Devanagari as though it were English. |
+| No key names reach the screen | same | Anything that slipped past the above. |
+
+The last three run in a real browser because the unit tests would pass just as
+happily if the provider were never mounted.
+
+## Backend messages are not translated
+
+Validation errors, reminder emails and API failures are composed on the server
+in English and shown as they arrive. A reader in Hindi gets a Hindi interface
+and an English error message.
+
+This is the honest limit of the current work, not an oversight: it needs the
+server to know the reader's locale, a catalogue on that side too, and a
+decision about what language a reminder email to a counterparty should be in —
+which is a question about the business, not about the code.
