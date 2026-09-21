@@ -5,15 +5,18 @@ Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
 **Status: the everyday screens and most of the administration ones are
-translated** — the shell, the dashboard, the contract register, the validation
-queue, obligations, tasks, contract requests, duplicate review, the audit log,
-data retention, the vendor master and the ingestion log. Admin Settings, the
-reporting screens, the record screens and the authoring suite are not. The shell is the navigation, sign-in,
-search, notifications and the account box — the parts every reader meets first.
-The remaining pages still hold their English inline, and
-[Translating a page](#translating-a-page) is how they get done, a page at a
-time, each one added to `TRANSLATED` in `e2e/i18n.spec.js` so that the list is
-both the coverage record and the thing that keeps the page from drifting back.
+translated** — the shell (navigation, sign-in, search, notifications and the
+account box, which is what every reader meets first), the dashboard, the
+contract register, the validation queue, obligations, tasks, contract
+requests, duplicate review, the audit log, data retention, the vendor master
+and the ingestion log.
+
+**Not yet:** Admin Settings, the reporting screens, the record screens
+(contract detail, the validation screen) and the authoring suite. They still
+hold their English inline, and [Translating a page](#translating-a-page) is how
+they get done — a page at a time, each added to `TRANSLATED` in
+`e2e/i18n.spec.js`, so that list is both the coverage record and the thing that
+stops a finished page drifting back.
 
 ## How it works
 
