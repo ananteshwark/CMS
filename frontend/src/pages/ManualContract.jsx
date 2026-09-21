@@ -57,8 +57,8 @@ export default function ManualContract() {
       <div className="card" style={{ maxWidth: 820 }}>
         <ContractForm mandatory={mandatory} contract={EMPTY_CONTRACT} form={form} setForm={setForm} departments={departments}
           signingEntities={signingEntities} currencies={currencies} businessUnits={businessUnits} />
-        <label style={{ marginTop: 12 }}>Attach document (optional)</label>
-        <input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files[0] || null)} />
+        <label style={{ marginTop: 12 }} htmlFor="manualcontract-attach-document-optional">Attach document (optional)</label>
+        <input id="manualcontract-attach-document-optional" type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files[0] || null)} />
         <div className="toolbar" style={{ marginTop: 16 }}>
           <button disabled={busy} onClick={() => save(true)}>Save &amp; open validation</button>
           <button disabled={busy} className="secondary" onClick={() => save(false)}>Save draft</button>

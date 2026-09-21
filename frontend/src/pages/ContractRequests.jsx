@@ -237,9 +237,9 @@ export default function ContractRequests() {
 
             {/* H3: describe it in a sentence and let the copilot fill the form. */}
             <div style={{ background: 'var(--surface-2, #f7fafc)', padding: 10, borderRadius: 6, marginBottom: 12 }}>
-              <label style={{ marginTop: 0 }}>Describe it in your own words</label>
+              <label htmlFor="request-freetext" style={{ marginTop: 0 }}>Describe it in your own words</label>
               <div className="toolbar" style={{ margin: 0 }}>
-                <input placeholder="e.g. we urgently need an NDA with Globex Health before the pilot in March"
+                <input id="request-freetext" placeholder="e.g. we urgently need an NDA with Globex Health before the pilot in March"
                   value={nlText} onChange={(e) => setNlText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); interpret() } }}
                   style={{ flex: 1 }} />
@@ -249,65 +249,56 @@ export default function ContractRequests() {
               {hint && <p className="hint" style={{ margin: '6px 0 0' }}>{hint}</p>}
             </div>
 
-            <label>What do you need? *</label>
-            <input value={form.title} onChange={set('title')} placeholder="e.g. NDA with Globex Corporation" />
+            <label htmlFor="contractrequests-what-do-you-need">What do you need? *</label>
+            <input id="contractrequests-what-do-you-need" value={form.title} onChange={set('title')} placeholder="e.g. NDA with Globex Corporation" />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div><label>Counterparty</label><input value={form.counterparty_name} onChange={set('counterparty_name')} placeholder="Vendor / other party" /></div>
-              <div><label>Contract type</label>
-                <input list="req-types" value={form.contract_type} onChange={set('contract_type')} placeholder="e.g. NDA, MSA" />
+              <div><label htmlFor="contractrequests-counterparty">Counterparty</label><input id="contractrequests-counterparty" value={form.counterparty_name} onChange={set('counterparty_name')} placeholder="Vendor / other party" /></div>
+              <div><label htmlFor="contractrequests-contract-type">Contract type</label><input id="contractrequests-contract-type" list="req-types" value={form.contract_type} onChange={set('contract_type')} placeholder="e.g. NDA, MSA" />
                 <datalist id="req-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
               </div>
-              <div><label>Department</label>
-                <select value={form.department_id} onChange={set('department_id')}>
+              <div><label htmlFor="contractrequests-department">Department</label><select id="contractrequests-department" value={form.department_id} onChange={set('department_id')}>
                   <option value="">—</option>
                   {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
               </div>
-              <div><label>Estimated value</label><input type="number" min="0" value={form.estimated_value} onChange={set('estimated_value')} /></div>
-              <div><label>Needed by</label><input type="date" value={form.needed_by} onChange={set('needed_by')} /></div>
-              <div><label>Priority</label>
-                <select value={form.priority} onChange={set('priority')}>{PRIORITY.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+              <div><label htmlFor="contractrequests-estimated-value">Estimated value</label><input id="contractrequests-estimated-value" type="number" min="0" value={form.estimated_value} onChange={set('estimated_value')} /></div>
+              <div><label htmlFor="contractrequests-needed-by">Needed by</label><input id="contractrequests-needed-by" type="date" value={form.needed_by} onChange={set('needed_by')} /></div>
+              <div><label htmlFor="contractrequests-priority">Priority</label><select id="contractrequests-priority" value={form.priority} onChange={set('priority')}>{PRIORITY.map((p) => <option key={p} value={p}>{p}</option>)}</select>
               </div>
-              <div><label>Internal entity</label>
-                <select value={form.internal_entity} onChange={set('internal_entity')}>
+              <div><label htmlFor="contractrequests-internal-entity">Internal entity</label><select id="contractrequests-internal-entity" value={form.internal_entity} onChange={set('internal_entity')}>
                   <option value="">— select —</option>
                   {entities.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
                 </select>
               </div>
-              <div><label>PHI shared</label>
-                <select value={form.phi_shared} onChange={set('phi_shared')}>
+              <div><label htmlFor="contractrequests-phi-shared">PHI shared</label><select id="contractrequests-phi-shared" value={form.phi_shared} onChange={set('phi_shared')}>
                   <option value="">— not set —</option>
                   <option value="yes">Yes</option>
                   <option value="no">No</option>
                 </select>
               </div>
-              <div><label>Start date</label>
-                <input type="date" value={form.start_date} onChange={set('start_date')} />
+              <div><label htmlFor="contractrequests-start-date">Start date</label><input id="contractrequests-start-date" type="date" value={form.start_date} onChange={set('start_date')} />
               </div>
-              <div><label>Tenure</label>
-                <input list="req-tenures" value={form.tenure} onChange={set('tenure')} placeholder="e.g. 2 Years" />
+              <div><label htmlFor="contractrequests-tenure">Tenure</label><input id="contractrequests-tenure" list="req-tenures" value={form.tenure} onChange={set('tenure')} placeholder="e.g. 2 Years" />
                 <datalist id="req-tenures">{TENURES.map((t) => <option key={t} value={t} />)}</datalist>
               </div>
-              <div><label>End date</label>
-                <input type="date" value={derivedEnd} onChange={set('end_date')} />
+              <div><label htmlFor="contractrequests-end-date">End date</label><input id="contractrequests-end-date" type="date" value={derivedEnd} onChange={set('end_date')} />
                 {form.start_date && form.tenure && !form.end_date && (
                   <span className="hint derived">calculated from start date + tenure</span>
                 )}
               </div>
-              <div><label>User SPOC</label>
-                <input value={form.spoc_name} onChange={set('spoc_name')}
+              <div><label htmlFor="contractrequests-user-spoc">User SPOC</label><input id="contractrequests-user-spoc" value={form.spoc_name} onChange={set('spoc_name')}
                   placeholder={user?.name || user?.email || 'you'} />
                 <span className="hint">defaults to you if left blank</span>
               </div>
             </div>
-            <label>Purpose of engagement</label>
-            <input value={form.purpose} onChange={set('purpose')}
+            <label htmlFor="contractrequests-purpose-of-engagement">Purpose of engagement</label>
+            <input id="contractrequests-purpose-of-engagement" value={form.purpose} onChange={set('purpose')}
               placeholder="What this contract is for" />
-            <label>Counterparty registered address</label>
-            <textarea rows={3} value={form.counterparty_address} onChange={set('counterparty_address')}
+            <label htmlFor="contractrequests-counterparty-registered-address">Counterparty registered address</label>
+            <textarea id="contractrequests-counterparty-registered-address" rows={3} value={form.counterparty_address} onChange={set('counterparty_address')}
               placeholder="Registered office address as it should appear on the contract" />
-            <label>Counterparty template <span className="hint">— if they have given you their paper</span></label>
-            <div className="toolbar" style={{ margin: 0 }}>
+            <span className="field-label" id="counterparty-template-label">Counterparty template <span className="hint">— if they have given you their paper</span></span>
+            <div role="group" aria-labelledby="counterparty-template-label" className="toolbar" style={{ margin: 0 }}>
               <label className="btn secondary" style={{ margin: 0, cursor: 'pointer' }}>
                 {templateFile ? 'Choose a different file…' : '⬆ Attach Word/PDF…'}
                 <input type="file" accept=".pdf,.docx" style={{ display: 'none' }}
@@ -320,8 +311,8 @@ export default function ContractRequests() {
                 </span>
               )}
             </div>
-            <label>Details / context</label>
-            <textarea rows={3} value={form.description} onChange={set('description')} placeholder="Key terms, background, urgency…" />
+            <label htmlFor="contractrequests-details-context">Details / context</label>
+            <textarea id="contractrequests-details-context" rows={3} value={form.description} onChange={set('description')} placeholder="Key terms, background, urgency…" />
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={!form.title.trim()} onClick={submit}>Submit request</button>
               <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>

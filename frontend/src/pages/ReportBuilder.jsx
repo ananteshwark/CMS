@@ -137,35 +137,35 @@ export default function ReportBuilder() {
         <div className="modal-backdrop" onClick={() => setEditing(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 720 }}>
             <h3>{editing.id ? 'Edit report' : 'New report'}</h3>
-            <label>Name</label>
-            <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-            <label>Description</label>
-            <input value={editing.description || ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
+            <label htmlFor="reportbuilder-name">Name</label>
+            <input id="reportbuilder-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            <label htmlFor="reportbuilder-description">Description</label>
+            <input id="reportbuilder-description" value={editing.description || ''} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
 
             <h4>Filters</h4>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label>Contract type</label>
-                <select value={editing.filters.contract_type} onChange={setF('contract_type')}>
+                <label htmlFor="reportbuilder-contract-type">Contract type</label>
+                <select id="reportbuilder-contract-type" value={editing.filters.contract_type} onChange={setF('contract_type')}>
                   <option value="">Any</option>
                   {types.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
               <div>
-                <label>Status</label>
-                <select value={editing.filters.status} onChange={setF('status')}>
+                <label htmlFor="reportbuilder-status">Status</label>
+                <select id="reportbuilder-status" value={editing.filters.status} onChange={setF('status')}>
                   <option value="">Validated (default)</option>
                   <option value="PENDING_VALIDATION">Pending validation</option>
                   <option value="VALIDATED">Validated</option>
                 </select>
               </div>
               <div>
-                <label>Min value</label>
-                <input type="number" value={editing.filters.value_min} onChange={setF('value_min')} />
+                <label htmlFor="reportbuilder-min-value">Min value</label>
+                <input id="reportbuilder-min-value" type="number" value={editing.filters.value_min} onChange={setF('value_min')} />
               </div>
               <div>
-                <label>Expiring within (days)</label>
-                <input type="number" value={editing.filters.expiring_within_days} onChange={setF('expiring_within_days')} />
+                <label htmlFor="reportbuilder-expiring-within-days">Expiring within (days)</label>
+                <input id="reportbuilder-expiring-within-days" type="number" value={editing.filters.expiring_within_days} onChange={setF('expiring_within_days')} />
               </div>
             </div>
 
@@ -181,21 +181,21 @@ export default function ReportBuilder() {
             <h4>Schedule &amp; delivery</h4>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label>Frequency</label>
-                <select value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })}>
+                <label htmlFor="reportbuilder-frequency">Frequency</label>
+                <select id="reportbuilder-frequency" value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })}>
                   <option value="none">None</option><option value="daily">Daily</option>
                   <option value="weekly">Weekly</option><option value="monthly">Monthly</option>
                 </select>
               </div>
               {(editing.schedule === 'weekly' || editing.schedule === 'monthly') && (
                 <div>
-                  <label>{editing.schedule === 'weekly' ? 'Day (0=Mon … 6=Sun)' : 'Day of month (1–28)'}</label>
-                  <input type="number" value={editing.schedule_day} onChange={(e) => setEditing({ ...editing, schedule_day: e.target.value })} />
+                  <label htmlFor="reportbuilder-field">{editing.schedule === 'weekly' ? 'Day (0=Mon … 6=Sun)' : 'Day of month (1–28)'}</label>
+                  <input id="reportbuilder-field" type="number" value={editing.schedule_day} onChange={(e) => setEditing({ ...editing, schedule_day: e.target.value })} />
                 </div>
               )}
               <div style={{ gridColumn: '1 / -1' }}>
-                <label>Recipients (comma-separated emails)</label>
-                <input value={editing.recipients} onChange={(e) => setEditing({ ...editing, recipients: e.target.value })} placeholder="ops@example.com, legal@example.com" />
+                <label htmlFor="reportbuilder-recipients-comma-separated-emails">Recipients (comma-separated emails)</label>
+                <input id="reportbuilder-recipients-comma-separated-emails" value={editing.recipients} onChange={(e) => setEditing({ ...editing, recipients: e.target.value })} placeholder="ops@example.com, legal@example.com" />
               </div>
             </div>
             <label style={{ marginTop: 8, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>

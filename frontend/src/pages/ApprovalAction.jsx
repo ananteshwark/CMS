@@ -55,8 +55,8 @@ export default function ApprovalAction() {
               </tbody>
             </table>
 
-            <label>Note (optional)</label>
-            <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)}
+            <label htmlFor="approvalaction-note-optional">Note (optional)</label>
+            <textarea id="approvalaction-note-optional" rows={3} value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Anything the author should know" />
 
             <div className="toolbar" style={{ marginTop: 14 }}>

@@ -127,8 +127,8 @@ function InternalEntitiesCard() {
   }
 
   return (
-    <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
-      <label>Internal (organization) entities — recognized as the signing entity, never the vendor</label>
+    <div role="group" aria-labelledby="org-entities-label" style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+      <span className="field-label" id="org-entities-label">Internal (organization) entities — recognized as the signing entity, never the vendor</span>
       <p className="hint">
         Define each of your own entities once, with its aliases/abbreviations. During extraction the AI
         is given these names and normalizes similar‑looking names in the document to the exact canonical
@@ -183,8 +183,8 @@ function InternalEntitiesCard() {
       </div>
 
       {captured !== null && (
-        <div style={{ marginTop: 12, borderTop: '1px dashed var(--border)', paddingTop: 12 }}>
-          <label>Consolidate signing-entity names captured on contracts</label>
+        <div role="group" aria-labelledby="consolidate-entities-label" style={{ marginTop: 12, borderTop: '1px dashed var(--border)', paddingTop: 12 }}>
+          <span className="field-label" id="consolidate-entities-label">Consolidate signing-entity names captured on contracts</span>
           <p className="hint">
             These are the distinct signing-entity strings currently on contracts. Variant spellings of the
             same entity (extra spaces/punctuation) show as separate rows on the dashboard. Tick the variants,
@@ -225,8 +225,8 @@ function InternalEntitiesCard() {
               Choose the entity to <b>keep</b>. The others are folded into it: contracts signed
               under them are re-pointed to the survivor, their names become aliases, and they are archived.
             </p>
-            <label>Keep (survivor)</label>
-            <select value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
+            <label htmlFor="settings-keep-survivor">Keep (survivor)</label>
+            <select id="settings-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
               {selectedEntities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select>
             <p style={{ marginTop: 10 }}>
@@ -243,14 +243,14 @@ function InternalEntitiesCard() {
   )
 }
 
-function ModelSelect({ options, value, onChange }) {
+function ModelSelect({ options, value, onChange, id }) {
   const known = options.includes(value)
   const [custom, setCustom] = useState(value !== '' && value != null && !known)
 
   if (custom) {
     return (
       <div className="toolbar" style={{ margin: 0 }}>
-        <input value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="model id" />
+        <input id={id} value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="model id" />
         <button type="button" className="secondary" onClick={() => { setCustom(false); onChange(options[0]) }}>
           Pick from list
         </button>
@@ -258,7 +258,7 @@ function ModelSelect({ options, value, onChange }) {
     )
   }
   return (
-    <select value={known ? value : ''} onChange={(e) => {
+    <select id={id} value={known ? value : ''} onChange={(e) => {
       if (e.target.value === '__custom__') { setCustom(true); onChange('') }
       else onChange(e.target.value)
     }}>
@@ -686,28 +686,28 @@ export default function SettingsPage() {
 
       <div className="card">
         <h3>Folder monitoring</h3>
-        <label>Watched folders — one per line, each monitored recursively (new subfolders included)</label>
-        <textarea rows={3} value={values.watch_roots} onChange={set('watch_roots')}
+        <label htmlFor="settings-watched-folders-one-per">Watched folders — one per line, each monitored recursively (new subfolders included)</label>
+        <textarea id="settings-watched-folders-one-per" rows={3} value={values.watch_roots} onChange={set('watch_roots')}
           placeholder={'/data/contracts\n/mnt/shared/legal-agreements'} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label>Watching enabled</label>
-            <select value={values.watch_enabled} onChange={set('watch_enabled')}>
+            <label htmlFor="settings-watching-enabled">Watching enabled</label>
+            <select id="settings-watching-enabled" value={values.watch_enabled} onChange={set('watch_enabled')}>
               <option value="true">Enabled</option><option value="false">Disabled</option>
             </select>
           </div>
           <div>
-            <label>File-type filters (extensions)</label>
-            <input value={values.supported_extensions} onChange={set('supported_extensions')} />
+            <label htmlFor="settings-file-type-filters-extensions">File-type filters (extensions)</label>
+            <input id="settings-file-type-filters-extensions" value={values.supported_extensions} onChange={set('supported_extensions')} />
           </div>
           <div>
-            <label>File stability wait (seconds)</label>
-            <input value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
+            <label htmlFor="settings-file-stability-wait-seconds">File stability wait (seconds)</label>
+            <input id="settings-file-stability-wait-seconds" value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
           </div>
         </div>
         <div style={{ marginTop: 10 }}>
-          <label>AI extraction</label>
-          <select value={values.extraction_enabled} onChange={set('extraction_enabled')} style={{ maxWidth: 220 }}>
+          <label htmlFor="settings-ai-extraction">AI extraction</label>
+          <select id="settings-ai-extraction" value={values.extraction_enabled} onChange={set('extraction_enabled')} style={{ maxWidth: 220 }}>
             <option value="true">Enabled</option><option value="false">Paused (stop extraction)</option>
           </select>
           <p className="hint">
@@ -731,30 +731,30 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label>Google Sign-In</label>
-            <select value={values.google_auth_enabled} onChange={set('google_auth_enabled')}>
+            <label htmlFor="settings-google-sign-in">Google Sign-In</label>
+            <select id="settings-google-sign-in" value={values.google_auth_enabled} onChange={set('google_auth_enabled')}>
               <option value="false">Disabled</option><option value="true">Enabled</option>
             </select>
           </div>
           <div>
-            <label>OAuth Client ID</label>
-            <input value={values.google_client_id} onChange={set('google_client_id')}
+            <label htmlFor="settings-oauth-client-id">OAuth Client ID</label>
+            <input id="settings-oauth-client-id" value={values.google_client_id} onChange={set('google_client_id')}
               placeholder="1234567890-abc.apps.googleusercontent.com" />
           </div>
           <div>
-            <label>Allowed email domain (optional, restricts sign-in)</label>
-            <input value={values.google_allowed_domain} onChange={set('google_allowed_domain')} placeholder="example.com" />
+            <label htmlFor="settings-allowed-email-domain-optional">Allowed email domain (optional, restricts sign-in)</label>
+            <input id="settings-allowed-email-domain-optional" value={values.google_allowed_domain} onChange={set('google_allowed_domain')} placeholder="example.com" />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label>Auto-provision unknown users</label>
-              <select value={values.google_auto_provision} onChange={set('google_auto_provision')}>
+              <label htmlFor="settings-auto-provision-unknown-users">Auto-provision unknown users</label>
+              <select id="settings-auto-provision-unknown-users" value={values.google_auto_provision} onChange={set('google_auto_provision')}>
                 <option value="false">Off</option><option value="true">On (requires domain)</option>
               </select>
             </div>
             <div>
-              <label>Default role for new users</label>
-              <select value={values.google_default_role} onChange={set('google_default_role')}>
+              <label htmlFor="settings-default-role-for-new">Default role for new users</label>
+              <select id="settings-default-role-for-new" value={values.google_default_role} onChange={set('google_default_role')}>
                 <option>VIEWER</option><option>VALIDATOR</option><option>ADMIN</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
               </select>
             </div>
@@ -768,56 +768,56 @@ export default function SettingsPage() {
         <p className="hint">Sign in against an internal identity provider (Keycloak, ADFS, Entra internal) via OpenID Connect. Local password login always remains available.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label>SSO enabled</label>
-            <select value={values.oidc_enabled} onChange={set('oidc_enabled')}>
+            <label htmlFor="settings-sso-enabled">SSO enabled</label>
+            <select id="settings-sso-enabled" value={values.oidc_enabled} onChange={set('oidc_enabled')}>
               <option value="false">Off</option><option value="true">On</option>
             </select>
           </div>
           <div>
-            <label>Button label</label>
-            <input value={values.oidc_button_label || ''} onChange={set('oidc_button_label')} placeholder="Sign in with SSO" />
+            <label htmlFor="settings-button-label">Button label</label>
+            <input id="settings-button-label" value={values.oidc_button_label || ''} onChange={set('oidc_button_label')} placeholder="Sign in with SSO" />
           </div>
           <div>
-            <label>Client ID</label>
-            <input value={values.oidc_client_id || ''} onChange={set('oidc_client_id')} />
+            <label htmlFor="settings-client-id">Client ID</label>
+            <input id="settings-client-id" value={values.oidc_client_id || ''} onChange={set('oidc_client_id')} />
           </div>
           <div>
-            <label>Client secret</label>
-            <input type="password" value={values.oidc_client_secret || ''} onChange={set('oidc_client_secret')} autoComplete="new-password" />
+            <label htmlFor="settings-client-secret">Client secret</label>
+            <input id="settings-client-secret" type="password" value={values.oidc_client_secret || ''} onChange={set('oidc_client_secret')} autoComplete="new-password" />
           </div>
           <div>
-            <label>Authorization endpoint</label>
-            <input value={values.oidc_authorization_endpoint || ''} onChange={set('oidc_authorization_endpoint')} placeholder="https://idp.internal/authorize" />
+            <label htmlFor="settings-authorization-endpoint">Authorization endpoint</label>
+            <input id="settings-authorization-endpoint" value={values.oidc_authorization_endpoint || ''} onChange={set('oidc_authorization_endpoint')} placeholder="https://idp.internal/authorize" />
           </div>
           <div>
-            <label>Token endpoint</label>
-            <input value={values.oidc_token_endpoint || ''} onChange={set('oidc_token_endpoint')} placeholder="https://idp.internal/token" />
+            <label htmlFor="settings-token-endpoint">Token endpoint</label>
+            <input id="settings-token-endpoint" value={values.oidc_token_endpoint || ''} onChange={set('oidc_token_endpoint')} placeholder="https://idp.internal/token" />
           </div>
           <div>
-            <label>Userinfo endpoint</label>
-            <input value={values.oidc_userinfo_endpoint || ''} onChange={set('oidc_userinfo_endpoint')} placeholder="https://idp.internal/userinfo" />
+            <label htmlFor="settings-userinfo-endpoint">Userinfo endpoint</label>
+            <input id="settings-userinfo-endpoint" value={values.oidc_userinfo_endpoint || ''} onChange={set('oidc_userinfo_endpoint')} placeholder="https://idp.internal/userinfo" />
           </div>
           <div>
-            <label>Redirect URI</label>
-            <input value={values.oidc_redirect_uri || ''} onChange={set('oidc_redirect_uri')} placeholder="https://cms.internal/api/auth/oidc/callback" />
+            <label htmlFor="settings-redirect-uri">Redirect URI</label>
+            <input id="settings-redirect-uri" value={values.oidc_redirect_uri || ''} onChange={set('oidc_redirect_uri')} placeholder="https://cms.internal/api/auth/oidc/callback" />
           </div>
           <div>
-            <label>Scopes</label>
-            <input value={values.oidc_scopes || ''} onChange={set('oidc_scopes')} placeholder="openid email profile" />
+            <label htmlFor="settings-scopes">Scopes</label>
+            <input id="settings-scopes" value={values.oidc_scopes || ''} onChange={set('oidc_scopes')} placeholder="openid email profile" />
           </div>
           <div>
-            <label>Allowed email domain <span className="hint">(optional)</span></label>
-            <input value={values.oidc_allowed_domain || ''} onChange={set('oidc_allowed_domain')} placeholder="example.com" />
+            <label htmlFor="settings-allowed-email-domain-span">Allowed email domain <span className="hint">(optional)</span></label>
+            <input id="settings-allowed-email-domain-span" value={values.oidc_allowed_domain || ''} onChange={set('oidc_allowed_domain')} placeholder="example.com" />
           </div>
           <div>
-            <label>Auto-provision unknown users</label>
-            <select value={values.oidc_auto_provision} onChange={set('oidc_auto_provision')}>
+            <label htmlFor="settings-auto-provision-unknown-users-2">Auto-provision unknown users</label>
+            <select id="settings-auto-provision-unknown-users-2" value={values.oidc_auto_provision} onChange={set('oidc_auto_provision')}>
               <option value="false">Off</option><option value="true">On</option>
             </select>
           </div>
           <div>
-            <label>Default role for new users</label>
-            <select value={values.oidc_default_role} onChange={set('oidc_default_role')}>
+            <label htmlFor="settings-default-role-for-new-2">Default role for new users</label>
+            <select id="settings-default-role-for-new-2" value={values.oidc_default_role} onChange={set('oidc_default_role')}>
               {['REQUESTER', 'VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
@@ -1043,26 +1043,26 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label>Drive monitoring</label>
-            <select value={values.gdrive_enabled} onChange={set('gdrive_enabled')}>
+            <label htmlFor="settings-drive-monitoring">Drive monitoring</label>
+            <select id="settings-drive-monitoring" value={values.gdrive_enabled} onChange={set('gdrive_enabled')}>
               <option value="false">Disabled</option><option value="true">Enabled</option>
             </select>
           </div>
           <div>
-            <label>Poll interval (seconds, min 30)</label>
-            <input type="number" min="30" step="30" value={values.gdrive_poll_seconds}
+            <label htmlFor="settings-poll-interval-seconds-min">Poll interval (seconds, min 30)</label>
+            <input id="settings-poll-interval-seconds-min" type="number" min="30" step="30" value={values.gdrive_poll_seconds}
               onChange={set('gdrive_poll_seconds')} />
           </div>
           <div>
-            <label>Local staging folder for downloads</label>
-            <input value={values.gdrive_staging_dir} onChange={set('gdrive_staging_dir')} />
+            <label htmlFor="settings-local-staging-folder-for">Local staging folder for downloads</label>
+            <input id="settings-local-staging-folder-for" value={values.gdrive_staging_dir} onChange={set('gdrive_staging_dir')} />
           </div>
         </div>
-        <label>Drive folder IDs — one per line (the ID is the last path segment of the folder URL)</label>
-        <textarea rows={2} value={values.gdrive_folder_ids} onChange={set('gdrive_folder_ids')}
+        <label htmlFor="settings-drive-folder-ids-one">Drive folder IDs — one per line (the ID is the last path segment of the folder URL)</label>
+        <textarea id="settings-drive-folder-ids-one" rows={2} value={values.gdrive_folder_ids} onChange={set('gdrive_folder_ids')}
           placeholder={'1AbCdEfGhIjKlMnOpQrStUvWxYz'} />
-        <label>Service-account credentials JSON {values.gdrive_credentials_json ? '(configured — leave masked to keep)' : ''}</label>
-        <textarea rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
+        <label htmlFor="settings-service-account-credentials-json">Service-account credentials JSON {values.gdrive_credentials_json ? '(configured — leave masked to keep)' : ''}</label>
+        <textarea id="settings-service-account-credentials-json" rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
           placeholder='{"type":"service_account", ...}' style={{ fontFamily: 'monospace' }} autoComplete="off" />
         <p className="hint">
           Stored server-side only, never returned to the browser. This must be a
@@ -1120,8 +1120,8 @@ export default function SettingsPage() {
         <h3>AI document processing</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label>Extraction provider</label>
-            <select value={values.extraction_provider} onChange={set('extraction_provider')}>
+            <label htmlFor="settings-extraction-provider">Extraction provider</label>
+            <select id="settings-extraction-provider" value={values.extraction_provider} onChange={set('extraction_provider')}>
               <option value="claude">Claude (Anthropic)</option>
               <option value="openai">ChatGPT (OpenAI)</option>
               <option value="gemini">Gemini (Google)</option>
@@ -1136,13 +1136,13 @@ export default function SettingsPage() {
         {values.extraction_provider === 'claude' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label>Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
-              <input type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
+              <label htmlFor="settings-anthropic-api-key">Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
+              <input id="settings-anthropic-api-key" type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
                 placeholder="sk-ant-…" autoComplete="new-password" />
             </div>
             <div>
-              <label>Claude model</label>
-              <ModelSelect options={MODEL_OPTIONS.claude} value={values.claude_model}
+              <label htmlFor="model-claude">Claude model</label>
+              <ModelSelect id="model-claude" options={MODEL_OPTIONS.claude} value={values.claude_model}
                 onChange={(v) => setValues({ ...values, claude_model: v })} />
             </div>
           </div>
@@ -1150,13 +1150,13 @@ export default function SettingsPage() {
         {values.extraction_provider === 'openai' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label>OpenAI API key {values.openai_api_key ? '(configured — leave masked to keep)' : ''}</label>
-              <input type="password" value={values.openai_api_key} onChange={set('openai_api_key')}
+              <label htmlFor="settings-openai-api-key">OpenAI API key {values.openai_api_key ? '(configured — leave masked to keep)' : ''}</label>
+              <input id="settings-openai-api-key" type="password" value={values.openai_api_key} onChange={set('openai_api_key')}
                 placeholder="sk-…" autoComplete="new-password" />
             </div>
             <div>
-              <label>OpenAI model</label>
-              <ModelSelect options={MODEL_OPTIONS.openai} value={values.openai_model}
+              <label htmlFor="model-openai">OpenAI model</label>
+              <ModelSelect id="model-openai" options={MODEL_OPTIONS.openai} value={values.openai_model}
                 onChange={(v) => setValues({ ...values, openai_model: v })} />
             </div>
           </div>
@@ -1164,13 +1164,13 @@ export default function SettingsPage() {
         {values.extraction_provider === 'gemini' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label>Gemini API key {values.gemini_api_key ? '(configured — leave masked to keep)' : ''}</label>
-              <input type="password" value={values.gemini_api_key} onChange={set('gemini_api_key')}
+              <label htmlFor="settings-gemini-api-key">Gemini API key {values.gemini_api_key ? '(configured — leave masked to keep)' : ''}</label>
+              <input id="settings-gemini-api-key" type="password" value={values.gemini_api_key} onChange={set('gemini_api_key')}
                 placeholder="AIza…" autoComplete="new-password" />
             </div>
             <div>
-              <label>Gemini model</label>
-              <ModelSelect options={MODEL_OPTIONS.gemini} value={values.gemini_model}
+              <label htmlFor="model-gemini">Gemini model</label>
+              <ModelSelect id="model-gemini" options={MODEL_OPTIONS.gemini} value={values.gemini_model}
                 onChange={(v) => setValues({ ...values, gemini_model: v })} />
             </div>
           </div>
@@ -1179,20 +1179,20 @@ export default function SettingsPage() {
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label>Base URL (OpenAI-compatible endpoint)</label>
-                <input value={values.custom_api_base} onChange={set('custom_api_base')}
+                <label htmlFor="settings-base-url-openai-compatible">Base URL (OpenAI-compatible endpoint)</label>
+                <input id="settings-base-url-openai-compatible" value={values.custom_api_base} onChange={set('custom_api_base')}
                   placeholder="http://localhost:8000/v1" />
               </div>
               <div>
-                <label>Model name</label>
-                <input value={values.custom_model} onChange={set('custom_model')}
+                <label htmlFor="settings-model-name">Model name</label>
+                <input id="settings-model-name" value={values.custom_model} onChange={set('custom_model')}
                   placeholder="my-model-7b" />
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label>API key {values.custom_api_key ? '(configured — leave masked to keep)' : '(optional)'}</label>
-                <input type="password" value={values.custom_api_key} onChange={set('custom_api_key')}
+                <label htmlFor="settings-api-key">API key {values.custom_api_key ? '(configured — leave masked to keep)' : '(optional)'}</label>
+                <input id="settings-api-key" type="password" value={values.custom_api_key} onChange={set('custom_api_key')}
                   placeholder="leave blank if your server needs no key" autoComplete="new-password" />
               </div>
               <div />
@@ -1232,8 +1232,8 @@ export default function SettingsPage() {
           {values.secondary_extraction_enabled === 'true' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
               <div>
-                <label>Second extractor provider</label>
-                <select value={values.secondary_extraction_provider} onChange={set('secondary_extraction_provider')}>
+                <label htmlFor="settings-second-extractor-provider">Second extractor provider</label>
+                <select id="settings-second-extractor-provider" value={values.secondary_extraction_provider} onChange={set('secondary_extraction_provider')}>
                   <option value="claude">Claude (Anthropic)</option>
                   <option value="openai">ChatGPT (OpenAI)</option>
                   <option value="gemini">Gemini (Google)</option>
@@ -1278,16 +1278,16 @@ export default function SettingsPage() {
         <p className="hint">Credentials are stored server-side only (the private key, certificate and webhook secret are write-only).</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label>Provider</label>
-            <select value={values.esign_provider} onChange={set('esign_provider')}>
+            <label htmlFor="settings-provider">Provider</label>
+            <select id="settings-provider" value={values.esign_provider} onChange={set('esign_provider')}>
               <option value="mock">Mock (testing — drive status via webhook)</option>
               <option value="docusign">DocuSign (cloud)</option>
               <option value="dsc">Digital Signature Certificate (on this server)</option>
             </select>
           </div>
           <div>
-            <label>Environment base URL</label>
-            <input value={values.docusign_base_url} onChange={set('docusign_base_url')} placeholder="https://demo.docusign.net" />
+            <label htmlFor="settings-environment-base-url">Environment base URL</label>
+            <input id="settings-environment-base-url" value={values.docusign_base_url} onChange={set('docusign_base_url')} placeholder="https://demo.docusign.net" />
           </div>
         </div>
         {values.esign_provider === 'dsc' && (
@@ -1298,8 +1298,8 @@ export default function SettingsPage() {
               internet connection.
             </p>
             <div style={{ maxWidth: 420 }}>
-              <label>How contracts are signed</label>
-              <select value={values.dsc_mode} onChange={set('dsc_mode')}>
+              <label htmlFor="settings-how-contracts-are-signed">How contracts are signed</label>
+              <select id="settings-how-contracts-are-signed" value={values.dsc_mode} onChange={set('dsc_mode')}>
                 <option value="server">With the organisation’s certificate, on this server</option>
                 <option value="token">By each signatory, on their own USB token</option>
               </select>
@@ -1316,16 +1316,16 @@ export default function SettingsPage() {
         {values.esign_provider === 'docusign' && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div><label>OAuth host</label><input value={values.docusign_oauth_host} onChange={set('docusign_oauth_host')} placeholder="account-d.docusign.com" /></div>
-              <div><label>Account ID</label><input value={values.docusign_account_id} onChange={set('docusign_account_id')} /></div>
-              <div><label>Integration key (client ID)</label><input value={values.docusign_integration_key} onChange={set('docusign_integration_key')} /></div>
-              <div><label>Impersonated user ID</label><input value={values.docusign_user_id} onChange={set('docusign_user_id')} /></div>
+              <div><label htmlFor="settings-oauth-host">OAuth host</label><input id="settings-oauth-host" value={values.docusign_oauth_host} onChange={set('docusign_oauth_host')} placeholder="account-d.docusign.com" /></div>
+              <div><label htmlFor="settings-account-id">Account ID</label><input id="settings-account-id" value={values.docusign_account_id} onChange={set('docusign_account_id')} /></div>
+              <div><label htmlFor="settings-integration-key-client-id">Integration key (client ID)</label><input id="settings-integration-key-client-id" value={values.docusign_integration_key} onChange={set('docusign_integration_key')} /></div>
+              <div><label htmlFor="settings-impersonated-user-id">Impersonated user ID</label><input id="settings-impersonated-user-id" value={values.docusign_user_id} onChange={set('docusign_user_id')} /></div>
             </div>
-            <label>RSA private key (JWT grant) {values.docusign_private_key ? '(configured — leave masked to keep)' : ''}</label>
-            <textarea rows={3} value={values.docusign_private_key} onChange={set('docusign_private_key')}
+            <label htmlFor="settings-rsa-private-key-jwt">RSA private key (JWT grant) {values.docusign_private_key ? '(configured — leave masked to keep)' : ''}</label>
+            <textarea id="settings-rsa-private-key-jwt" rows={3} value={values.docusign_private_key} onChange={set('docusign_private_key')}
               placeholder="-----BEGIN RSA PRIVATE KEY-----" style={{ fontFamily: 'monospace' }} autoComplete="off" />
-            <label>Connect webhook HMAC secret {values.docusign_webhook_secret ? '(configured — leave masked to keep)' : ''}</label>
-            <input value={values.docusign_webhook_secret} onChange={set('docusign_webhook_secret')} placeholder="shared secret for X-DocuSign-Signature" autoComplete="off" />
+            <label htmlFor="settings-connect-webhook-hmac-secret">Connect webhook HMAC secret {values.docusign_webhook_secret ? '(configured — leave masked to keep)' : ''}</label>
+            <input id="settings-connect-webhook-hmac-secret" value={values.docusign_webhook_secret} onChange={set('docusign_webhook_secret')} placeholder="shared secret for X-DocuSign-Signature" autoComplete="off" />
             <p className="hint">Point DocuSign Connect at <code>{`${window.location.origin}/api/esign/webhook`}</code> and set the same HMAC secret there.</p>
           </>
         )}
@@ -1336,18 +1336,18 @@ export default function SettingsPage() {
           <p className="hint">Per-department overrides live on each department; these are the org-wide defaults.</p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label>Require Legal sign-off before signature</label>
-              <select value={values.approval_require_legal} onChange={set('approval_require_legal')}>
+              <label htmlFor="settings-require-legal-sign-off">Require Legal sign-off before signature</label>
+              <select id="settings-require-legal-sign-off" value={values.approval_require_legal} onChange={set('approval_require_legal')}>
                 <option value="false">No</option><option value="true">Yes</option>
               </select>
             </div>
             <div>
-              <label>Finance sign-off above value (0 = never)</label>
-              <input type="number" value={values.approval_value_threshold} onChange={set('approval_value_threshold')} />
+              <label htmlFor="settings-finance-sign-off-above">Finance sign-off above value (0 = never)</label>
+              <input id="settings-finance-sign-off-above" type="number" value={values.approval_value_threshold} onChange={set('approval_value_threshold')} />
             </div>
             <div>
-              <label>Require approval before sharing externally</label>
-              <select value={values.require_approval_before_share} onChange={set('require_approval_before_share')}>
+              <label htmlFor="settings-require-approval-before-sharing">Require approval before sharing externally</label>
+              <select id="settings-require-approval-before-sharing" value={values.require_approval_before_share} onChange={set('require_approval_before_share')}>
                 <option value="false">No (only before signature)</option><option value="true">Yes</option>
               </select>
             </div>
@@ -1356,12 +1356,12 @@ export default function SettingsPage() {
             onChange={(v) => setValues({ ...values, approval_policy: v })} />
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save settings</button></div>
           <div style={{ marginTop: 10 }}>
-            <label>Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
-            <input value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />
+            <label htmlFor="settings-restricted-authoring-fields-span">Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
+            <input id="settings-restricted-authoring-fields-span" value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />
           </div>
           <div style={{ marginTop: 10 }}>
-            <label>Restricted contract register fields <span className="hint">(only Legal/Admin may edit on the contract/validation screen — comma-separated, e.g. contract_value,savings_amount)</span></label>
-            <input value={values.restricted_contract_fields || ''} onChange={set('restricted_contract_fields')} placeholder="e.g. contract_value, savings_amount" />
+            <label htmlFor="settings-restricted-contract-register-fields">Restricted contract register fields <span className="hint">(only Legal/Admin may edit on the contract/validation screen — comma-separated, e.g. contract_value,savings_amount)</span></label>
+            <input id="settings-restricted-contract-register-fields" value={values.restricted_contract_fields || ''} onChange={set('restricted_contract_fields')} placeholder="e.g. contract_value, savings_amount" />
           </div>
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save approval settings</button></div>
         </div>
@@ -1373,23 +1373,23 @@ export default function SettingsPage() {
       <div className="card">
         <h3>Email (SMTP)</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-          <div><label>SMTP host</label><input value={values.smtp_host} onChange={set('smtp_host')} /></div>
-          <div><label>SMTP port</label><input value={values.smtp_port} onChange={set('smtp_port')} /></div>
-          <div><label>From address</label><input value={values.smtp_from} onChange={set('smtp_from')} /></div>
-          <div><label>SMTP user</label><input value={values.smtp_user} onChange={set('smtp_user')} /></div>
+          <div><label htmlFor="settings-smtp-host">SMTP host</label><input id="settings-smtp-host" value={values.smtp_host} onChange={set('smtp_host')} /></div>
+          <div><label htmlFor="settings-smtp-port">SMTP port</label><input id="settings-smtp-port" value={values.smtp_port} onChange={set('smtp_port')} /></div>
+          <div><label htmlFor="settings-from-address">From address</label><input id="settings-from-address" value={values.smtp_from} onChange={set('smtp_from')} /></div>
+          <div><label htmlFor="settings-smtp-user">SMTP user</label><input id="settings-smtp-user" value={values.smtp_user} onChange={set('smtp_user')} /></div>
           <div>
-            <label>SMTP password {values.smtp_password ? '(configured)' : ''}</label>
-            <input type="password" value={values.smtp_password} onChange={set('smtp_password')} autoComplete="new-password" />
+            <label htmlFor="settings-smtp-password">SMTP password {values.smtp_password ? '(configured)' : ''}</label>
+            <input id="settings-smtp-password" type="password" value={values.smtp_password} onChange={set('smtp_password')} autoComplete="new-password" />
           </div>
           <div>
-            <label>TLS</label>
-            <select value={values.smtp_tls} onChange={set('smtp_tls')}>
+            <label htmlFor="settings-tls">TLS</label>
+            <select id="settings-tls" value={values.smtp_tls} onChange={set('smtp_tls')}>
               <option value="false">Off</option><option value="true">STARTTLS</option>
             </select>
           </div>
           <div>
-            <label>Delivery mode</label>
-            <select value={values.email_dry_run} onChange={set('email_dry_run')}>
+            <label htmlFor="settings-delivery-mode">Delivery mode</label>
+            <select id="settings-delivery-mode" value={values.email_dry_run} onChange={set('email_dry_run')}>
               <option value="true">Dry run (log only)</option>
               <option value="false">Send emails</option>
             </select>
@@ -1413,23 +1413,23 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label>Event webhooks</label>
-            <select value={values.event_webhook_enabled} onChange={set('event_webhook_enabled')}>
+            <label htmlFor="settings-event-webhooks">Event webhooks</label>
+            <select id="settings-event-webhooks" value={values.event_webhook_enabled} onChange={set('event_webhook_enabled')}>
               <option value="false">Disabled</option><option value="true">Enabled</option>
             </select>
           </div>
           <div>
-            <label>Webhook URL {values.event_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
-            <input type="password" value={values.event_webhook_url} onChange={set('event_webhook_url')}
+            <label htmlFor="settings-webhook-url">Webhook URL {values.event_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input id="settings-webhook-url" type="password" value={values.event_webhook_url} onChange={set('event_webhook_url')}
               placeholder="https://api.example.com/cms-events" autoComplete="new-password" />
           </div>
           <div>
-            <label>Signing secret (optional) {values.event_webhook_secret ? '(configured)' : ''}</label>
-            <input type="password" value={values.event_webhook_secret} onChange={set('event_webhook_secret')} autoComplete="new-password" />
+            <label htmlFor="settings-signing-secret-optional">Signing secret (optional) {values.event_webhook_secret ? '(configured)' : ''}</label>
+            <input id="settings-signing-secret-optional" type="password" value={values.event_webhook_secret} onChange={set('event_webhook_secret')} autoComplete="new-password" />
           </div>
           <div>
-            <label>Events (comma-separated; blank = all)</label>
-            <input value={values.event_webhook_events} onChange={set('event_webhook_events')}
+            <label htmlFor="settings-events-comma-separated-blank">Events (comma-separated; blank = all)</label>
+            <input id="settings-events-comma-separated-blank" value={values.event_webhook_events} onChange={set('event_webhook_events')}
               placeholder="contract.validated, contract.terminated" />
           </div>
         </div>
@@ -1448,20 +1448,20 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
           <div>
-            <label>Slack webhook URL {values.slack_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
-            <input type="password" value={values.slack_webhook_url} onChange={set('slack_webhook_url')}
+            <label htmlFor="settings-slack-webhook-url">Slack webhook URL {values.slack_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input id="settings-slack-webhook-url" type="password" value={values.slack_webhook_url} onChange={set('slack_webhook_url')}
               placeholder="https://hooks.slack.com/services/…" autoComplete="new-password" />
           </div>
           <button className="secondary" onClick={() => sendChatTest('slack')}>Test Slack</button>
           <div>
-            <label>Microsoft Teams webhook URL {values.teams_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
-            <input type="password" value={values.teams_webhook_url} onChange={set('teams_webhook_url')}
+            <label htmlFor="settings-microsoft-teams-webhook-url">Microsoft Teams webhook URL {values.teams_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <input id="settings-microsoft-teams-webhook-url" type="password" value={values.teams_webhook_url} onChange={set('teams_webhook_url')}
               placeholder="https://outlook.office.com/webhook/…" autoComplete="new-password" />
           </div>
           <button className="secondary" onClick={() => sendChatTest('teams')}>Test Teams</button>
         </div>
-        <label style={{ marginTop: 10 }}>Also post the scheduled digest to chat</label>
-        <select value={values.digest_chat_enabled} onChange={set('digest_chat_enabled')}>
+        <label style={{ marginTop: 10 }} htmlFor="settings-also-post-the-scheduled">Also post the scheduled digest to chat</label>
+        <select id="settings-also-post-the-scheduled" value={values.digest_chat_enabled} onChange={set('digest_chat_enabled')}>
           <option value="false">Email only</option>
           <option value="true">Email + chat</option>
         </select>
@@ -1473,18 +1473,18 @@ export default function SettingsPage() {
         <p className="hint">Notify admins by email (and optionally a webhook) when a document fails extraction.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label>Failure alerts</label>
-            <select value={values.failure_alerts_enabled} onChange={set('failure_alerts_enabled')}>
+            <label htmlFor="settings-failure-alerts">Failure alerts</label>
+            <select id="settings-failure-alerts" value={values.failure_alerts_enabled} onChange={set('failure_alerts_enabled')}>
               <option value="true">Enabled</option><option value="false">Disabled</option>
             </select>
           </div>
           <div>
-            <label>Alert recipients (comma-separated; blank = all admins)</label>
-            <input value={values.failure_alert_emails} onChange={set('failure_alert_emails')} placeholder="ops@example.com, lead@example.com" />
+            <label htmlFor="settings-alert-recipients-comma-separated">Alert recipients (comma-separated; blank = all admins)</label>
+            <input id="settings-alert-recipients-comma-separated" value={values.failure_alert_emails} onChange={set('failure_alert_emails')} placeholder="ops@example.com, lead@example.com" />
           </div>
         </div>
-        <label>Webhook URL (optional — receives a JSON POST per failure)</label>
-        <input value={values.failure_alert_webhook} onChange={set('failure_alert_webhook')} placeholder="https://hooks.example.com/cms-failures" />
+        <label htmlFor="settings-webhook-url-optional-receives">Webhook URL (optional — receives a JSON POST per failure)</label>
+        <input id="settings-webhook-url-optional-receives" value={values.failure_alert_webhook} onChange={set('failure_alert_webhook')} placeholder="https://hooks.example.com/cms-failures" />
         <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save alert settings</button></div>
       </div>
 
@@ -1496,12 +1496,12 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label>Daily reminder run time (HH:MM, Asia/Kolkata)</label>
-            <input value={values.reminder_run_time} onChange={set('reminder_run_time')} />
+            <label htmlFor="settings-daily-reminder-run-time">Daily reminder run time (HH:MM, Asia/Kolkata)</label>
+            <input id="settings-daily-reminder-run-time" value={values.reminder_run_time} onChange={set('reminder_run_time')} />
           </div>
           <div>
-            <label>Remind for</label>
-            <select value={values.reminders_include_unvalidated}
+            <label htmlFor="settings-remind-for">Remind for</label>
+            <select id="settings-remind-for" value={values.reminders_include_unvalidated}
                     onChange={set('reminders_include_unvalidated')}>
               <option value="false">Validated contracts only</option>
               <option value="true">Validated and not-yet-validated contracts</option>
@@ -1529,32 +1529,32 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label>Digest</label>
-            <select value={values.digest_enabled} onChange={set('digest_enabled')}>
+            <label htmlFor="settings-digest">Digest</label>
+            <select id="settings-digest" value={values.digest_enabled} onChange={set('digest_enabled')}>
               <option value="false">Disabled</option><option value="true">Enabled</option>
             </select>
           </div>
           <div>
-            <label>Frequency</label>
-            <select value={values.digest_frequency} onChange={set('digest_frequency')}>
+            <label htmlFor="settings-frequency">Frequency</label>
+            <select id="settings-frequency" value={values.digest_frequency} onChange={set('digest_frequency')}>
               <option value="daily">Daily</option><option value="weekly">Weekly</option>
             </select>
           </div>
           <div>
-            <label>Day (weekly only)</label>
-            <select value={values.digest_day_of_week} onChange={set('digest_day_of_week')}
+            <label htmlFor="settings-day-weekly-only">Day (weekly only)</label>
+            <select id="settings-day-weekly-only" value={values.digest_day_of_week} onChange={set('digest_day_of_week')}
               disabled={values.digest_frequency !== 'weekly'}>
               {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
                 .map((d, i) => <option key={i} value={i}>{d}</option>)}
             </select>
           </div>
           <div>
-            <label>Send time (HH:MM, Asia/Kolkata)</label>
-            <input value={values.digest_time} onChange={set('digest_time')} placeholder="08:00" />
+            <label htmlFor="settings-send-time-hh-mm">Send time (HH:MM, Asia/Kolkata)</label>
+            <input id="settings-send-time-hh-mm" value={values.digest_time} onChange={set('digest_time')} placeholder="08:00" />
           </div>
         </div>
-        <label>Recipients (comma-separated; blank = all admins)</label>
-        <input value={values.digest_recipients} onChange={set('digest_recipients')} placeholder="manager@example.com, ops@example.com" />
+        <label htmlFor="settings-recipients-comma-separated-blank">Recipients (comma-separated; blank = all admins)</label>
+        <input id="settings-recipients-comma-separated-blank" value={values.digest_recipients} onChange={set('digest_recipients')} placeholder="manager@example.com, ops@example.com" />
         <div className="toolbar" style={{ marginTop: 10 }}>
           <button onClick={saveSettings}>Save digest settings</button>
           <button className="secondary" onClick={sendDigestNow}>Send digest now</button>
@@ -1572,26 +1572,26 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label>Low-confidence highlight threshold (0–1)</label>
-            <input value={values.confidence_threshold} onChange={set('confidence_threshold')} />
+            <label htmlFor="settings-low-confidence-highlight-threshold">Low-confidence highlight threshold (0–1)</label>
+            <input id="settings-low-confidence-highlight-threshold" value={values.confidence_threshold} onChange={set('confidence_threshold')} />
           </div>
           <div>
-            <label>Rule mapping changes apply to</label>
-            <select value={values.rule_change_scope} onChange={set('rule_change_scope')}>
+            <label htmlFor="settings-rule-mapping-changes-apply">Rule mapping changes apply to</label>
+            <select id="settings-rule-mapping-changes-apply" value={values.rule_change_scope} onChange={set('rule_change_scope')}>
               <option value="existing_and_new">Existing and new contracts</option>
               <option value="new_only">New contracts only</option>
             </select>
           </div>
           <div>
-            <label>Auto-draft renewals</label>
-            <select value={values.auto_renewal_enabled} onChange={set('auto_renewal_enabled')}>
+            <label htmlFor="settings-auto-draft-renewals">Auto-draft renewals</label>
+            <select id="settings-auto-draft-renewals" value={values.auto_renewal_enabled} onChange={set('auto_renewal_enabled')}>
               <option value="false">Off</option>
               <option value="true">On</option>
             </select>
           </div>
           <div>
-            <label>…this many days before expiry</label>
-            <input type="number" value={values.auto_renewal_lead_days} onChange={set('auto_renewal_lead_days')}
+            <label htmlFor="settings-this-many-days-before">…this many days before expiry</label>
+            <input id="settings-this-many-days-before" type="number" value={values.auto_renewal_lead_days} onChange={set('auto_renewal_lead_days')}
               disabled={values.auto_renewal_enabled !== 'true'} />
           </div>
         </div>
@@ -1601,8 +1601,8 @@ export default function SettingsPage() {
 
       <div className="card">
         <h3>Contract types &amp; tags</h3>
-        <label>Contract-type vocabulary (comma- or newline-separated) — suggested in the type dropdowns</label>
-        <textarea rows={2} value={values.contract_types} onChange={set('contract_types')}
+        <label htmlFor="settings-contract-type-vocabulary-comma">Contract-type vocabulary (comma- or newline-separated) — suggested in the type dropdowns</label>
+        <textarea id="settings-contract-type-vocabulary-comma" rows={2} value={values.contract_types} onChange={set('contract_types')}
           placeholder="NDA, MSA, SOW, Service Agreement, Purchase Order, Lease" />
         <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save contract types</button></div>
 
@@ -1634,8 +1634,8 @@ export default function SettingsPage() {
         <p className="hint">These populate the Currency and Business Unit (BU) pickers on the validation and authoring forms.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
           <div>
-            <label>Currencies</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
+            <span className="field-label" id="master-currencies-label">Currencies</span>
+            <div role="group" aria-labelledby="master-currencies-label" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
               {masterLists.currencies.map((c) => (
                 <span key={c} className="tag-chip">
                   {c}
@@ -1652,8 +1652,8 @@ export default function SettingsPage() {
             </div>
           </div>
           <div>
-            <label>Business units (BU)</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
+            <span className="field-label" id="master-bus-label">Business units (BU)</span>
+            <div role="group" aria-labelledby="master-bus-label" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
               {masterLists.business_units.map((b) => (
                 <span key={b} className="tag-chip">
                   {b}
@@ -1723,18 +1723,18 @@ export default function SettingsPage() {
                         onChange={(e) => setEditDept({ ...editDept, default_recipient_email: e.target.value })} />
                     </td>
                     <td>
-                      <label style={{ margin: 0 }}>Legal sign-off</label>
-                      <select value={editDept.approval_require_legal}
+                      <label style={{ margin: 0 }} htmlFor="settings-legal-sign-off">Legal sign-off</label>
+                      <select id="settings-legal-sign-off" value={editDept.approval_require_legal}
                         onChange={(e) => setEditDept({ ...editDept, approval_require_legal: e.target.value })}>
                         <option value="">Inherit global</option>
                         <option value="true">Required</option>
                         <option value="false">Not required</option>
                       </select>
-                      <label style={{ margin: '6px 0 0' }}>Finance threshold (blank = inherit, 0 = none)</label>
-                      <input type="number" placeholder="e.g. 1000000" value={editDept.approval_value_threshold}
+                      <label style={{ margin: '6px 0 0' }} htmlFor="settings-finance-threshold-blank-inherit">Finance threshold (blank = inherit, 0 = none)</label>
+                      <input id="settings-finance-threshold-blank-inherit" type="number" placeholder="e.g. 1000000" value={editDept.approval_value_threshold}
                         onChange={(e) => setEditDept({ ...editDept, approval_value_threshold: e.target.value })} />
-                      <label style={{ margin: '6px 0 0' }}>Default signers — one “Name | email | Role” per line</label>
-                      <textarea rows={2} placeholder={'Jane Doe | jane@iks.com | Signer\nVendor Rep | rep@vendor.com | Signer'}
+                      <label style={{ margin: '6px 0 0' }} htmlFor="settings-default-signers-one-name">Default signers — one “Name | email | Role” per line</label>
+                      <textarea id="settings-default-signers-one-name" rows={2} placeholder={'Jane Doe | jane@iks.com | Signer\nVendor Rep | rep@vendor.com | Signer'}
                         value={editDept.default_signers_text}
                         onChange={(e) => setEditDept({ ...editDept, default_signers_text: e.target.value })} />
                     </td>
@@ -1856,18 +1856,22 @@ export default function SettingsPage() {
           <p className="hint">
             Who can read classified contracts, and who must sign in with a second factor.
           </p>
-          <label>Roles that can read every contract, whatever its confidentiality</label>
+          <span className="field-label" id="bypass-roles-label">Roles that can read every contract, whatever its confidentiality</span>
+          <div role="group" aria-labelledby="bypass-roles-label">
           <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
             value={(values.confidentiality_bypass_roles || '').split(',').map((r) => r.trim()).filter(Boolean)}
             onChange={(next) => setValues({ ...values, confidentiality_bypass_roles: next.join(',') })} />
+          </div>
           <p className="hint">
             Administrators always can. Legal is included by default — a legal team that
             cannot read the sensitive contracts cannot advise on them.
           </p>
-          <label style={{ marginTop: 12 }}>Roles that must use two-factor authentication</label>
+          <span className="field-label" id="mfa-roles-label" style={{ marginTop: 12 }}>Roles that must use two-factor authentication</span>
+          <div role="group" aria-labelledby="mfa-roles-label">
           <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
             value={(values.mfa_required_roles || '').split(',').map((r) => r.trim()).filter(Boolean)}
             onChange={(next) => setValues({ ...values, mfa_required_roles: next.join(',') })} />
+          </div>
           <p className="hint">
             People in these roles are prompted to set it up and cannot turn it off again.
             They are not locked out before they enrol, so turning this on is safe.
@@ -1930,21 +1934,21 @@ export default function SettingsPage() {
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label>Embedding provider</label>
-            <select value={values.embedding_provider} onChange={set('embedding_provider')}>
+            <label htmlFor="settings-embedding-provider">Embedding provider</label>
+            <select id="settings-embedding-provider" value={values.embedding_provider} onChange={set('embedding_provider')}>
               <option value="concept">Concept (recommended, offline)</option>
               <option value="hashing">Legacy character matching</option>
               <option value="sentence_transformers">Neural encoder (requires install)</option>
             </select>
           </div>
           <div>
-            <label>Neural model name</label>
-            <input value={values.embedding_model || ''} onChange={set('embedding_model')}
+            <label htmlFor="settings-neural-model-name">Neural model name</label>
+            <input id="settings-neural-model-name" value={values.embedding_model || ''} onChange={set('embedding_model')}
               placeholder="all-MiniLM-L6-v2" />
           </div>
           <div>
-            <label>Vector weight in hybrid search <span className="hint">(0–1)</span></label>
-            <input type="number" step="0.05" min="0" max="1"
+            <label htmlFor="settings-vector-weight-in-hybrid">Vector weight in hybrid search <span className="hint">(0–1)</span></label>
+            <input id="settings-vector-weight-in-hybrid" type="number" step="0.05" min="0" max="1"
               value={values.hybrid_vector_weight || ''} onChange={set('hybrid_vector_weight')} />
           </div>
         </div>
@@ -1959,8 +1963,8 @@ export default function SettingsPage() {
         <div className="modal-backdrop">
           <div className="modal" style={{ maxWidth: 420 }}>
             <h3>Reset password — {resetFor.email}</h3>
-            <label>New password (min 8 characters)</label>
-            <input type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
+            <label htmlFor="settings-new-password-min-8">New password (min 8 characters)</label>
+            <input id="settings-new-password-min-8" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={resetPw.length < 8} onClick={submitReset}>Set password</button>
               <button className="secondary" onClick={() => setResetFor(null)}>Cancel</button>
@@ -2072,8 +2076,8 @@ function FxRatesAdmin() {
       <h3>Currencies &amp; FX rates <span className="hint">— normalize portfolio value (G15)</span></h3>
       {error && <div className="error">{error}</div>}
       <div className="toolbar" style={{ margin: '0 0 10px' }}>
-        <label style={{ margin: 0 }}>Base currency:</label>
-        <input value={base} onChange={(e) => setBase(e.target.value.toUpperCase())} style={{ maxWidth: 100 }} />
+        <label style={{ margin: 0 }} htmlFor="settings-base-currency">Base currency:</label>
+        <input id="settings-base-currency" value={base} onChange={(e) => setBase(e.target.value.toUpperCase())} style={{ maxWidth: 100 }} />
         <button className="secondary" onClick={saveBase}>Save base</button>
         <span className="hint">Each rate = how many {base} one unit is worth. The base currency is always 1.</span>
       </div>
@@ -2489,8 +2493,8 @@ function AuthoringPromptEditor({ onSaved, onError }) {
   return (
     <div>
       <div className="toolbar" style={{ margin: '0 0 8px' }}>
-        <label style={{ margin: 0 }}>Prompt</label>
-        <select value={name} onChange={(e) => { setName(e.target.value); setContent('') }}>
+        <label style={{ margin: 0 }} htmlFor="settings-prompt">Prompt</label>
+        <select id="settings-prompt" value={name} onChange={(e) => { setName(e.target.value); setContent('') }}>
           {catalog.map((c) => <option key={c.name} value={c.name}>{c.label}{c.customized ? ' — customized' : ''}</option>)}
         </select>
       </div>
@@ -2537,8 +2541,8 @@ function EmailTemplateEditor({ templates, onSaved, onError }) {
   return (
     <div>
       <div className="toolbar" style={{ margin: '0 0 8px' }}>
-        <label style={{ margin: 0 }}>Template</label>
-        <select value={name} onChange={(e) => setName(e.target.value)}>
+        <label style={{ margin: 0 }} htmlFor="settings-template">Template</label>
+        <select id="settings-template" value={name} onChange={(e) => setName(e.target.value)}>
           {templates.map((t) => (
             <option key={t.name} value={t.name}>{t.label || t.name}{t.customized ? ' — customized' : ''}</option>
           ))}
@@ -2548,10 +2552,10 @@ function EmailTemplateEditor({ templates, onSaved, onError }) {
       {placeholders.length > 0 && (
         <p className="hint">Placeholders: {placeholders.map((p) => `{${p}}`).join(' ')}</p>
       )}
-      <label>Subject</label>
-      <input value={subject} onChange={(e) => setSubject(e.target.value)} />
-      <label>Body (HTML)</label>
-      <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: 'monospace' }} />
+      <label htmlFor="settings-subject">Subject</label>
+      <input id="settings-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+      <label htmlFor="settings-body-html">Body (HTML)</label>
+      <textarea id="settings-body-html" rows={8} value={body} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: 'monospace' }} />
       <div className="toolbar" style={{ marginTop: 10 }}>
         <button onClick={save} disabled={!dirty}>Save template</button>
         <button className="secondary" onClick={resetToDefaultLocal}>Load default text</button>

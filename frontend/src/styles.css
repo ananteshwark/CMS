@@ -254,7 +254,12 @@ input, select, textarea {
   font-size: 13px; font-family: inherit; background: var(--surface); color: var(--text);
 }
 input:focus, select:focus, textarea:focus { outline: 2px solid #8fbdf1; border-color: #4d94e8; }
-label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; color: var(--label); }
+/* `.field-label` looks exactly like a <label> and is not one. It names a *group*
+   of controls — a set of checkboxes, a tag picker, a table of rates — where a
+   <label> would be wrong: a label points at one control, and pointing it at a
+   group means a screen reader announces the heading for the first checkbox and
+   nothing for the rest. The group carries aria-labelledby instead. */
+label, .field-label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 3px; color: var(--label); }
 
 .field-low-confidence input, .field-low-confidence select, .field-low-confidence textarea {
   border-color: var(--warn-border); background: var(--warn-bg);

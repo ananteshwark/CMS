@@ -18,8 +18,8 @@ export default function CustomFields({ contractType, values, onChange }) {
 
   return (
     <div style={{ marginTop: 8 }}>
-      <label style={{ fontWeight: 600 }}>Custom fields</label>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+      <span className="field-label" id="custom-fields-label" style={{ fontWeight: 600 }}>Custom fields</span>
+      <div role="group" aria-labelledby="custom-fields-label" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         {defs.map((f) => (
           <div key={f.key}>
             <label>{f.label}{f.required && ' *'}</label>

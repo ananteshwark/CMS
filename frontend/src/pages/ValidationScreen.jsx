@@ -269,8 +269,8 @@ export default function ValidationScreen() {
         <div className="modal-backdrop">
           <div className="modal" style={{ maxWidth: 480 }}>
             <h3>Reject contract</h3>
-            <label>Reason (e.g. not a contract)</label>
-            <textarea rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+            <label htmlFor="validationscreen-reason-e-g-not">Reason (e.g. not a contract)</label>
+            <textarea id="validationscreen-reason-e-g-not" rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={!rejectReason || busy} className="danger" onClick={reject}>Reject &amp; archive</button>
               <button className="secondary" onClick={() => setRejecting(false)}>Cancel</button>

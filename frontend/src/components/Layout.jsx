@@ -171,10 +171,10 @@ function ChangePasswordModal({ onClose }) {
           </>
         ) : (
           <>
-            <label>Current password</label>
-            <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-            <label>New password (min 8 characters)</label>
-            <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
+            <label htmlFor="layout-current-password">Current password</label>
+            <input id="layout-current-password" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+            <label htmlFor="layout-new-password-min-8">New password (min 8 characters)</label>
+            <input id="layout-new-password-min-8" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
             {error && <div className="error">{error}</div>}
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={!current || next.length < 8} onClick={submit}>Update password</button>

@@ -45,8 +45,8 @@ function ComplianceVault({ vendorId, vendor }) {
       {error && <div className="error">{error}</div>}
 
       <div className="toolbar" style={{ margin: '0 0 10px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <label style={{ margin: 0 }}>Risk rating:</label>
-        <select value={risk.risk_rating} onChange={(e) => setRisk({ ...risk, risk_rating: e.target.value })}>
+        <label style={{ margin: 0 }} htmlFor="vendorhistory-risk-rating">Risk rating:</label>
+        <select id="vendorhistory-risk-rating" value={risk.risk_rating} onChange={(e) => setRisk({ ...risk, risk_rating: e.target.value })}>
           <option value="">— not set —</option><option value="low">Low</option>
           <option value="medium">Medium</option><option value="high">High</option>
         </select>

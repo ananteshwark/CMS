@@ -880,19 +880,19 @@ export default function ContractDetail() {
             <h3>Type &amp; tags</h3>
             {canValidate ? (
               <>
-                <label>Assignee</label>
-                <select value={c.assignee_id || ''} onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}>
+                <label htmlFor="contractdetail-assignee">Assignee</label>
+                <select id="contractdetail-assignee" value={c.assignee_id || ''} onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}>
                   <option value="">— Unassigned —</option>
                   {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
-                <label style={{ marginTop: 8 }}>Contract type</label>
-                <input list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder="e.g. NDA, MSA, SOW" />
+                <label style={{ marginTop: 8 }} htmlFor="contractdetail-contract-type">Contract type</label>
+                <input id="contractdetail-contract-type" list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder="e.g. NDA, MSA, SOW" />
                 <datalist id="contract-type-list">
                   {allTypes.map((t) => <option key={t} value={t} />)}
                 </datalist>
-                <label style={{ marginTop: 8 }}>Tags</label>
+                <span className="field-label" id="contract-tags-label" style={{ marginTop: 8 }}>Tags</span>
                 {allTags.length === 0 && <p className="hint">No tags defined yet — create them in Admin Settings.</p>}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <div role="group" aria-labelledby="contract-tags-label" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {allTags.map((t) => (
                     <label key={t.id} style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
                       <input type="checkbox" style={{ width: 'auto' }}
@@ -1084,19 +1084,19 @@ export default function ContractDetail() {
 
           <div className="card">
             <h3>Reminder rule override</h3>
-            <label>Rule (blank = department default)</label>
-            <select value={override.reminder_rule_id} onChange={(e) => setOverride({ ...override, reminder_rule_id: e.target.value })} disabled={!canValidate}>
+            <label htmlFor="contractdetail-rule-blank-department-default">Rule (blank = department default)</label>
+            <select id="contractdetail-rule-blank-department-default" value={override.reminder_rule_id} onChange={(e) => setOverride({ ...override, reminder_rule_id: e.target.value })} disabled={!canValidate}>
               <option value="">— department default —</option>
               {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
-            <label>Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
-            <input value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
-            <label>Escalation after N reminders (blank = rule default)</label>
-            <input type="number" min="1" value={override.escalation_after}
+            <label htmlFor="contractdetail-custom-offsets-days-before">Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
+            <input id="contractdetail-custom-offsets-days-before" value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
+            <label htmlFor="contractdetail-escalation-after-n-reminders">Escalation after N reminders (blank = rule default)</label>
+            <input id="contractdetail-escalation-after-n-reminders" type="number" min="1" value={override.escalation_after}
               onChange={(e) => setOverride({ ...override, escalation_after: e.target.value })}
               disabled={!canValidate} placeholder="e.g. 3" />
-            <label>Escalation email — CC'd once the threshold is reached (blank = rule default)</label>
-            <input type="email" value={override.escalation_email}
+            <label htmlFor="contractdetail-escalation-email-cc-d">Escalation email — CC'd once the threshold is reached (blank = rule default)</label>
+            <input id="contractdetail-escalation-email-cc-d" type="email" value={override.escalation_email}
               onChange={(e) => setOverride({ ...override, escalation_email: e.target.value })}
               disabled={!canValidate} placeholder="escalation@example.com" />
             {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>Save override</button></div>}

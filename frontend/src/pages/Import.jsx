@@ -56,8 +56,8 @@ export default function Import() {
       {message && <div className="success">{message}</div>}
 
       <div className="card" style={{ maxWidth: 720 }}>
-        <label>Register file (.xlsx or .csv)</label>
-        <input type="file" accept=".xlsx,.csv" onChange={(e) => { setFile(e.target.files[0] || null); setPreview(null) }} />
+        <label htmlFor="import-register-file-xlsx-or">Register file (.xlsx or .csv)</label>
+        <input id="import-register-file-xlsx-or" type="file" accept=".xlsx,.csv" onChange={(e) => { setFile(e.target.files[0] || null); setPreview(null) }} />
         <div className="toolbar" style={{ marginTop: 12 }}>
           <button disabled={!file || busy} onClick={() => run(true)}>Preview (dry run)</button>
           <button disabled={!preview || busy} onClick={() => run(false)}>Confirm import</button>

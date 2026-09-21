@@ -188,12 +188,12 @@ export default function Vendors() {
         <div className="modal-backdrop">
           <div className="modal" style={{ maxWidth: 480 }}>
             <h3>New vendor</h3>
-            <label>Name</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <label>Aliases (comma-separated)</label>
-            <input value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
-            <label>Addresses (one per line)</label>
-            <textarea rows={2} value={form.addresses} onChange={(e) => setForm({ ...form, addresses: e.target.value })} />
+            <label htmlFor="vendors-name">Name</label>
+            <input id="vendors-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <label htmlFor="vendors-aliases-comma-separated">Aliases (comma-separated)</label>
+            <input id="vendors-aliases-comma-separated" value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
+            <label htmlFor="vendors-addresses-one-per-line">Addresses (one per line)</label>
+            <textarea id="vendors-addresses-one-per-line" rows={2} value={form.addresses} onChange={(e) => setForm({ ...form, addresses: e.target.value })} />
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={!form.name} onClick={create}>Create</button>
               <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>
@@ -241,8 +241,8 @@ export default function Vendors() {
               contracts are re-pointed, their names become aliases, and they are
               archived. This cannot be undone automatically.
             </p>
-            <label>Keep (survivor)</label>
-            <select value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
+            <label htmlFor="vendors-keep-survivor">Keep (survivor)</label>
+            <select id="vendors-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
               {selectedVendors.map((v) => (
                 <option key={v.id} value={v.id}>{v.name} ({v.contract_count ?? 0} contracts)</option>
               ))}

@@ -57,23 +57,23 @@ export default function TemplateLibrary() {
         <h3>New template</h3>
         <div className="split">
           <div className="pane">
-            <label>Name</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Standard MSA (India)" />
-            <label>Contract type</label>
-            <input list="tpl-types" value={form.contract_type} onChange={(e) => setForm({ ...form, contract_type: e.target.value })} />
+            <label htmlFor="templatelibrary-name">Name</label>
+            <input id="templatelibrary-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Standard MSA (India)" />
+            <label htmlFor="templatelibrary-contract-type">Contract type</label>
+            <input id="templatelibrary-contract-type" list="tpl-types" value={form.contract_type} onChange={(e) => setForm({ ...form, contract_type: e.target.value })} />
             <datalist id="tpl-types">
               {['MSA', 'SOW', 'NDA', 'Service Agreement', 'Purchase Agreement', 'Amendment', 'Renewal', ...types]
                 .filter((v, i, a) => a.indexOf(v) === i).map((t) => <option key={t} value={t} />)}
             </datalist>
           </div>
           <div className="pane">
-            <label>Department (optional)</label>
-            <select value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value })}>
+            <label htmlFor="templatelibrary-department-optional">Department (optional)</label>
+            <select id="templatelibrary-department-optional" value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value })}>
               <option value="">Any</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
-            <label>Description</label>
-            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label htmlFor="templatelibrary-description">Description</label>
+            <input id="templatelibrary-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
         </div>
         <div style={{ marginTop: 10 }}>

@@ -114,14 +114,13 @@ function ReviewerForm({ r, onDone }) {
   }
   return (
     <div className="review-respond">
-      <label>
+      <label htmlFor="reviews-r-status-pending-edit">
         {r.status === 'pending'
           ? 'Edit the highlighted text to suggest a change (suggesting mode)'
           : 'Revise your suggestion — sending again replaces your previous response'}
-      </label>
-      <textarea rows={3} value={suggested} onChange={(e) => setSuggested(e.target.value)} />
-      <label>Comment to the author (optional)</label>
-      <MentionInput rows={2} value={comment} onChange={setComment}
+      </label><textarea id="reviews-r-status-pending-edit" rows={3} value={suggested} onChange={(e) => setSuggested(e.target.value)} />
+      <label htmlFor="review-comment">Comment to the author (optional)</label>
+      <MentionInput id="review-comment" rows={2} value={comment} onChange={setComment}
         placeholder="Explain your suggestion… type @ to mention someone" />
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button disabled={busy} onClick={() => submit('approved')}>Approve as-is</button>

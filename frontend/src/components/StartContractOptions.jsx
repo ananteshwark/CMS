@@ -86,8 +86,8 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
         <div className="pane card">
           <h3>① From scratch</h3>
           <p className="hint">A standard section skeleton for the chosen type.</p>
-          <label>Contract type</label>
-          <input list="start-types" value={scratchType} onChange={(e) => setScratchType(e.target.value)}
+          <label htmlFor="startcontractoptions-contract-type">Contract type</label>
+          <input id="startcontractoptions-contract-type" list="start-types" value={scratchType} onChange={(e) => setScratchType(e.target.value)}
             placeholder="MSA, SOW, NDA…" />
           <div style={{ marginTop: 10 }}>
             <button disabled={busy} onClick={() => create({ origin: 'scratch', contract_type: scratchType })}>
@@ -130,8 +130,8 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
             <strong>#{picked.sr_no} — {picked.vendor_name || picked.signing_entity || 'contract'}</strong>
             {' '}<button className="linklike" onClick={() => setPicked(null)}>change</button>
             <div className="toolbar" style={{ marginTop: 8 }}>
-              <label style={{ margin: 0 }}>Link as:</label>
-              <select value={linkAs} onChange={(e) => setLinkAs(e.target.value)}>
+              <label style={{ margin: 0 }} htmlFor="startcontractoptions-link-as">Link as:</label>
+              <select id="startcontractoptions-link-as" value={linkAs} onChange={(e) => setLinkAs(e.target.value)}>
                 <option value="">Standalone copy</option>
                 <option value="renewal">Renewal (join renewal chain)</option>
                 <option value="amendment">Amendment (join renewal chain)</option>
@@ -169,8 +169,8 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
           “counterparty paper” to review it against the clause library and playbook.
         </p>
         <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-          <label style={{ margin: 0 }}>Contract type (optional):</label>
-          <input list="start-types" value={importType} onChange={(e) => setImportType(e.target.value)}
+          <label style={{ margin: 0 }} htmlFor="startcontractoptions-contract-type-optional">Contract type (optional):</label>
+          <input id="startcontractoptions-contract-type-optional" list="start-types" value={importType} onChange={(e) => setImportType(e.target.value)}
             placeholder="MSA, SOW, NDA…" style={{ maxWidth: 200 }} />
           <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={importThirdParty}

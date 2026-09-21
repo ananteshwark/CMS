@@ -38,8 +38,8 @@ function ContractSearch() {
       <h3>Search contracts</h3>
       <form className="toolbar" onSubmit={search}>
         <input placeholder="Vendor name…" value={vendor} onChange={(e) => setVendor(e.target.value)} style={{ minWidth: 220 }} />
-        <label style={{ margin: 0, whiteSpace: 'nowrap' }}>Expiring in month:</label>
-        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        <label style={{ margin: 0, whiteSpace: 'nowrap' }} htmlFor="dashboard-expiring-in-month">Expiring in month:</label>
+        <input id="dashboard-expiring-in-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
         <button disabled={busy || (!vendor && !month)}>Search</button>
         {results && (
           <button type="button" className="secondary" onClick={() => { setResults(null); setVendors([]); setVendor(''); setMonth('') }}>

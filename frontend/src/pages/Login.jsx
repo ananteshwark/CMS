@@ -160,10 +160,10 @@ export default function Login() {
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <h2>Contract Management System</h2>
-        <label>Email</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
-        <label>Password</label>
-        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required />
+        <label htmlFor="login-email">Email</label>
+        <input id="login-email" value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
+        <label htmlFor="login-password">Password</label>
+        <input id="login-password" value={password} onChange={(e) => setPassword(e.target.value)} type="password" required />
         {error && <div className="error">{error}</div>}
         <div style={{ marginTop: 16 }}>
           <button disabled={busy} style={{ width: '100%' }}>Sign in</button>

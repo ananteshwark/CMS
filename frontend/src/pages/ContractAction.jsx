@@ -106,36 +106,36 @@ export default function ContractAction() {
           <h3 style={{ marginTop: 0 }}>Renewal details</h3>
           <p className="hint">Prefilled from the current contract — adjust as needed. Dates default to the next term.</p>
 
-          <label>Entity name</label>
-          <select value={form.signing_entity} onChange={(e) => setForm({ ...form, signing_entity: e.target.value })}>
+          <label htmlFor="contractaction-entity-name">Entity name</label>
+          <select id="contractaction-entity-name" value={form.signing_entity} onChange={(e) => setForm({ ...form, signing_entity: e.target.value })}>
             {!(opts.signing_entities || []).includes(form.signing_entity) && form.signing_entity &&
               <option value={form.signing_entity}>{form.signing_entity}</option>}
             {(opts.signing_entities || []).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
 
-          <label>Document type</label>
-          <select value={form.contract_type} onChange={(e) => setForm({ ...form, contract_type: e.target.value })}>
+          <label htmlFor="contractaction-document-type">Document type</label>
+          <select id="contractaction-document-type" value={form.contract_type} onChange={(e) => setForm({ ...form, contract_type: e.target.value })}>
             {!(opts.contract_types || []).includes(form.contract_type) && form.contract_type &&
               <option value={form.contract_type}>{form.contract_type}</option>}
             {(opts.contract_types || []).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
 
-          <label>Service type</label>
-          <input value={form.contract_service} onChange={(e) => setForm({ ...form, contract_service: e.target.value })} />
+          <label htmlFor="contractaction-service-type">Service type</label>
+          <input id="contractaction-service-type" value={form.contract_service} onChange={(e) => setForm({ ...form, contract_service: e.target.value })} />
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label>Start date (renewal)</label>
-              <input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+              <label htmlFor="contractaction-start-date-renewal">Start date (renewal)</label>
+              <input id="contractaction-start-date-renewal" type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
             </div>
             <div>
-              <label>End date</label>
-              <input type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
+              <label htmlFor="contractaction-end-date">End date</label>
+              <input id="contractaction-end-date" type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
             </div>
           </div>
 
-          <label>Any PHI shared?</label>
-          <select value={form.phi_shared} onChange={(e) => setForm({ ...form, phi_shared: e.target.value })}>
+          <label htmlFor="contractaction-any-phi-shared">Any PHI shared?</label>
+          <select id="contractaction-any-phi-shared" value={form.phi_shared} onChange={(e) => setForm({ ...form, phi_shared: e.target.value })}>
             <option value="no">No</option>
             <option value="yes">Yes</option>
           </select>

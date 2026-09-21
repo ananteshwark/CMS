@@ -1058,13 +1058,13 @@ export default function AuthoringWorkspace() {
             <button className="secondary" title="Collapse document" aria-label="Collapse document pane" onClick={() => setCollapse(collapse === 'left' ? '' : 'left')}>⇤</button>
           </div>
           <fieldset disabled={finalized} style={{ border: 0, padding: 0, margin: 0 }}>
-            <label>Signing Entity</label>
+            <label htmlFor="fld-signing_entity">Signing Entity</label>
             <input id="fld-signing_entity" value={fields.signing_entity || ''} onChange={(e) => setField('signing_entity', e.target.value)} />
 
-            <label>Counterparty</label>
-            <div id="fld-vendor"><VendorPicker value={draft.vendor_id} rawName={fields.vendor} onPick={onVendor} onCreate={(name) => onVendor({ id: 'new', name })} /></div>
+            <span className="field-label" id="counterparty-label">Counterparty</span>
+            <div role="group" aria-labelledby="counterparty-label" id="fld-vendor"><VendorPicker value={draft.vendor_id} rawName={fields.vendor} onPick={onVendor} onCreate={(name) => onVendor({ id: 'new', name })} /></div>
 
-            <label>Department</label>
+            <label htmlFor="fld-department">Department</label>
             <select id="fld-department" value={draft.department_id || ''} onChange={(e) => onDepartment(e.target.value)}>
               <option value="">— select —</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -1229,14 +1229,14 @@ export default function AuthoringWorkspace() {
                       <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400 }}>
                         <input type="checkbox" style={{ width: 'auto' }} checked={sendOpts.reminder_enabled} onChange={(e) => setSendOpts({ ...sendOpts, reminder_enabled: e.target.checked })} /> Send reminders
                       </label>
-                      <label>Reminder every (days)</label>
-                      <input type="number" value={sendOpts.reminder_frequency_days} onChange={(e) => setSendOpts({ ...sendOpts, reminder_frequency_days: e.target.value })} disabled={!sendOpts.reminder_enabled} />
+                      <label htmlFor="authoringworkspace-reminder-every-days">Reminder every (days)</label>
+                      <input id="authoringworkspace-reminder-every-days" type="number" value={sendOpts.reminder_frequency_days} onChange={(e) => setSendOpts({ ...sendOpts, reminder_frequency_days: e.target.value })} disabled={!sendOpts.reminder_enabled} />
                     </div>
                     <div className="pane">
-                      <label>Expires after (days)</label>
-                      <input type="number" value={sendOpts.expire_days} onChange={(e) => setSendOpts({ ...sendOpts, expire_days: e.target.value })} />
-                      <label>DocuSign template ID (optional)</label>
-                      <input value={sendOpts.template_id} onChange={(e) => setSendOpts({ ...sendOpts, template_id: e.target.value })} placeholder="server template id" />
+                      <label htmlFor="authoringworkspace-expires-after-days">Expires after (days)</label>
+                      <input id="authoringworkspace-expires-after-days" type="number" value={sendOpts.expire_days} onChange={(e) => setSendOpts({ ...sendOpts, expire_days: e.target.value })} />
+                      <label htmlFor="authoringworkspace-docusign-template-id-optional">DocuSign template ID (optional)</label>
+                      <input id="authoringworkspace-docusign-template-id-optional" value={sendOpts.template_id} onChange={(e) => setSendOpts({ ...sendOpts, template_id: e.target.value })} placeholder="server template id" />
                     </div>
                   </div>
                 </div>
@@ -1260,12 +1260,12 @@ export default function AuthoringWorkspace() {
               draft to the vendor while reviews are outstanding, and you can send it out again
               as many times as you need.
             </p>
-            <label>Section under review</label>
+            <span className="field-label">Section under review</span>
             {reviewExcerpt
               ? <blockquote className="review-excerpt">{reviewExcerpt}</blockquote>
               : <p className="hint">No text selected — the whole draft is under review. Tip: highlight a section in the editor before clicking “Send for review” to scope it.</p>}
-            <label>Reviewers</label>
-            <div className="reviewer-list">
+            <span className="field-label" id="reviewers-label">Reviewers</span>
+            <div role="group" aria-labelledby="reviewers-label" className="reviewer-list">
               {reviewers.length === 0 && <p className="hint">No active users to pick from.</p>}
               <input placeholder="Filter by name…" value={reviewerFilter} style={{ marginBottom: 6 }}
                 onChange={(e) => setReviewerFilter(e.target.value)} />
@@ -1277,8 +1277,8 @@ export default function AuthoringWorkspace() {
                 </label>
               ))}
             </div>
-            <label>Note to reviewers (optional)</label>
-            <textarea rows={2} value={reviewNote} onChange={(e) => setReviewNote(e.target.value)}
+            <label htmlFor="authoringworkspace-note-to-reviewers-optional">Note to reviewers (optional)</label>
+            <textarea id="authoringworkspace-note-to-reviewers-optional" rows={2} value={reviewNote} onChange={(e) => setReviewNote(e.target.value)}
               placeholder="e.g. please confirm the liability cap in this section" />
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button disabled={reviewSel.length === 0} onClick={sendReview}>Send to {reviewSel.length || ''} reviewer(s)</button>
@@ -1346,29 +1346,29 @@ export default function AuthoringWorkspace() {
             )}
             <div className="split">
               <div className="pane">
-                <label>Recipient email</label>
-                <input value={share.email} onChange={(e) => setShare({ ...share, email: e.target.value })} />
-                <label>Recipient name</label>
-                <input value={share.name} onChange={(e) => setShare({ ...share, name: e.target.value })} />
-                <label>Access level</label>
-                <select value={share.access} onChange={(e) => setShare({ ...share, access: e.target.value })}>
+                <label htmlFor="authoringworkspace-recipient-email">Recipient email</label>
+                <input id="authoringworkspace-recipient-email" value={share.email} onChange={(e) => setShare({ ...share, email: e.target.value })} />
+                <label htmlFor="authoringworkspace-recipient-name">Recipient name</label>
+                <input id="authoringworkspace-recipient-name" value={share.name} onChange={(e) => setShare({ ...share, name: e.target.value })} />
+                <label htmlFor="authoringworkspace-access-level">Access level</label>
+                <select id="authoringworkspace-access-level" value={share.access} onChange={(e) => setShare({ ...share, access: e.target.value })}>
                   <option value="VIEW">View only</option>
                   <option value="COMMENT">Comment only</option>
                   <option value="SUGGEST">Suggest edits</option>
                 </select>
               </div>
               <div className="pane">
-                <label>Expires in (days)</label>
-                <input type="number" value={share.expires_days} onChange={(e) => setShare({ ...share, expires_days: e.target.value })} />
-                <label>Response due in (days, optional)</label>
-                <input type="number" value={share.due_days} onChange={(e) => setShare({ ...share, due_days: e.target.value })} />
+                <label htmlFor="authoringworkspace-expires-in-days">Expires in (days)</label>
+                <input id="authoringworkspace-expires-in-days" type="number" value={share.expires_days} onChange={(e) => setShare({ ...share, expires_days: e.target.value })} />
+                <label htmlFor="authoringworkspace-response-due-in-days">Response due in (days, optional)</label>
+                <input id="authoringworkspace-response-due-in-days" type="number" value={share.due_days} onChange={(e) => setShare({ ...share, due_days: e.target.value })} />
                 <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 400, marginTop: 12 }}>
                   <input type="checkbox" style={{ width: 'auto' }} checked={share.require_otp} onChange={(e) => setShare({ ...share, require_otp: e.target.checked })} /> Require emailed OTP on first open
                 </label>
               </div>
             </div>
-            <label>Cover message</label>
-            <textarea rows={2} value={share.cover_message} onChange={(e) => setShare({ ...share, cover_message: e.target.value })} />
+            <label htmlFor="authoringworkspace-cover-message">Cover message</label>
+            <textarea id="authoringworkspace-cover-message" rows={2} value={share.cover_message} onChange={(e) => setShare({ ...share, cover_message: e.target.value })} />
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button onClick={createShare} disabled={!share.email.trim()}>Create link</button>
               <button className="secondary" onClick={() => setShareOpen(false)}>Close</button>

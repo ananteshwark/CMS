@@ -425,8 +425,10 @@ export default function ContractForm({
         onChange={(next) => setForm({ ...form, custom_fields: next })} />
 
       <div style={{ marginTop: 12 }}>
-        <label>Line items — unit rates</label>
         <table className="grid">
+          <caption className="field-label" style={{ textAlign: 'left' }}>
+            Line items — unit rates
+          </caption>
           <thead>
             <tr><th>Item</th><th>Unit</th><th>Qty</th><th>Unit rate</th><th>Amount</th><th /></tr>
           </thead>

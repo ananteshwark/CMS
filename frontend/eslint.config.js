@@ -3,6 +3,7 @@ import globals from "globals";
 import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 
 /**
  * Flat config for the SPA. The frontend had no lint configuration at all, so
@@ -35,9 +36,21 @@ export default [
       react,
       "react-hooks": reactHooks,
       "react-refresh": reactRefresh,
+      "jsx-a11y": jsxA11y,
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // Accessibility as errors, not warnings (R11). A label that is not tied
+      // to its input, a click handler on a div, an image with no alternative
+      // text: each one is a person who cannot use the page, and each is
+      // cheapest to fix in the commit that introduces it. Warnings here would
+      // accumulate the way the two below did.
+      ...jsxA11y.flatConfigs.recommended.rules,
+      // The default depth of 2 cannot see label text wrapped for layout —
+      // `<label><input/><span><code>…</code></span></label>` reads as a label
+      // with no text when it plainly has some. Three levels covers the nesting
+      // this codebase uses and still catches a genuinely empty label.
+      "jsx-a11y/label-has-associated-control": ["error", { depth: 3 }],
       // Without this, every component referenced only from JSX looks unused to
       // no-unused-vars — which reported 96 dead imports that were nothing of
       // the kind. JSX references are references.
