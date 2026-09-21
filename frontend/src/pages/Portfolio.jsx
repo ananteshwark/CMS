@@ -126,7 +126,7 @@ export default function Portfolio() {
                   background: b.high_pct >= 40 ? 'var(--danger, #b5361f)' : 'var(--accent, #14508a)',
                   borderRadius: '3px 3px 0 0', minHeight: 2,
                 }} />
-                <div className="hint" style={{ fontSize: 10, marginTop: 4 }}>{b.month.slice(5)}</div>
+                <div className="hint" style={{ fontSize: '0.625rem', marginTop: 4 }}>{b.month.slice(5)}</div>
               </div>
             ))}
           </div>

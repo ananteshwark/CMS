@@ -140,7 +140,7 @@ export default function VendorPortal() {
 
       <div className="split">
         <div className="pane card" style={{ position: 'relative' }}>
-          {draft.watermark && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.06, fontSize: 48, display: 'grid', placeItems: 'center', transform: 'rotate(-20deg)' }}>CONFIDENTIAL DRAFT</div>}
+          {draft.watermark && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.06, fontSize: '3rem', display: 'grid', placeItems: 'center', transform: 'rotate(-20deg)' }}>CONFIDENTIAL DRAFT</div>}
           {canReplace ? (
             <div className="toolbar" style={{ margin: '0 0 8px' }}>
               <span className="hint">{mode === 'inline'

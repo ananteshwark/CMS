@@ -11,7 +11,7 @@ const TYPES = ['', 'payment', 'report', 'renewal', 'notice', 'sla', 'insurance',
 function Stat({ label, value, tone }) {
   return (
     <div className="card" style={{ flex: 1, minWidth: 120, textAlign: 'center', margin: 0 }}>
-      <div style={{ fontSize: 26, fontWeight: 700 }} className={tone ? `stat-${tone}` : undefined}>{value}</div>
+      <div style={{ fontSize: '1.625rem', fontWeight: 700 }} className={tone ? `stat-${tone}` : undefined}>{value}</div>
       <div className="hint">{label}</div>
     </div>
   )

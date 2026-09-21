@@ -216,7 +216,7 @@ export default function AiGovernance() {
                   <td className="hint" style={{ maxWidth: 420 }}>
                     <details>
                       <summary>{(f.prompt || '').slice(0, 70)}…</summary>
-                      <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{f.prompt}</pre>
+                      <pre style={{ whiteSpace: 'pre-wrap', fontSize: '0.75rem' }}>{f.prompt}</pre>
                     </details>
                   </td>
                 </tr>

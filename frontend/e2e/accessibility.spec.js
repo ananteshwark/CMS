@@ -117,3 +117,73 @@ test.describe('accessibility', () => {
     await expect(opener).toBeFocused()
   })
 })
+
+test.describe('small screens and enlarged text', () => {
+  // These two were recorded as unverified in docs/ACCESSIBILITY.md. Verifying
+  // them found one criterion already met and one not met at all.
+  test('a 320px screen needs no sideways scrolling to read the page', async ({ page }) => {
+    // WCAG 1.4.10. 320 CSS pixels is the narrowest the criterion asks for, and
+    // also what a 1280px window looks like at 400% zoom.
+    await login(page)
+    await page.setViewportSize({ width: 320, height: 800 })
+    for (const [path, name] of PAGES) {
+      await page.goto(path)
+      await page.waitForLoadState('networkidle')
+      const overflow = await page.evaluate(() => {
+        const de = document.documentElement
+        return de.scrollWidth - de.clientWidth
+      })
+      // The register tables are wider than 320px and always will be — a rate
+      // card is two-dimensional, which the criterion explicitly allows for. The
+      // requirement is that the *document* does not scroll sideways: the table
+      // scrolls inside the main region, which is focusable, so the columns can
+      // be reached from the keyboard.
+      expect(overflow, `${name} needs ${overflow}px of horizontal document scrolling`).toBe(0)
+    }
+  })
+
+  test('text can be doubled without spilling out of the page', async ({ page }) => {
+    // WCAG 1.4.4. This one was not met: every font size was in px, so the
+    // browser's text-size setting moved nothing at all. The check has two
+    // halves, and the first is the one that matters — without it the second
+    // passes for the wrong reason, which is how the failure went unnoticed.
+    await login(page)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/contracts')
+    await page.waitForLoadState('networkidle')
+
+    const result = await page.evaluate(() => {
+      const size = (sel) => {
+        const el = document.querySelector(sel)
+        return el ? parseFloat(getComputedStyle(el).fontSize) : null
+      }
+      const before = { body: size('body'), cell: size('td'), button: size('button') }
+      document.documentElement.style.fontSize = '200%'
+      const after = { body: size('body'), cell: size('td'), button: size('button') }
+
+      // Enlarged text has to stay inside whatever holds it. The sidebar was a
+      // fixed 220px, so at 200% the navigation labels ran out over the page.
+      const side = document.querySelector('.sidebar')
+      const spilling = []
+      for (const el of document.querySelectorAll('.sidebar a, .sidebar h1, button')) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          spilling.push(`${el.tagName.toLowerCase()}: "${(el.textContent || '').trim().slice(0, 20)}"`)
+        }
+      }
+      const out = {
+        before,
+        after,
+        sidebarOverflow: side.scrollWidth - side.clientWidth,
+        spilling: spilling.slice(0, 5),
+      }
+      document.documentElement.style.fontSize = ''
+      return out
+    })
+
+    expect(result.after.body, 'body text did not respond to the text-size setting')
+      .toBeCloseTo(result.before.body * 2, 0)
+    expect(result.after.cell).toBeCloseTo(result.before.cell * 2, 0)
+    expect(result.sidebarOverflow, 'the navigation no longer fits its own column').toBe(0)
+    expect(result.spilling, result.spilling.join(', ')).toEqual([])
+  })
+})

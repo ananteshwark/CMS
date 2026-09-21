@@ -284,7 +284,7 @@ export default function ClauseLibrary() {
                     <div key={t} style={{ marginTop: 6 }}>
                       <TierBadge tier={t} />
                       {g.tiers[t].map((v) => (
-                        <div key={v.id} className="snippet" style={{ whiteSpace: 'pre-wrap', margin: '4px 0', fontSize: 13 }}>
+                        <div key={v.id} className="snippet" style={{ whiteSpace: 'pre-wrap', margin: '4px 0', fontSize: '0.8125rem' }}>
                           <div className="toolbar" style={{ margin: 0 }}>
                             <span className="hint">{v.label} · used {v.usage_count}×</span>
                             <span className="spacer" />

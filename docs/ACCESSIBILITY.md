@@ -36,6 +36,8 @@ for the first time produced **278 violations**, and they were not exotic:
 | 1.1.1 Non-text content | Every image has alternative text; decorative artwork is `alt=""`. | `jsx-a11y/alt-text` as an error; axe. |
 | 1.3.1 Info and relationships | Every control has a programmatic label. Grouped checkboxes and radios use `role="group"` with `aria-labelledby` rather than a `<label>` pointing at nothing. | `jsx-a11y/label-has-associated-control` as an error; axe; the e2e specs address the login form by label, so a regression fails the suite. |
 | 1.4.3 Contrast (minimum) | Light theme: body text 15.3:1, muted text 5.43:1 (was 3.65:1), warning text 5.05:1. Dark theme: 13.9:1 and 6.38:1. | axe, in a browser, on six pages. Computed contrast cannot be linted. |
+| 1.4.4 Resize text | Every font size is in `rem`, so the browser's text-size setting moves them. All 59 were in `px`, which that setting cannot touch — page zoom worked, text-only enlargement did nothing. Fixed-width boxes that hold text are in `rem` too, so the sidebar grows with its labels instead of spilling them over the page. | `accessibility.spec.js`, which asserts the text actually doubled *before* checking that nothing overflows — otherwise the second half passes for the wrong reason, which is how this went unnoticed. |
+| 1.4.10 Reflow | No document-level horizontal scrolling at 320 CSS pixels on any checked page. The register tables are wider than that and scroll inside the main region, which is focusable, so their right-hand columns can be reached from the keyboard. | `accessibility.spec.js` at a 320px viewport; axe at the same size. |
 | 1.4.11 Non-text contrast | Input borders 3.22:1 light / 3.61:1 dark, up from 1.56:1 and 1.72:1 — a boundary you had to know was there. Focus ring 6.97:1 / 6.03:1. | Computed against every surface the token is used on; axe does not check this one. |
 | 2.1.1 Keyboard | No control is mouse-only: the handlers that sat on `<div>`s are on `<button>`s. The authoring pane dividers implement the ARIA window-splitter pattern and move with the arrow keys. | `jsx-a11y` interactive-element rules as errors; manual. |
 | 2.1.2 No keyboard trap | Dialogs trap Tab deliberately — which is the required behaviour — and always release on Escape. | `accessibility.spec.js`, in a browser. |
@@ -83,6 +85,12 @@ fail. Firefox and Safari do not do that, and neither does the programmatic
 `main.focus()` that every in-app navigation depends on. The navigation test
 fails when the attribute is removed; the skip-link test does not.
 
+The resize check nearly went the same way. Doubling the root font size and
+looking for clipped text reported every page clean — because every font size
+was in `px`, the root size moved nothing, and there was no enlarged text to
+clip. A check that cannot observe the thing it is checking reports success.
+It now asserts the text actually doubled before it looks at what overflows.
+
 ## Known gaps
 
 Stated plainly, because a conformance claim without them is not worth reading.
@@ -97,9 +105,6 @@ Stated plainly, because a conformance claim without them is not worth reading.
 - **The PDF viewer.** Risk shading is drawn as an overlay on a rendered page
   image. The extracted-text view beside it carries the same content as text and
   is the accessible path; the overlay itself is not.
-- **1.4.10 Reflow and 1.4.4 Resize text are unverified.** The application
-  assumes a desktop width. Neither criterion has been checked at 320 CSS pixels
-  or at 200% zoom, and the data-dense tables are unlikely to pass without work.
 - **1.2.x (time-based media)** does not apply: there is no audio or video.
 - **Charts** convey information by colour and position and have no textual
   equivalent yet.

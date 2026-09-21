@@ -1214,7 +1214,7 @@ export default function SettingsPage() {
         {aiTest && (
           <div className={aiTest.ok ? 'success' : 'error'} style={{ marginTop: 6 }}>
             <strong>{aiTest.ok ? '✓ Reached' : '✗ Failed'}: {aiTest.provider} / {aiTest.model || '(no model)'}</strong>
-            {aiTest.error && <div style={{ marginTop: 4, fontFamily: 'monospace', fontSize: 12, wordBreak: 'break-word' }}>{aiTest.error}</div>}
+            {aiTest.error && <div style={{ marginTop: 4, fontFamily: 'monospace', fontSize: '0.75rem', wordBreak: 'break-word' }}>{aiTest.error}</div>}
             {aiTest.hint && <div style={{ marginTop: 4 }}>{aiTest.hint}</div>}
             {aiTest.ok && aiTest.reply && <div className="hint" style={{ marginTop: 4 }}>Replied: “{aiTest.reply}”</div>}
           </div>

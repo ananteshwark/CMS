@@ -141,7 +141,7 @@ function NotificationBell() {
               className={`as-button bell-item${n.read ? '' : ' unread'}`}
               style={{ display: 'block', width: '100%' }} onClick={() => openItem(n)}>
               <div>{n.message}</div>
-              <div className="hint" style={{ fontSize: 11 }}>{new Date(n.created_at).toLocaleString()}</div>
+              <div className="hint" style={{ fontSize: '0.6875rem' }}>{new Date(n.created_at).toLocaleString()}</div>
             </button>
           ))}
         </div>
@@ -167,23 +167,23 @@ function ChangePasswordModal({ onClose }) {
   return (
     <Modal onClose={onClose} label="Change my password" style={{ maxWidth: 400 }}>
       <h3>Change my password</h3>
-        {done ? (
-          <>
-            <div className="success">Password updated.</div>
-            <button onClick={onClose}>Close</button>
-          </>
-        ) : (
-          <>
-            <label htmlFor="layout-current-password">Current password</label>
-            <input id="layout-current-password" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-            <label htmlFor="layout-new-password-min-8">New password (min 8 characters)</label>
-            <input id="layout-new-password-min-8" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
-            {error && <div className="error">{error}</div>}
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button disabled={!current || next.length < 8} onClick={submit}>Update password</button>
-              <button className="secondary" onClick={onClose}>Cancel</button>
-            </div>
-          </>
+      {done ? (
+        <>
+          <div className="success">Password updated.</div>
+          <button onClick={onClose}>Close</button>
+        </>
+      ) : (
+        <>
+          <label htmlFor="layout-current-password">Current password</label>
+          <input id="layout-current-password" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+          <label htmlFor="layout-new-password-min-8">New password (min 8 characters)</label>
+          <input id="layout-new-password-min-8" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
+          {error && <div className="error">{error}</div>}
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button disabled={!current || next.length < 8} onClick={submit}>Update password</button>
+            <button className="secondary" onClick={onClose}>Cancel</button>
+          </div>
+        </>
       )}
     </Modal>
   )

@@ -1010,7 +1010,7 @@ export default function ContractDetail() {
             {notes.length === 0 && <p className="hint">No notes yet.</p>}
             {notes.map((n) => (
               <div key={n.id} style={{ borderTop: '1px solid #eef2f6', padding: '8px 0' }}>
-                <div style={{ fontSize: 12, color: '#64748b' }}>
+                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                   <b>{n.author || 'system'}</b> · {new Date(n.created_at).toLocaleString()}
                   {(isAdmin || n.author_id === user.id) && canValidate && (
                     <button className="danger" style={{ float: 'right', padding: '1px 8px' }} onClick={() => deleteNote(n.id)}>×</button>

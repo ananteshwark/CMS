@@ -174,7 +174,7 @@ export default function Login() {
           <button disabled={busy} style={{ width: '100%' }}>Sign in</button>
         </div>
         {(googleClientId || oidc.enabled) && (
-          <div style={{ textAlign: 'center', color: 'var(--muted)', margin: '16px 0 12px', fontSize: 12 }}>
+          <div style={{ textAlign: 'center', color: 'var(--muted)', margin: '16px 0 12px', fontSize: '0.75rem' }}>
             — or —
           </div>
         )}
@@ -187,7 +187,7 @@ export default function Login() {
           <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
         )}
         {version && (
-          <div style={{ textAlign: 'center', color: 'var(--muted)', marginTop: 18, fontSize: 12 }}>
+          <div style={{ textAlign: 'center', color: 'var(--muted)', marginTop: 18, fontSize: '0.75rem' }}>
             v{version}
           </div>
         )}
