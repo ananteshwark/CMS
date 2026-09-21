@@ -86,6 +86,7 @@ test.describe('language', () => {
   const TRANSLATED = [
     '/obligations', '/validation', '/contracts', '/', '/tasks', '/requests',
     '/duplicates', '/audit', '/retention', '/vendors', '/ingestion',
+    '/leakage', '/contracts/import', '/account', '/reports', '/portfolio',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {

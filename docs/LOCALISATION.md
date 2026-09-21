@@ -4,19 +4,21 @@ The interface can be read in more than one language. English is the source;
 Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
-**Status: the everyday screens and most of the administration ones are
-translated** — the shell (navigation, sign-in, search, notifications and the
-account box, which is what every reader meets first), the dashboard, the
-contract register, the validation queue, obligations, tasks, contract
-requests, duplicate review, the audit log, data retention, the vendor master
-and the ingestion log.
+**Status: the everyday screens, the reporting screens and most of the
+administration ones are translated** — the shell (navigation, sign-in, search,
+notifications and the account box, which is what every reader meets first), the
+dashboard, the contract register, the validation queue, obligations, tasks,
+contract requests, duplicate review, the audit log, data retention, the vendor
+master, the ingestion log, value leakage, the bulk importer, My account
+(including two-factor setup and the Word add-in), Reports & Search and
+Portfolio intelligence.
 
-**Not yet:** Admin Settings, the reporting screens, the record screens
-(contract detail, the validation screen) and the authoring suite. They still
-hold their English inline, and [Translating a page](#translating-a-page) is how
-they get done — a page at a time, each added to `TRANSLATED` in
-`e2e/i18n.spec.js`, so that list is both the coverage record and the thing that
-stops a finished page drifting back.
+**Not yet:** Admin Settings, the record screens (contract detail, the
+validation screen) and the authoring suite. They still hold their English
+inline, and [Translating a page](#translating-a-page) is how they get done — a
+page at a time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list
+is both the coverage record and the thing that stops a finished page drifting
+back.
 
 ## How it works
 
@@ -101,6 +103,21 @@ options={['VALIDATED', 'REJECTED'].map((v) => ({ value: v, label: t(`status.${v}
 Merging the two is the worst failure this feature has, because it does not look
 like one: the filter still reads correctly and simply returns nothing, and an
 empty register reads as "no contracts match" rather than as a bug.
+
+**A fixed vocabulary the server owns gets a catalogue on this side.** Authoring
+stages, risk bands and the clause attributes in
+`backend/app/services/clause_attributes.py` all arrive as English labels beside
+their keys. The pages ignore the label and translate the key — `stage.DRAFT`,
+`risk.high`, `attr.notice_days` — with a list of the keys that are known:
+
+```jsx
+const attrLabel = (key) => (ATTRIBUTE_KEYS.has(key) ? t(`attr.${key}`) : key.replace(/_/g, ' '))
+```
+
+The list is what makes a key the server adds later degrade into a readable
+`notice days` rather than into `attr.notice_days` on somebody's screen. Free
+text the server composed — an error message, a leakage finding's wording — is a
+different problem and is [not translated](#backend-messages-are-not-translated).
 
 ## What is checked
 

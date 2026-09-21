@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 
 /**
  * Pair Word with this account, and disconnect a machine that should not have
@@ -13,6 +14,7 @@ import { api } from '../api'
  * The code is shown once, here, on a page the person reached by signing in.
  */
 export default function WordAddinSettings() {
+  const { t, fmt } = useI18n()
   const [devices, setDevices] = useState([])
   const [code, setCode] = useState(null)
   const [error, setError] = useState(null)
@@ -54,31 +56,27 @@ export default function WordAddinSettings() {
 
   return (
     <div className="card">
-      <h3>Word add-in</h3>
+      <h3>{t('addin.title')}</h3>
       <p className="hint">
-        Draft against the clause library without leaving Word. Ask an
-        administrator to install the add-in first — it is not in the Office
-        Store, because this system is not on the internet.
+        {t('addin.intro')}
       </p>
 
       <div className="toolbar" style={{ margin: '10px 0 0' }}>
         <button onClick={pair} disabled={busy}>
-          {busy ? 'Working…' : 'Pair Word'}
+          {busy ? t('addin.working') : t('addin.pair')}
         </button>
         <a className="btn secondary" href="/api/addin/manifest.xml">
-          Download the manifest
+          {t('addin.downloadManifest')}
         </a>
       </div>
 
       {code && (
         <div className={expired ? 'card' : 'card success'} style={{ marginTop: 10 }}>
           {expired ? (
-            <p>That code has expired. Choose <strong>Pair Word</strong> for another.</p>
+            <p>{t('addin.expired')}</p>
           ) : (
             <>
-              <p style={{ margin: 0 }}>
-                In Word, open the CMS pane and type:
-              </p>
+              <p style={{ margin: 0 }}>{t('addin.typeInWord')}</p>
               {/* Big, monospaced and spaced out: this gets read off one screen
                   and typed into another, and the whole point is that it is
                   hard to get wrong. */}
@@ -88,8 +86,9 @@ export default function WordAddinSettings() {
                 margin: '6px 0',
               }}>{code}</p>
               <p className="hint" style={{ margin: 0 }}>
-                Valid for {Math.floor(secondsLeft / 60)}m {secondsLeft % 60}s, and
-                can be used once.
+                {t('addin.validFor', {
+                  minutes: Math.floor(secondsLeft / 60), seconds: secondsLeft % 60,
+                })}
               </p>
             </>
           )}
@@ -98,25 +97,26 @@ export default function WordAddinSettings() {
 
       {error && <div className="error">{error}</div>}
 
-      <h4 style={{ marginBottom: 4 }}>Connected copies of Word</h4>
-      {devices.length === 0 && <p className="hint">None.</p>}
+      <h4 style={{ marginBottom: 4 }}>{t('addin.connected')}</h4>
+      {devices.length === 0 && <p className="hint">{t('addin.none')}</p>}
       {devices.length > 0 && (
         <table className="grid">
           <thead>
-            <tr><th>Device</th><th>Connected</th><th>Last used</th><th></th></tr>
+            <tr><th>{t('addin.colDevice')}</th><th>{t('addin.colConnected')}</th>
+              <th>{t('addin.colLastUsed')}</th><th></th></tr>
           </thead>
           <tbody>
             {devices.map((d) => (
               <tr key={d.id}>
                 <td>{d.label}</td>
-                <td>{d.created_at ? new Date(d.created_at).toLocaleDateString() : '—'}</td>
+                <td>{fmt.date(d.created_at)}</td>
                 {/* "Not since March" is how somebody decides what to remove. */}
                 <td>{d.last_used_at
-                  ? new Date(d.last_used_at).toLocaleString()
-                  : <span className="hint">never</span>}</td>
+                  ? fmt.dateTime(d.last_used_at)
+                  : <span className="hint">{t('addin.never')}</span>}</td>
                 <td>
                   <button className="danger" onClick={() => revoke(d.id)}>
-                    Disconnect
+                    {t('addin.disconnect')}
                   </button>
                 </td>
               </tr>
@@ -124,10 +124,7 @@ export default function WordAddinSettings() {
           </tbody>
         </table>
       )}
-      <p className="hint">
-        Disconnecting takes effect immediately — the pane on that machine stops
-        working on its next action, and asks to be paired again.
-      </p>
+      <p className="hint">{t('addin.disconnectHint')}</p>
     </div>
   )
 }

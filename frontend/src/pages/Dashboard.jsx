@@ -361,7 +361,7 @@ export default function Dashboard() {
           <h3>{t('dashboard.expirations12Months')}</h3>
           <BarChart
             data={(data.expiry_by_month || []).map((m) => ({
-              label: new Date(`${m.month}-01`).toLocaleString('default', { month: 'short', year: '2-digit' }),
+              label: fmt.date(`${m.month}-01`, { month: 'short', year: '2-digit' }),
               value: m.count,
             }))}
           />

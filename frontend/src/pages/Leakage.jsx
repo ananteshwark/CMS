@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 
 // Order the page presents them in: what can still be recovered first, what was
 // already lost second, because the first list has a deadline on it.
@@ -21,6 +22,7 @@ function amounts(rows) {
  * ends the conversation.
  */
 export default function Leakage() {
+  const { t, fmt } = useI18n()
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [open, setOpen] = useState(null)
@@ -42,32 +44,31 @@ export default function Leakage() {
   return (
     <div>
       <div className="toolbar">
-        <h2 style={{ margin: 0 }}>Value leakage</h2>
+        <h2 style={{ margin: 0 }}>{t('leakage.title')}</h2>
         <span className="spacer" />
         <button className="secondary" onClick={() => api
           .download('/leakage/export.csv', 'value-leakage.csv')
           .catch((e) => setError(e.message))}>
-          Export (CSV)
+          {t('leakage.exportCsv')}
         </button>
       </div>
 
       <div className="card">
         <div style={{ display: 'flex', gap: 40, flexWrap: 'wrap' }}>
           <div>
-            <div className="label">Still recoverable</div>
+            <div className="label">{t('leakage.recoverable')}</div>
             <div className="num">{amounts(data.recoverable)}</div>
-            <div className="hint">Credits and overpayments that can still be claimed back.</div>
+            <div className="hint">{t('leakage.recoverableHint')}</div>
           </div>
           <div>
-            <div className="label">Already lost</div>
+            <div className="label">{t('leakage.lost')}</div>
             <div className="num">{amounts(data.already_lost)}</div>
-            <div className="hint">Credits whose claim window closed. Gone — change the process.</div>
+            <div className="hint">{t('leakage.lostHint')}</div>
           </div>
         </div>
         {summary.length === 0 && (
           <p className="hint" style={{ marginTop: 12 }}>
-            Nothing found. Record a contract&rsquo;s service levels and its payment
-            lines and this page starts checking them against each other.
+            {t('leakage.empty')}
           </p>
         )}
       </div>
@@ -84,14 +85,16 @@ export default function Leakage() {
               <span className="spacer" />
               <button className="secondary"
                       onClick={() => setOpen(expanded ? null : row.category)}>
-                {expanded ? 'Hide' : 'Show'}
+                {expanded ? t('leakage.hide') : t('leakage.show')}
               </button>
             </div>
             <p className="hint" style={{ marginTop: 6 }}>{row.meaning}</p>
             {expanded && (
               <table className="grid">
                 <thead>
-                  <tr><th>Contract</th><th>Vendor</th><th>Amount</th><th>Act by</th><th>What happened</th></tr>
+                  <tr><th>{t('leakage.colContract')}</th><th>{t('leakage.colVendor')}</th>
+                    <th>{t('leakage.colAmount')}</th><th>{t('leakage.colActBy')}</th>
+                    <th>{t('leakage.colDetail')}</th></tr>
                 </thead>
                 <tbody>
                   {rows.map((f, i) => (
@@ -100,7 +103,7 @@ export default function Leakage() {
                       <td>{f.vendor || '—'}</td>
                       <td>
                         {f.amount == null ? '—'
-                          : `${f.currency} ${Number(f.amount).toLocaleString()}`}
+                          : fmt.currency(f.amount, f.currency || 'INR')}
                       </td>
                       <td className="hint">{f.act_by || '—'}</td>
                       <td>{f.detail}</td>
