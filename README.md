@@ -145,6 +145,33 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   filename — which the sender controls — is reduced to a safe basename. Each
   attachment is imported exactly once, keyed on Message-ID, with a content hash
   fallback for the scanners and fax gateways that omit it.
+- **What we actually know about a counterparty, in one place.** The pieces
+  existed and never met: spend concentration was a report, uncapped liability
+  was a portfolio filter, service-level breaches were a tab on one contract, an
+  expired insurance certificate was a row on another screen, and the supplier's
+  risk rating was a word somebody typed two years ago. "What is our exposure to
+  this supplier, and what is the evidence" took five pages and a good memory —
+  and it is asked at exactly two moments, before a renewal and after something
+  has gone wrong, when an impression is a poor substitute for a list of facts.
+
+  Six factors now assemble into one view: share of our spend (per currency,
+  never summed), contracts carrying terms in their favour, service levels they
+  missed, compliance documents expired or absent, obligations they owe us that
+  are overdue, and how much is up for renewal soon. **Every point is
+  attributable** — each factor carries the sentence that earned it and links to
+  the contracts behind it, because a score nobody can interrogate is either
+  ignored or over-trusted, and both are worse than no score.
+
+  Three deliberate refusals. A counterparty **nobody measures scores zero
+  rather than well**: absence of evidence is not evidence of good delivery, and
+  rewarding it would tell people to stop measuring. **Our own** overdue
+  obligations never count against them. And the **rating a person typed is never
+  overwritten** — their judgement may rest on a site visit or a regulator's
+  letter this system will never hold, so the two are shown side by side and a
+  disagreement is surfaced rather than resolved. The report also states what it
+  is not: there is no credit rating, sanctions screening or view of their
+  finances here, because this installation has no network and inventing them
+  from contract data would be worse than leaving them out.
 - **A copy of a contract that is safe to hand over.** Contracts get shared
   outside the people who signed them — with an auditor, an insurer, a regulator,
   the other side of a dispute. What the recipient must not see is usually a

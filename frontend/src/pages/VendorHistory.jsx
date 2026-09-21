@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
+import CounterpartyRisk from '../components/CounterpartyRisk'
 
 const DOC_TYPES = ['insurance', 'w9', 'nda', 'dpa', 'certification', 'license', 'other']
 const STATUS_BADGE = { valid: 'VALIDATED', expiring: 'warn', expired: 'REJECTED', none: '' }
@@ -126,6 +127,8 @@ export default function VendorHistory() {
           Export to Excel (register format)
         </button>
       </div>
+
+      <CounterpartyRisk vendorId={vendorId} />
 
       <ComplianceVault vendorId={vendorId} vendor={vendor} />
 

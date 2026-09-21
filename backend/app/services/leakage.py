@@ -43,6 +43,7 @@ from ..models import (
     ServiceLevelReading,
 )
 from . import record_access
+from .clause_attributes import attribute_value
 
 log = logging.getLogger(__name__)
 
@@ -150,9 +151,12 @@ def missed_notice(db, user, today: date | None = None) -> list[dict]:
             Contract.status == ContractStatus.VALIDATED,
             Contract.end_date.isnot(None)).all():
         attrs = contract.clause_attributes or {}
-        if not _truthy(attrs.get("auto_renews")):
+        # Read through the accessor: the column stores each attribute as
+        # {"value": …, "evidence": …}, and reading it directly compares a dict
+        # against True, which is quietly always false.
+        if not _truthy(attribute_value(attrs, "auto_renews")):
             continue
-        notice_days = _int_or_none(attrs.get("notice_days"))
+        notice_days = _int_or_none(attribute_value(attrs, "notice_days"))
         if not notice_days:
             continue
         deadline = contract.end_date - timedelta(days=notice_days)

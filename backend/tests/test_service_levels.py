@@ -95,6 +95,16 @@ def contracts(session, tag):
     session.commit()
 
 
+def _attrs(**values):
+    """Clause attributes in the shape the extractor writes them.
+
+    Each one carries the sentence it came from, because an unverifiable number
+    in a compliance filter is worse than no number — so the value lives under a
+    "value" key and a reader that forgets compares a dict.
+    """
+    return {k: {"value": v, "evidence": f"…{k} clause…"} for k, v in values.items()}
+
+
 def level_for(contract, **kwargs):
     defaults = dict(
         name="Platform availability", metric="uptime_pct", unit="%", target=99.5,
@@ -472,7 +482,10 @@ class TestAutoRenewalsThatRolled:
         defaults = dict(
             contract_value=250000, currency="INR",
             end_date=today + timedelta(days=30),
-            clause_attributes={"auto_renews": True, "notice_days": 90},
+            # The shape the extractor actually writes: each attribute is
+            # {"value": …, "evidence": …}. Building a flat dict here would test
+            # a column shape production never produces.
+            clause_attributes=_attrs(auto_renews=True, notice_days=90),
         )
         defaults.update(kwargs)
         return contracts(**defaults)
@@ -504,7 +517,7 @@ class TestAutoRenewalsThatRolled:
 
     def test_a_contract_that_does_not_auto_renew_is_not_reported(self, session, contracts):
         contract = self._auto_renewing(
-            contracts, clause_attributes={"auto_renews": False, "notice_days": 90})
+            contracts, clause_attributes=_attrs(auto_renews=False, notice_days=90))
         session.commit()
         assert contract.sr_no not in {r["sr_no"] for r in leakage.findings(session, None)}
 
@@ -524,6 +537,22 @@ class TestAutoRenewalsThatRolled:
                   start_date=date.today(), end_date=date.today() + timedelta(days=365))
         session.commit()
         assert original.sr_no not in {r["sr_no"] for r in leakage.findings(session, None)}
+
+    def test_the_attributes_are_read_in_the_shape_they_are_stored(self, session,
+                                                                  contracts):
+        """Regression: the column wraps every attribute as {"value", "evidence"}
+        and this once read it flat, so `auto_renews` compared a dict against
+        True and the check silently never fired on real data.
+        """
+        from app.services.clause_attributes import extract_attributes
+
+        real = extract_attributes(
+            "The term shall automatically renew for successive one-year periods "
+            "unless either party gives 90 days notice of termination.")
+        assert real.get("auto_renews", {}).get("value") is True
+        contract = self._auto_renewing(contracts, clause_attributes=real)
+        session.commit()
+        assert contract.sr_no in {r["sr_no"] for r in leakage.findings(session, None)}
 
     def test_something_long_past_is_history_not_a_finding(self, session, contracts):
         contract = self._auto_renewing(

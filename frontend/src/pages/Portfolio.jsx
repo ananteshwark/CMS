@@ -188,6 +188,70 @@ export default function Portfolio() {
           <p className="hint" style={{ marginTop: 6 }}>Hover a value to see the clause wording it came from.</p>
         </>
       )}
+
+      <CounterpartyRanking />
+    </div>
+  )
+}
+
+/**
+ * Counterparties ranked by what the register knows about them.
+ *
+ * Deliberately a short list rather than every supplier: the point is where to
+ * look first before a renewal, and a table of two hundred rows answers a
+ * different question nobody asked.
+ */
+function CounterpartyRanking() {
+  const [rows, setRows] = useState(null)
+  const [all, setAll] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/vendors/risk/portfolio')
+      .then((d) => { if (!cancelled) setRows(d) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  if (!rows || rows.counterparties.length === 0) return null
+  const shown = all ? rows.counterparties : rows.counterparties.slice(0, 10)
+
+  return (
+    <div className="card">
+      <div className="toolbar" style={{ margin: 0, alignItems: 'baseline' }}>
+        <h3 style={{ margin: 0 }}>Counterparties by risk</h3>
+        <span className="hint">
+          Out of {rows.max_score}, from spend concentration, terms, delivery,
+          compliance, overdue obligations and renewals falling due.
+        </span>
+      </div>
+      <table className="grid" style={{ marginTop: 8 }}>
+        <thead>
+          <tr><th>Counterparty</th><th>Score</th><th>Band</th><th>Live contracts</th><th></th></tr>
+        </thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.vendor_id}>
+              <td><Link to={`/vendors/${r.vendor_id}`}>{r.vendor}</Link></td>
+              <td>{r.score}</td>
+              <td>
+                <span className={`badge ${r.band === 'high' ? 'REJECTED' : r.band === 'medium' ? 'warn' : 'VALIDATED'}`}>
+                  {r.band}
+                </span>
+              </td>
+              <td className="hint">{r.contract_count}</td>
+              <td className="hint">
+                {r.disagrees && `recorded as ${r.stated_rating}`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.counterparties.length > shown.length && (
+        <button className="secondary" style={{ marginTop: 8 }} onClick={() => setAll(true)}>
+          Show all {rows.counterparties.length}
+        </button>
+      )}
     </div>
   )
 }

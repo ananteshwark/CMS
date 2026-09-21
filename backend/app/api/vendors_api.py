@@ -442,3 +442,32 @@ def vendor_export(vendor_id: int, db: Session = Depends(get_db), user: User = De
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="vendor_{vendor.id}_history.xlsx"'},
     )
+
+
+@router.get("/{vendor_id}/risk")
+def vendor_risk(vendor_id: int, db: Session = Depends(get_db),
+                user: User = Depends(require_viewer)):
+    """What the register knows about our dealings with this counterparty (R17).
+
+    Every point carries the sentence that earned it and the contracts behind it:
+    a score nobody can interrogate is either ignored or over-trusted, and both
+    are worse than no score.
+    """
+    from ..services import counterparty_risk
+
+    profile = counterparty_risk.profile(db, vendor_id, user)
+    if not profile:
+        raise HTTPException(404, "Vendor not found")
+    return profile
+
+
+@router.get("/risk/portfolio")
+def vendor_risk_portfolio(db: Session = Depends(get_db),
+                          user: User = Depends(require_viewer)):
+    """Every counterparty we hold a contract with, worst first."""
+    from ..services import counterparty_risk
+
+    return {"counterparties": counterparty_risk.portfolio(db, user),
+            "max_score": counterparty_risk.MAX_SCORE,
+            "factors": [{"factor": k, "label": v[0], "weight": v[1]}
+                        for k, v in counterparty_risk.FACTORS.items()]}
