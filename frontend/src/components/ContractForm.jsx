@@ -181,16 +181,20 @@ export function VendorPicker({ value, rawName, onPick, onCreate }) {
           borderRadius: 6, width: '100%', maxHeight: 220, overflow: 'auto', boxShadow: '0 6px 18px rgba(0,0,0,.12)',
         }}>
           {options.map((v) => (
-            <div key={v.id} style={{ padding: '7px 10px', cursor: 'pointer' }}
-              onMouseDown={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}>
+            <button key={v.id} type="button" className="as-button"
+              style={{ padding: '7px 10px', display: 'block', width: '100%' }}
+              onMouseDown={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}
+              onClick={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}>
               {v.name} <span className="hint">({v.contract_count ?? 0} contracts)</span>
-            </div>
+            </button>
           ))}
           {query && (
-            <div style={{ padding: '7px 10px', cursor: 'pointer', borderTop: '1px solid #e6ebf0', color: '#1259a7' }}
-              onMouseDown={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}>
+            <button type="button" className="as-button"
+              style={{ padding: '7px 10px', display: 'block', width: '100%', borderTop: '1px solid #e6ebf0', color: '#1259a7' }}
+              onMouseDown={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}
+              onClick={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}>
               + Create new vendor “{query}”
-            </div>
+            </button>
           )}
         </div>
       )}
@@ -283,7 +287,7 @@ export default function ContractForm({
   return (
     <div>
       <Field mandatory={mandatory} contract={contract} field="signing_entity" label="Signing Entity" threshold={threshold}>
-        <select value={form.signing_entity || ''} onChange={set('signing_entity')}>
+        <select aria-label="— Select internal entity —" value={form.signing_entity || ''} onChange={set('signing_entity')}>
           <option value="">— Select internal entity —</option>
           {signingEntities.map((en) => <option key={en} value={en}>{en}</option>)}
           {form.signing_entity && !signingEntities.includes(form.signing_entity) && (
@@ -317,7 +321,7 @@ export default function ContractForm({
           <div className="toolbar" style={{ margin: 0 }}>
             <input type="number" min="0" step="1" style={{ maxWidth: 90 }} value={tenureNum}
               onChange={(e) => setTenure(e.target.value, tenureUnit)} placeholder="e.g. 24" />
-            <select value={tenureUnit} onChange={(e) => setTenure(tenureNum || '', e.target.value)}>
+            <select aria-label="Months" value={tenureUnit} onChange={(e) => setTenure(tenureNum || '', e.target.value)}>
               <option>Months</option>
               <option>Years</option>
             </select>
@@ -334,7 +338,7 @@ export default function ContractForm({
             )}
           </label>
           <div className="toolbar" style={{ margin: 0 }}>
-            <select style={{ flex: 1 }} value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
+            <select aria-label="— select —" style={{ flex: 1 }} value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
               <option value="">— select —</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
@@ -379,7 +383,7 @@ export default function ContractForm({
             placeholder="optional" />
         </label>
         <Field mandatory={mandatory} contract={contract} field="currency" label="Currency" threshold={threshold}>
-          <select value={form.currency || 'INR'} onChange={set('currency')}>
+          <select aria-label="INR" value={form.currency || 'INR'} onChange={set('currency')}>
             {!currencyOptions.includes('INR') && <option value="INR">INR</option>}
             {currencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>

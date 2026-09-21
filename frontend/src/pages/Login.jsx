@@ -138,6 +138,11 @@ export default function Login() {
             onChange={(e) => setCode(e.target.value)}
             inputMode="text"
             autoComplete="one-time-code"
+            // The second-factor step has one field and exists only to take it.
+            // WCAG 3.2.1 is about focus *changing context*, not about where
+            // focus starts; landing here saves a keystroke, and saves a screen
+            // reader user hunting for the only control on the page.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
             autoFocus
             required
           />
@@ -169,7 +174,7 @@ export default function Login() {
           <button disabled={busy} style={{ width: '100%' }}>Sign in</button>
         </div>
         {(googleClientId || oidc.enabled) && (
-          <div style={{ textAlign: 'center', color: '#8a97a6', margin: '16px 0 12px', fontSize: 12 }}>
+          <div style={{ textAlign: 'center', color: 'var(--muted)', margin: '16px 0 12px', fontSize: 12 }}>
             — or —
           </div>
         )}
@@ -182,7 +187,7 @@ export default function Login() {
           <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
         )}
         {version && (
-          <div style={{ textAlign: 'center', color: '#8a97a6', marginTop: 18, fontSize: 12 }}>
+          <div style={{ textAlign: 'center', color: 'var(--muted)', marginTop: 18, fontSize: 12 }}>
             v{version}
           </div>
         )}

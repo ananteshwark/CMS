@@ -629,6 +629,23 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Word the artwork is a header part with page-anchored images, which is what
   makes it repeat on every page and reach the paper's edge.
 
+## Accessibility
+
+The application targets **WCAG 2.1 Level AA** and is *partially conformant*.
+[`docs/ACCESSIBILITY.md`](docs/ACCESSIBILITY.md) is the conformance statement:
+which criteria are met, how each is verified, and — the part worth reading —
+which are not.
+
+Enforcement is in three layers, because each catches what the others cannot.
+`eslint-plugin-jsx-a11y` runs as **errors**, so a label tied to no control or a
+click handler on a `<div>` fails the build. A hand-written
+`className="modal-backdrop"` is a lint error too: all 30 dialogs go through
+`components/Modal.jsx`, which carries Escape, the focus move, the focus trap
+and the focus restore — 28 of the 29 hand-rolled dialogs it replaced had none
+of them, not by decision but because each was copied from the last. And
+`frontend/e2e/accessibility.spec.js` runs axe in a real browser, where contrast
+ratios and duplicate ids are visible and static analysis is not.
+
 ## Tests
 
 ```bash
@@ -640,6 +657,10 @@ Covers duplicate detection (vendor normalization, both fuzzy rules, date
 overlap), date derivation (parsing, tenure arithmetic), and reminder-offset
 calculations (explicit offsets, periodicity, post-expiry, plus an end-to-end
 run of the daily check against an in-memory DB).
+
+Frontend: `npx eslint .` (must be clean) and `npx vitest run`. The browser
+specs are dev/CI only and need a running application — see
+[`frontend/e2e/README.md`](frontend/e2e/README.md).
 
 ## API
 

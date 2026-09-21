@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { confirmDialog } from '../../confirm'
+import Modal from '../../components/Modal'
 
 const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
@@ -171,7 +172,8 @@ export default function ClauseLibrary() {
             <tbody>
               {challenged.map((c) => (
                 <tr key={c.clause_type}>
-                  <td><span style={{ cursor: 'pointer', color: '#14508a' }} onClick={() => setType(c.clause_type)}>{c.clause_type}</span></td>
+                  <td><button type="button" className="as-button" style={{ color: '#14508a' }}
+              onClick={() => setType(c.clause_type)}>{c.clause_type}</button></td>
                   <td>{c.challenged}</td><td>{c.accepted}</td><td>{c.rejected}</td>
                 </tr>
               ))}
@@ -185,13 +187,15 @@ export default function ClauseLibrary() {
           <div className="card">
             <h3>Clause types</h3>
             <div style={{ maxHeight: '60vh', overflow: 'auto' }}>
-              <div className={`clause-type${type === '' ? ' active' : ''}`} onClick={() => setType('')}>All types</div>
+              <button type="button" className={`as-button clause-type${type === '' ? ' active' : ''}`}
+                  aria-pressed={type === ''} onClick={() => setType('')}>All types</button>
               {taxonomy.map((t) => {
                 const s = stats.find((x) => x.clause_type === t)
                 return (
-                  <div key={t} className={`clause-type${type === t ? ' active' : ''}`} onClick={() => setType(t)}>
+                  <button key={t} type="button" className={`as-button clause-type${type === t ? ' active' : ''}`}
+                  aria-pressed={type === t} onClick={() => setType(t)}>
                     {t} <span className="hint">{s ? `${s.versions}·${s.usage}` : '0'}</span>
-                  </div>
+                  </button>
                 )
               })}
             </div>
@@ -201,10 +205,10 @@ export default function ClauseLibrary() {
         <div className="pane">
           <div className="toolbar">
             <input placeholder="Search clause text…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <select value={risk} onChange={(e) => setRisk(e.target.value)}>
+            <select aria-label="Risk filter" value={risk} onChange={(e) => setRisk(e.target.value)}>
               {RISK.map((r) => <option key={r} value={r}>{r || 'Any risk'}</option>)}
             </select>
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select aria-label="Status filter" value={status} onChange={(e) => setStatus(e.target.value)}>
               {STATUS.map((s) => <option key={s} value={s}>{s || 'Any status'}</option>)}
             </select>
             <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
@@ -243,8 +247,7 @@ export default function ClauseLibrary() {
       </div>
 
       {clusters !== null && (
-        <div className="modal-backdrop" onClick={() => setClusters(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setClusters(null)}>
             <h3>Near-duplicate clause versions <span className="hint">— embedding similarity</span></h3>
             {clusters.length === 0 && <p className="hint">No near-duplicate groups found{type ? ` in ${type}` : ''}.</p>}
             {clusters.map((c, i) => (
@@ -265,13 +268,11 @@ export default function ClauseLibrary() {
               </div>
             ))}
             <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setClusters(null)}>Close</button></div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {playbook !== null && (
-        <div className="modal-backdrop" onClick={() => setPlaybook(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 860 }}>
+        <Modal onClose={() => setPlaybook(null)} style={{ maxWidth: 860 }}>
             <h3>Negotiation playbook{type ? ` · ${type}` : ''}</h3>
             <p className="hint">Legal's designated positions per clause type. Standard is the preferred wording; fall back in order; never go past walk-away. Set tiers by opening a clause version and choosing its playbook tier.</p>
             {playbook.length === 0 && <p className="hint">No playbook tiers set yet{type ? ` for ${type}` : ''}. Open a clause version (Legal) and set its tier.</p>}
@@ -298,20 +299,18 @@ export default function ClauseLibrary() {
               </div>
             ))}
             <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setPlaybook(null)}>Close</button></div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {selected && (
-        <div className="modal-backdrop" onClick={() => setSelected(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setSelected(null)}>
             <h3>{selected.clause_type} · {selected.label}</h3>
             <div className="toolbar" style={{ margin: '0 0 8px' }}>
               <span className={`riskbadge ${selected.risk_posture}`}>{selected.risk_posture.replace('_', ' ').toLowerCase()}</span>
               <span className={`badge ${selected.status === 'APPROVED' ? 'VALIDATED' : 'PENDING_VALIDATION'}`}>{selected.status}</span>
               <span className="hint">used {selected.usage_count}× · {selected.used_by_vendors} vendor(s) · {selected.used_by_departments} dept(s)</span>
               <span className="spacer" />
-              <select defaultValue={selected.risk_posture} onChange={(e) => act(() => api.put(`/clauses/versions/${selected.id}`, { risk_posture: e.target.value }))}>
+              <select aria-label="Risk posture" defaultValue={selected.risk_posture} onChange={(e) => act(() => api.put(`/clauses/versions/${selected.id}`, { risk_posture: e.target.value }))}>
                 {RISK.slice(1).map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
               <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/summarize`))}>Summarize (AI)</button>
@@ -322,7 +321,7 @@ export default function ClauseLibrary() {
               <span className="hint">Playbook tier:</span>
               <TierBadge tier={selected.playbook_tier} />
               {isLegal ? (
-                <select value={selected.playbook_tier || ''} onChange={(e) => setTier(selected.id, e.target.value || null)}
+                <select aria-label="— not in playbook —" value={selected.playbook_tier || ''} onChange={(e) => setTier(selected.id, e.target.value || null)}
                         title="Designate this version's negotiation position">
                   <option value="">— not in playbook —</option>
                   {TIERS.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
@@ -381,8 +380,7 @@ export default function ClauseLibrary() {
               </>
             )}
             <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setSelected(null)}>Close</button></div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

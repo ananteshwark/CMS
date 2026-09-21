@@ -76,16 +76,16 @@ export default function Obligations() {
 
       <div className="card">
         <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-          <select value={filters.owner} onChange={set('owner')}>
+          <select aria-label="Owners filter" value={filters.owner} onChange={set('owner')}>
             <option value="">All owners</option>
             <option value="me">Assigned to me</option>
           </select>
-          <select value={filters.status} onChange={set('status')}>
+          <select aria-label="Status filter" value={filters.status} onChange={set('status')}>
             <option value="">Any status</option>
             <option value="PENDING">Open</option>
             <option value="DONE">Done</option>
           </select>
-          <select value={filters.obligation_type} onChange={set('obligation_type')}>
+          <select aria-label="Obligation type filter" value={filters.obligation_type} onChange={set('obligation_type')}>
             {TYPES.map((t) => <option key={t} value={t}>{t || 'Any type'}</option>)}
           </select>
           <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
@@ -102,7 +102,7 @@ export default function Obligations() {
             <strong>{selected.length} selected</strong>
             <button className="secondary" onClick={() => bulk({ action: 'complete' })}>✓ Mark done</button>
             <button className="secondary" onClick={() => bulk({ action: 'reopen' })}>↺ Reopen</button>
-            <select defaultValue="" onChange={(e) => { if (e.target.value) { bulk({ action: 'assign', owner_user_id: Number(e.target.value) }); e.target.value = '' } }}>
+            <select aria-label="Assign to…" defaultValue="" onChange={(e) => { if (e.target.value) { bulk({ action: 'assign', owner_user_id: Number(e.target.value) }); e.target.value = '' } }}>
               <option value="">Assign to…</option>
               {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>

@@ -4,6 +4,7 @@ import { confirmDialog } from '../confirm'
 import LetterheadSettings from '../components/LetterheadSettings'
 import SigningCertificate from '../components/SigningCertificate'
 import MultiSelect from '../components/MultiSelect'
+import Modal from '../components/Modal'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
 
@@ -208,7 +209,7 @@ function InternalEntitiesCard() {
           </table>
           <div className="toolbar" style={{ marginTop: 8 }}>
             <span className="hint">{capSel.length} selected → re-point to</span>
-            <select value={capTarget} onChange={(e) => setCapTarget(e.target.value)}>
+            <select aria-label="— canonical entity —" value={capTarget} onChange={(e) => setCapTarget(e.target.value)}>
               <option value="">— canonical entity —</option>
               {rows.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
             </select>
@@ -218,26 +219,24 @@ function InternalEntitiesCard() {
       )}
 
       {mergeTarget && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 520 }}>
-            <h3>Merge internal entities</h3>
-            <p className="hint">
-              Choose the entity to <b>keep</b>. The others are folded into it: contracts signed
-              under them are re-pointed to the survivor, their names become aliases, and they are archived.
-            </p>
-            <label htmlFor="settings-keep-survivor">Keep (survivor)</label>
-            <select id="settings-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
-              {selectedEntities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-            <p style={{ marginTop: 10 }}>
-              Folding in: {selectedEntities.filter((e) => e.id !== mergeTarget).map((e) => e.name).join(', ')}
-            </p>
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button onClick={doMerge}>Merge</button>
-              <button className="secondary" onClick={() => setMergeTarget(null)}>Cancel</button>
-            </div>
+        <Modal onClose={() => setMergeTarget(null)} label="Merge internal entities" style={{ maxWidth: 520 }}>
+          <h3>Merge internal entities</h3>
+          <p className="hint">
+            Choose the entity to <b>keep</b>. The others are folded into it: contracts signed
+            under them are re-pointed to the survivor, their names become aliases, and they are archived.
+          </p>
+          <label htmlFor="settings-keep-survivor">Keep (survivor)</label>
+          <select id="settings-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
+            {selectedEntities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+          <p style={{ marginTop: 10 }}>
+            Folding in: {selectedEntities.filter((e) => e.id !== mergeTarget).map((e) => e.name).join(', ')}
+          </p>
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button onClick={doMerge}>Merge</button>
+            <button className="secondary" onClick={() => setMergeTarget(null)}>Cancel</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )
@@ -302,11 +301,11 @@ function ApprovalWorkflowEditor({ value, onChange }) {
             {stages.map((s, i) => (
               <tr key={i}>
                 <td><input value={s.name || ''} onChange={(e) => update(i, { name: e.target.value, key: (e.target.value || `stage${i + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '_') })} /></td>
-                <td><select value={s.approver_role || 'APPROVER'} onChange={(e) => update(i, { approver_role: e.target.value })}>
+                <td><select aria-label={`Approver role for step ${i + 1}`} value={s.approver_role || 'APPROVER'} onChange={(e) => update(i, { approver_role: e.target.value })}>
                   {APPROVER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</select></td>
                 <td><input type="number" min="1" style={{ maxWidth: 70 }} value={s.order ?? i + 1} onChange={(e) => update(i, { order: Number(e.target.value) })} /></td>
                 <td><div className="toolbar" style={{ margin: 0 }}>
-                  <select value={(s.condition || {}).type || 'always'} onChange={(e) => update(i, { condition: { type: e.target.value, value: (s.condition || {}).value } })}>
+                  <select aria-label={`Condition for step ${i + 1}`} value={(s.condition || {}).type || 'always'} onChange={(e) => update(i, { condition: { type: e.target.value, value: (s.condition || {}).value } })}>
                     {COND_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                   {(s.condition || {}).type && (s.condition.type !== 'always') && (
@@ -1960,17 +1959,15 @@ export default function SettingsPage() {
       <ApiTokensAdmin />
 
       {resetFor && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 420 }}>
-            <h3>Reset password — {resetFor.email}</h3>
-            <label htmlFor="settings-new-password-min-8">New password (min 8 characters)</label>
-            <input id="settings-new-password-min-8" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button disabled={resetPw.length < 8} onClick={submitReset}>Set password</button>
-              <button className="secondary" onClick={() => setResetFor(null)}>Cancel</button>
-            </div>
+        <Modal onClose={() => setResetFor(null)} label={`Reset password for ${resetFor.email}`} style={{ maxWidth: 420 }}>
+          <h3>Reset password — {resetFor.email}</h3>
+          <label htmlFor="settings-new-password-min-8">New password (min 8 characters)</label>
+          <input id="settings-new-password-min-8" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button disabled={resetPw.length < 8} onClick={submitReset}>Set password</button>
+            <button className="secondary" onClick={() => setResetFor(null)}>Cancel</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )
@@ -2029,14 +2026,14 @@ function CustomFieldsAdmin() {
       )}
       <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
         <input placeholder="Field label…" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-        <select value={form.field_type} onChange={(e) => setForm({ ...form, field_type: e.target.value })}>
+        <select aria-label="text" value={form.field_type} onChange={(e) => setForm({ ...form, field_type: e.target.value })}>
           <option value="text">text</option><option value="number">number</option>
           <option value="date">date</option><option value="select">select</option><option value="bool">yes/no</option>
         </select>
         {form.field_type === 'select' && (
           <input placeholder="Options, comma-separated" value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} style={{ minWidth: 180 }} />
         )}
-        <select value={form.applies_to_type} onChange={(e) => setForm({ ...form, applies_to_type: e.target.value })}>
+        <select aria-label="Types filter" value={form.applies_to_type} onChange={(e) => setForm({ ...form, applies_to_type: e.target.value })}>
           <option value="">All types</option>
           {types.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>

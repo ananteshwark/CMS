@@ -3,6 +3,8 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { cycleTheme, getTheme } from '../theme'
+import Modal from './Modal'
+import RouteAnnouncer from './RouteAnnouncer'
 
 const THEME_LABEL = { system: '🖥 System', light: '☀ Light', dark: '🌙 Dark' }
 
@@ -135,10 +137,12 @@ function NotificationBell() {
           </div>
           {items.length === 0 && <p className="hint">Nothing yet.</p>}
           {items.map((n) => (
-            <div key={n.id} className={`bell-item${n.read ? '' : ' unread'}`} onClick={() => openItem(n)}>
+            <button key={n.id} type="button"
+              className={`as-button bell-item${n.read ? '' : ' unread'}`}
+              style={{ display: 'block', width: '100%' }} onClick={() => openItem(n)}>
               <div>{n.message}</div>
               <div className="hint" style={{ fontSize: 11 }}>{new Date(n.created_at).toLocaleString()}</div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -161,9 +165,8 @@ function ChangePasswordModal({ onClose }) {
   }
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal" style={{ maxWidth: 400 }}>
-        <h3>Change my password</h3>
+    <Modal onClose={onClose} label="Change my password" style={{ maxWidth: 400 }}>
+      <h3>Change my password</h3>
         {done ? (
           <>
             <div className="success">Password updated.</div>
@@ -181,9 +184,8 @@ function ChangePasswordModal({ onClose }) {
               <button className="secondary" onClick={onClose}>Cancel</button>
             </div>
           </>
-        )}
-      </div>
-    </div>
+      )}
+    </Modal>
   )
 }
 
@@ -207,6 +209,12 @@ export default function Layout({ children }) {
   const show = (key, roleOk = true) => roleOk && canSeePage(key)
   return (
     <div className={`layout${navOpen ? ' nav-open' : ''}`}>
+      {/* The first thing Tab reaches, and invisible until then. Without it every
+          page begins with the whole navigation — fifteen links to pass before
+          the content, on every page, every time. */}
+      <RouteAnnouncer />
+      <a className="skip-link" href="#main">Skip to main content</a>
+      
       <div className="mobile-topbar">
         <button className="hamburger" aria-label="Open navigation" aria-expanded={navOpen}
           onClick={() => setNavOpen(true)}>☰</button>
@@ -216,6 +224,11 @@ export default function Layout({ children }) {
       <aside className="sidebar">
         <h1>Contract MS</h1>
         <GlobalSearch />
+        {/* Closing the drawer is delegated from the links inside rather than
+            bound to each one. This is not an interaction on the <nav>: pressing
+            Enter on a link fires a click that bubbles to here, so the keyboard
+            path is the same as the mouse path. */}
+        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
         <nav onClick={() => setNavOpen(false)}>
           {show('dashboard') && <NavLink to="/" end>Dashboard</NavLink>}
           {show('requests') && <NavLink to="/requests">Contract Requests</NavLink>}
@@ -255,7 +268,10 @@ export default function Layout({ children }) {
         </div>
         <AppVersion />
       </aside>
-      <main className="main">{children}</main>
+      {/* tabIndex={-1} so the skip link can move focus here. Without it the
+          browser scrolls to the heading and leaves focus where it was, so the
+          next Tab returns to the navigation the reader just skipped. */}
+      <main className="main" id="main" tabIndex={-1}>{children}</main>
       {showPw && <ChangePasswordModal onClose={() => setShowPw(false)} />}
     </div>
   )

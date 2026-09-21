@@ -85,26 +85,26 @@ export default function ValidationQueue() {
     <div>
       <h2>Validation Queue</h2>
       <div className="toolbar">
-        <select value={sort} onChange={(e) => setSort(e.target.value)}>
+        <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}>
           <option value="detected_at">Sort: date</option>
           <option value="department">Sort: department</option>
           <option value="vendor">Sort: vendor</option>
           <option value="confidence">Sort: confidence</option>
         </select>
-        <select value={order} onChange={(e) => setOrder(e.target.value)}>
+        <select aria-label="Sort direction" value={order} onChange={(e) => setOrder(e.target.value)}>
           <option value="desc">Desc</option>
           <option value="asc">Asc</option>
         </select>
-        <select value={deptId} onChange={(e) => setDeptId(e.target.value)}>
+        <select aria-label="Departments filter" value={deptId} onChange={(e) => setDeptId(e.target.value)}>
           <option value="">All departments</option>
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
         <input placeholder="Filter counterparty…" value={vendor} onChange={(e) => setVendor(e.target.value)} />
-        <select value={entity} onChange={(e) => setEntity(e.target.value)}>
+        <select aria-label="Signing entities filter" value={entity} onChange={(e) => setEntity(e.target.value)}>
           <option value="">All signing entities</option>
           {entities.map((en) => <option key={en}>{en}</option>)}
         </select>
-        <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+        <select aria-label="Assignees filter" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
           <option value="">All assignees</option>
           <option value="me">Assigned to me</option>
           <option value="unassigned">Unassigned</option>
@@ -125,14 +125,14 @@ export default function ValidationQueue() {
           <div className="toolbar" style={{ margin: 0 }}>
             <strong>{selected.length} selected</strong>
             <span className="spacer" />
-            <select value={bulkDept} onChange={(e) => setBulkDept(e.target.value)}>
+            <select aria-label="Assign department…" value={bulkDept} onChange={(e) => setBulkDept(e.target.value)}>
               <option value="">Assign department…</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             <button disabled={!bulkDept} onClick={() => runBulk('assign_department', { department_id: Number(bulkDept) })}>Assign</button>
             {tags.length > 0 && (
               <>
-                <select value={bulkTag} onChange={(e) => setBulkTag(e.target.value)}>
+                <select aria-label="Tag…" value={bulkTag} onChange={(e) => setBulkTag(e.target.value)}>
                   <option value="">Tag…</option>
                   {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
@@ -142,7 +142,7 @@ export default function ValidationQueue() {
             )}
             {types.length > 0 && (
               <>
-                <select value={bulkType} onChange={(e) => setBulkType(e.target.value)}>
+                <select aria-label="Set type…" value={bulkType} onChange={(e) => setBulkType(e.target.value)}>
                   <option value="">Set type…</option>
                   {types.map((t) => <option key={t}>{t}</option>)}
                 </select>
@@ -151,7 +151,7 @@ export default function ValidationQueue() {
             )}
             {assignees.length > 0 && (
               <>
-                <select value={bulkAssignee} onChange={(e) => setBulkAssignee(e.target.value)}>
+                <select aria-label="Assign to…" value={bulkAssignee} onChange={(e) => setBulkAssignee(e.target.value)}>
                   <option value="">Assign to…</option>
                   <option value="none">— Unassign —</option>
                   {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
@@ -179,7 +179,12 @@ export default function ValidationQueue() {
       <table className="grid">
         <thead>
           <tr>
-            {canValidate && <th><input type="checkbox" style={{ width: 'auto' }} checked={allSelected} onChange={toggleAll} /></th>}
+            {canValidate && (
+              <th>
+                <input type="checkbox" aria-label="Select every contract in the queue"
+                       style={{ width: 'auto' }} checked={allSelected} onChange={toggleAll} />
+              </th>
+            )}
             <th>#</th><th>Signing entity</th><th>Counterparty</th><th>Service</th><th>Type</th>
             <th>Value</th><th>Assignee</th><th>Start</th><th>End</th>
             <th>Min confidence</th><th>Completeness</th><th></th>
@@ -189,7 +194,11 @@ export default function ValidationQueue() {
           {rows.map((c) => (
             <tr key={c.sr_no}>
               {canValidate && (
-                <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(c.sr_no)} onChange={() => toggle(c.sr_no)} /></td>
+                <td>
+                  <input type="checkbox" aria-label={`Select contract #${c.sr_no}`}
+                         style={{ width: 'auto' }} checked={selected.includes(c.sr_no)}
+                         onChange={() => toggle(c.sr_no)} />
+                </td>
               )}
               <td>{c.sr_no}</td>
               <td>{c.signing_entity || '—'}</td>
@@ -199,7 +208,7 @@ export default function ValidationQueue() {
               <td>{c.contract_value != null ? `${c.currency || ''} ${c.contract_value.toLocaleString('en-IN')}` : '—'}</td>
               <td>
                 {canValidate ? (
-                  <select value={c.assignee_id || ''} onChange={(e) => assignOne(c.sr_no, e.target.value ? Number(e.target.value) : null)}>
+                  <select aria-label="— Unassigned —" value={c.assignee_id || ''} onChange={(e) => assignOne(c.sr_no, e.target.value ? Number(e.target.value) : null)}>
                     <option value="">— Unassigned —</option>
                     {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>

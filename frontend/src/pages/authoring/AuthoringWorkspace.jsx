@@ -16,6 +16,7 @@ import { MergeField, syncMergeFields, flagFieldConflict } from '../../authoring/
 import { renumberSections } from '../../authoring/renumber'
 import { confirmDialog, promptDialog } from '../../confirm'
 import { useAuth } from '../../auth'
+import Modal from '../../components/Modal'
 
 // Custom drag payload type for dragging a clause version onto the editor.
 const CLAUSE_DND = 'application/x-cms-clause'
@@ -833,6 +834,26 @@ export default function AuthoringWorkspace() {
     editor.chain().focus().setTextSelection(pos).scrollIntoView().run()
   }
 
+  // Arrow keys move a divider that could otherwise only be dragged. Home and
+  // End jump to the extremes, which is the convention for role="separator" and
+  // saves a keyboard user forty presses.
+  function dockResizeKey(e) {
+    const step = e.shiftKey ? 40 : 10
+    const at = dockWidthRef.current
+    const to = { ArrowLeft: at - step, ArrowRight: at + step, Home: 220, End: 560 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    setDockWidth(Math.min(560, Math.max(220, to)))
+  }
+
+  function splitResizeKey(e) {
+    const step = e.shiftKey ? 10 : 2
+    const to = { ArrowLeft: splitPct - step, ArrowRight: splitPct + step, Home: 20, End: 80 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    setSplitPct(Math.min(80, Math.max(20, to)))
+  }
+
   // Draggable divider for the clauses side panel width (1).
   function startDockResize(e) {
     e.preventDefault()
@@ -875,7 +896,7 @@ export default function AuthoringWorkspace() {
         <span className="hint">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'All changes saved' : ''}</span>
         <span className="spacer" />
         {!finalized && (
-          <select value={status} onChange={(e) => changeStatus(e.target.value)}>
+          <select aria-label="Draft status" value={status} onChange={(e) => changeStatus(e.target.value)}>
             {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
@@ -930,7 +951,13 @@ export default function AuthoringWorkspace() {
         </button>
       </div>
       {error && <div className="error">{error}</div>}
-      {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
+      {message && (
+        <div className="success" role="status">
+          {message}
+          <button type="button" className="as-button" aria-label="Dismiss this message"
+                  style={{ marginLeft: 10, fontWeight: 700 }} onClick={() => setMessage(null)}>×</button>
+        </div>
+      )}
       {finalized && <div className="success">Finalized into contract #{draft.contract_id} — this draft is read-only.</div>}
 
       {Array.isArray(draft.stages) && (
@@ -961,7 +988,7 @@ export default function AuthoringWorkspace() {
                     <tr key={b.index}>
                       <td>{b.clauseType || 'Clause'} <span className="hint">(block {b.index})</span></td>
                       <td>
-                        <select defaultValue="" onChange={async (e) => { if (e.target.value && await confirmDialog('Swap this clause to the selected version?')) doSwap(b.index, e.target.value) }}>
+                        <select aria-label="swap to…" defaultValue="" onChange={async (e) => { if (e.target.value && await confirmDialog('Swap this clause to the selected version?')) doSwap(b.index, e.target.value) }}>
                           <option value="">swap to…</option>
                           {clauseRows.filter((v) => v.clause_type === b.clauseType).map((v) => (
                             <option key={v.id} value={v.id}>{v.label} · used {v.usage_count}</option>
@@ -975,7 +1002,7 @@ export default function AuthoringWorkspace() {
             </div>
           )}
           <div className="toolbar" style={{ margin: '8px 0' }}>
-            <select value={clauseType} onChange={(e) => loadClauses(e.target.value)} style={{ width: '100%' }}>
+            <select aria-label="Types (most used) filter" value={clauseType} onChange={(e) => loadClauses(e.target.value)} style={{ width: '100%' }}>
               <option value="">All types (most used)</option>
               {taxonomy.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -1000,7 +1027,17 @@ export default function AuthoringWorkspace() {
           </div>
         </aside>
       )}
-      {clausePanel && <div className="split-resizer" onMouseDown={startDockResize} title="Drag to resize the clauses panel" />}
+      {clausePanel && (
+        // ARIA defines a focusable separator as a widget — the window-splitter
+        // pattern — so the handlers below belong on it. The rule treats every
+        // separator as scenery, which is true only of the ones with no tabindex.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <div className="split-resizer" role="separator" tabIndex={0}
+             aria-orientation="vertical" aria-label="Resize the clauses panel"
+             aria-valuenow={Math.round(dockWidth)} aria-valuemin={220} aria-valuemax={560}
+             onMouseDown={startDockResize} onKeyDown={dockResizeKey}
+             title="Drag, or use the arrow keys, to resize the clauses panel" />
+      )}
       <div className="authoring-main">
       <div ref={splitRef} className={`authoring-split collapse-${collapse}`}
            style={collapse ? undefined : { gridTemplateColumns: `${splitPct}% 8px minmax(0,1fr)`, gap: 0 }}>
@@ -1031,10 +1068,11 @@ export default function AuthoringWorkspace() {
               <div className="clause-gutter">
                 <div className="hint" style={{ padding: '4px 6px' }}>Outline</div>
                 {buildOutline().map((it, i) => (
-                  <div key={i} className={`gutter-item ${it.kind}`} style={{ paddingLeft: 6 + (it.level ? (it.level - 1) * 8 : 8) }}
+                  <button key={i} type="button" className={`as-button gutter-item ${it.kind}`}
+                       style={{ paddingLeft: 6 + (it.level ? (it.level - 1) * 8 : 8), display: 'block', width: '100%' }}
                        onClick={() => gotoBlock(it.pos)} title={it.label}>
                     {it.kind === 'clause' ? '§ ' : ''}{it.label}
-                  </div>
+                  </button>
                 ))}
                 {buildOutline().length === 0 && <div className="hint" style={{ padding: 6 }}>No sections yet.</div>}
               </div>
@@ -1049,7 +1087,14 @@ export default function AuthoringWorkspace() {
           </div>
         </div>
 
-        {!collapse && <div className="split-resizer" onMouseDown={startResize} title="Drag to resize" />}
+        {!collapse && (
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+          <div className="split-resizer" role="separator" tabIndex={0}
+               aria-orientation="vertical" aria-label="Resize the document and fields panes"
+               aria-valuenow={Math.round(splitPct)} aria-valuemin={20} aria-valuemax={80}
+               onMouseDown={startResize} onKeyDown={splitResizeKey}
+               title="Drag, or use the arrow keys, to resize" />
+        )}
 
         <div className="pane fields-pane">
           <div className="toolbar" style={{ margin: '0 0 8px' }}>
@@ -1143,7 +1188,11 @@ export default function AuthoringWorkspace() {
               </div>
               {attachments.map((a) => (
                 <div key={a.id} className="snippet" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <a href="#" onClick={(e) => { e.preventDefault(); api.download(`/authoring/drafts/${id}/attachments/${a.id}/file`, a.filename).catch((err) => setError(err.message)) }}>{a.filename}</a>
+                  <button type="button" className="as-button"
+                          style={{ color: 'var(--accent, #1259a7)', textDecoration: 'underline' }}
+                          onClick={() => api.download(`/authoring/drafts/${id}/attachments/${a.id}/file`, a.filename).catch((err) => setError(err.message))}>
+                    {a.filename}
+                  </button>
                   <span><span className="hint">{a.kind} · {Math.round((a.size_bytes || 0) / 1024)} KB</span>
                     {!finalized && <button type="button" className="danger" style={{ padding: '2px 8px', marginLeft: 8 }} onClick={() => removeAttachment(a.id)}>×</button>}</span>
                 </div>
@@ -1157,8 +1206,7 @@ export default function AuthoringWorkspace() {
       </div>
 
       {signOpen && (
-        <div className="modal-backdrop" onClick={() => setSignOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+        <Modal onClose={() => setSignOpen(false)} role="dialog" style={{ maxWidth: 640 }}>
             <h3>Send for signature</h3>
             {approvals && approvals.required.length > 0 && (
               <div className="card" style={{ background: approvals.satisfied ? '#f2f8f2' : '#fff6f4' }}>
@@ -1217,7 +1265,7 @@ export default function AuthoringWorkspace() {
                   <div className="toolbar" key={i} style={{ margin: '4px 0' }}>
                     <input placeholder="Name" value={s.name} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
                     <input placeholder="Email" value={s.email} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />
-                    <select value={s.role} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, role: e.target.value } : x))}>
+                    <select aria-label="Signer" value={s.role} onChange={(e) => setSigners(signers.map((x, j) => j === i ? { ...x, role: e.target.value } : x))}>
                       <option>Signer</option><option>CC</option><option>Approver</option>
                     </select>
                   </div>
@@ -1247,13 +1295,11 @@ export default function AuthoringWorkspace() {
                 </div>
               </>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
 
       {reviewOpen && (
-        <div className="modal-backdrop" onClick={() => setReviewOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <Modal onClose={() => setReviewOpen(false)} role="dialog" style={{ maxWidth: 560 }}>
             <h3>Send for internal review</h3>
             <p className="hint">
               Pick anyone who should look at this. Review is advisory — you can still send the
@@ -1284,13 +1330,11 @@ export default function AuthoringWorkspace() {
               <button disabled={reviewSel.length === 0} onClick={sendReview}>Send to {reviewSel.length || ''} reviewer(s)</button>
               <button className="secondary" onClick={() => setReviewOpen(false)}>Cancel</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {reviewsPanel && (
-        <div className="modal-backdrop" onClick={() => setReviewsPanel(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 720 }}>
+        <Modal onClose={() => setReviewsPanel(false)} role="dialog" style={{ maxWidth: 720 }}>
             <h3>Internal review requests</h3>
             <p className="hint">
               {reviews.summary.reviewed}/{reviews.summary.total} completed · {reviews.summary.pending} pending.
@@ -1325,13 +1369,11 @@ export default function AuthoringWorkspace() {
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button className="secondary" onClick={() => setReviewsPanel(false)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {shareOpen && (
-        <div className="modal-backdrop" onClick={() => setShareOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+        <Modal onClose={() => setShareOpen(false)} role="dialog" style={{ maxWidth: 640 }}>
             <h3>Share for review</h3>
             <p className="hint">Generates a single-purpose, expiring, revocable link per recipient. Vendors need no account — the link is their access. Sharing again starts a new round and invalidates prior links.</p>
             {draft.internal_reviewed_at ? (
@@ -1392,13 +1434,11 @@ export default function AuthoringWorkspace() {
                 </table>
               </>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
 
       {commentsOpen && (
-        <div className="modal-backdrop" onClick={() => setCommentsOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <Modal onClose={() => setCommentsOpen(false)} role="dialog" style={{ maxWidth: 560 }}>
             <h3>Internal comments <span className="hint">— not shared with the vendor</span></h3>
             {comments.map((c) => (
               <div key={c.id} className="snippet" style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1417,13 +1457,11 @@ export default function AuthoringWorkspace() {
               </div>
             )}
             <div className="toolbar" style={{ marginTop: 8 }}><button className="secondary" onClick={() => setCommentsOpen(false)}>Close</button></div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {refsOpen && (
-        <div className="modal-backdrop" onClick={() => setRefsOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+        <Modal onClose={() => setRefsOpen(false)} role="dialog" style={{ maxWidth: 640 }}>
             <h3>Defined terms &amp; cross-references</h3>
             {!refs && <p className="hint">Analyzing…</p>}
             {refs && (
@@ -1462,13 +1500,11 @@ export default function AuthoringWorkspace() {
               <button className="secondary" onClick={openReferences}>Re-scan</button>
               <button className="secondary" onClick={() => setRefsOpen(false)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {review && (
-        <div className="modal-backdrop" onClick={() => setReview(null)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setReview(null)} role="dialog">
             <h3>AI draft review <span className="hint">completeness {review.score}%</span></h3>
             <div className="progressbar" style={{ width: '100%' }}><div style={{ width: `${review.score}%` }} /></div>
             <div className="toolbar" style={{ margin: '10px 0' }}>
@@ -1507,13 +1543,11 @@ export default function AuthoringWorkspace() {
               <button className="secondary" onClick={runReview}>Re-run</button>
               <button className="secondary" onClick={() => setReview(null)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {deviations && (
-        <div className="modal-backdrop" onClick={() => setDeviations(null)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setDeviations(null)} role="dialog">
             <h3>Playbook check{' '}
               {deviations.configured && (
                 <span className={`badge ${deviations.risk_level === 'high' ? 'REJECTED' : deviations.risk_level === 'medium' ? 'warn' : 'VALIDATED'}`}>
@@ -1548,13 +1582,11 @@ export default function AuthoringWorkspace() {
               <button className="secondary" onClick={runPlaybookCheck}>Re-check</button>
               <button className="secondary" onClick={() => setDeviations(null)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {clauseMap && (
-        <div className="modal-backdrop" onClick={() => setClauseMap(null)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 820 }}>
+        <Modal onClose={() => setClauseMap(null)} role="dialog" style={{ maxWidth: 820 }}>
             <h3>Clause map <span className="hint">{clauseMap.recognised} recognised · {clauseMap.unmapped} unrecognised of {clauseMap.total_blocks} block(s)</span></h3>
             <p className="hint">Each block classified and matched to the closest approved library version{clauseMap.has_playbook ? ', with its playbook position' : ''}. Unrecognised blocks may be non-standard language a counterparty introduced — review them.</p>
             <table className="grid">
@@ -1584,13 +1616,11 @@ export default function AuthoringWorkspace() {
               <button className="secondary" onClick={runClauseMap}>Re-map</button>
               <button className="secondary" onClick={() => setClauseMap(null)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {showVersions && (
-        <div className="modal-backdrop" onClick={() => setShowVersions(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+        <Modal onClose={() => setShowVersions(false)} role="dialog" style={{ maxWidth: 520 }}>
             <h3>Version history</h3>
             <table className="grid">
               <thead><tr><th>Version</th><th>Note</th><th>When</th><th /></tr></thead>
@@ -1613,13 +1643,11 @@ export default function AuthoringWorkspace() {
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="secondary" onClick={() => setShowVersions(false)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {diff && (
-        <div className="modal-backdrop" onClick={() => setDiff(null)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 980 }}>
+        <Modal onClose={() => setDiff(null)} role="dialog" style={{ maxWidth: 980 }}>
             <h3>Compare {diff.base} → {diff.target} <span className="hint">· {diff.changed} changed block(s)</span></h3>
             <div className="diff-view">
               <div className="diff-head">{diff.base}</div>
@@ -1635,13 +1663,11 @@ export default function AuthoringWorkspace() {
             <div className="toolbar" style={{ marginTop: 10 }}>
               <button className="secondary" onClick={() => setDiff(null)}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {leaveOpen && (
-        <div className="modal-backdrop" onClick={() => setLeaveOpen(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+        <Modal onClose={() => setLeaveOpen(false)} role="dialog" style={{ maxWidth: 440 }}>
             <h3>Unsaved changes</h3>
             <p className="hint">You have edits that haven't been saved yet. Save them before leaving, or discard them?</p>
             <div className="toolbar" style={{ marginTop: 12 }}>
@@ -1650,8 +1676,7 @@ export default function AuthoringWorkspace() {
               <span className="spacer" />
               <button className="secondary" onClick={() => setLeaveOpen(false)}>Keep editing</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

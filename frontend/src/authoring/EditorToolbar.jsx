@@ -76,7 +76,7 @@ export default function EditorToolbar({ editor, showTables = true }) {
 
   return (
     <span className="fmt-bar">
-      <select value={heading} title="Paragraph style" style={{ width: 92 }}
+      <select aria-label="Paragraph style" value={heading} title="Paragraph style" style={{ width: 92 }}
         onChange={(e) => {
           const v = e.target.value
           if (!v) editor.chain().focus().setParagraph().run()
@@ -86,7 +86,7 @@ export default function EditorToolbar({ editor, showTables = true }) {
         {[1, 2, 3, 4, 5, 6].map((l) => <option key={l} value={l}>Heading {l}</option>)}
       </select>
 
-      <select value={currentFont} title="Font" style={{ width: 110 }}
+      <select aria-label="Font" value={currentFont} title="Font" style={{ width: 110 }}
         onChange={(e) => {
           const v = e.target.value
           if (!v) editor.chain().focus().unsetFontFamily().run()
@@ -95,7 +95,7 @@ export default function EditorToolbar({ editor, showTables = true }) {
         {FONTS.map(([label, value]) => <option key={label} value={value}>{label}</option>)}
       </select>
 
-      <select value={currentSize} title="Font size" style={{ width: 72 }}
+      <select aria-label="Font size" value={currentSize} title="Font size" style={{ width: 72 }}
         onChange={(e) => {
           const v = e.target.value
           if (!v) editor.chain().focus().unsetFontSize().run()
@@ -122,7 +122,7 @@ export default function EditorToolbar({ editor, showTables = true }) {
       <Btn active={editor.isActive('code')} title="Inline code"
         onRun={run((c) => c.toggleCode())}>{'</>'}</Btn>
 
-      <select value={currentColor} title="Text colour" style={{ width: 92 }}
+      <select aria-label="Text colour" value={currentColor} title="Text colour" style={{ width: 92 }}
         onChange={(e) => {
           const v = e.target.value
           if (!v) editor.chain().focus().unsetColor().run()
@@ -149,7 +149,7 @@ export default function EditorToolbar({ editor, showTables = true }) {
         onRun={run((c) => c.setTextAlign('right'))}>⯈</Btn>
       <Btn active={editor.isActive({ textAlign: 'justify' })} title="Justify"
         onRun={run((c) => c.setTextAlign('justify'))}>▤</Btn>
-      <select value={currentLineHeight} title="Line spacing" style={{ width: 86 }}
+      <select aria-label="Line spacing" value={currentLineHeight} title="Line spacing" style={{ width: 86 }}
         onChange={(e) => {
           const v = e.target.value
           if (!v) editor.chain().focus().unsetLineHeight().run()

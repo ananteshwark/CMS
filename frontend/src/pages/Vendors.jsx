@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
 import { usePersistedState, clearPersisted } from '../usePersistedState'
+import Modal from '../components/Modal'
 
 const K = 'cms_filters_vendors'
 
@@ -185,78 +186,72 @@ export default function Vendors() {
       )}
 
       {creating && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 480 }}>
-            <h3>New vendor</h3>
-            <label htmlFor="vendors-name">Name</label>
-            <input id="vendors-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <label htmlFor="vendors-aliases-comma-separated">Aliases (comma-separated)</label>
-            <input id="vendors-aliases-comma-separated" value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
-            <label htmlFor="vendors-addresses-one-per-line">Addresses (one per line)</label>
-            <textarea id="vendors-addresses-one-per-line" rows={2} value={form.addresses} onChange={(e) => setForm({ ...form, addresses: e.target.value })} />
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button disabled={!form.name} onClick={create}>Create</button>
-              <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>
-            </div>
+        <Modal onClose={() => setCreating(false)} label="New vendor" style={{ maxWidth: 480 }}>
+          <h3>New vendor</h3>
+          <label htmlFor="vendors-name">Name</label>
+          <input id="vendors-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <label htmlFor="vendors-aliases-comma-separated">Aliases (comma-separated)</label>
+          <input id="vendors-aliases-comma-separated" value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
+          <label htmlFor="vendors-addresses-one-per-line">Addresses (one per line)</label>
+          <textarea id="vendors-addresses-one-per-line" rows={2} value={form.addresses} onChange={(e) => setForm({ ...form, addresses: e.target.value })} />
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button disabled={!form.name} onClick={create}>Create</button>
+            <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {merges && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 640 }}>
-            <h3>Recent merges</h3>
-            <p className="hint">Undoing a merge restores the absorbed vendors and re-points their contracts back.</p>
-            {merges.length === 0 && <p>No reversible merges.</p>}
-            {merges.length > 0 && (
-              <table className="grid">
-                <thead><tr><th>When</th><th>Survivor</th><th>Absorbed</th><th>Contracts</th><th>By</th><th></th></tr></thead>
-                <tbody>
-                  {merges.map((m) => (
-                    <tr key={m.batch_id}>
-                      <td>{new Date(m.merged_at).toLocaleString()}</td>
-                      <td><Link to={`/vendors/${m.target_id}`}>{m.target_name}</Link></td>
-                      <td>{m.sources.map((s) => s.name).join(', ')}</td>
-                      <td>{m.contracts_moved}</td>
-                      <td>{m.merged_by || 'system'}</td>
-                      <td><button className="danger" onClick={() => undoMerge(m)}>Undo</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button className="secondary" onClick={() => setMerges(null)}>Close</button>
-            </div>
+        <Modal onClose={() => setMerges(null)} label="Recent merges" style={{ maxWidth: 640 }}>
+          <h3>Recent merges</h3>
+          <p className="hint">Undoing a merge restores the absorbed vendors and re-points their contracts back.</p>
+          {merges.length === 0 && <p>No reversible merges.</p>}
+          {merges.length > 0 && (
+            <table className="grid">
+              <thead><tr><th>When</th><th>Survivor</th><th>Absorbed</th><th>Contracts</th><th>By</th><th></th></tr></thead>
+              <tbody>
+                {merges.map((m) => (
+                  <tr key={m.batch_id}>
+                    <td>{new Date(m.merged_at).toLocaleString()}</td>
+                    <td><Link to={`/vendors/${m.target_id}`}>{m.target_name}</Link></td>
+                    <td>{m.sources.map((s) => s.name).join(', ')}</td>
+                    <td>{m.contracts_moved}</td>
+                    <td>{m.merged_by || 'system'}</td>
+                    <td><button className="danger" onClick={() => undoMerge(m)}>Undo</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button className="secondary" onClick={() => setMerges(null)}>Close</button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {mergeTarget && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 520 }}>
-            <h3>Merge vendors</h3>
-            <p className="hint">
-              Choose the vendor to <b>keep</b>. The others are folded into it: their
-              contracts are re-pointed, their names become aliases, and they are
-              archived. This cannot be undone automatically.
-            </p>
-            <label htmlFor="vendors-keep-survivor">Keep (survivor)</label>
-            <select id="vendors-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
-              {selectedVendors.map((v) => (
-                <option key={v.id} value={v.id}>{v.name} ({v.contract_count ?? 0} contracts)</option>
-              ))}
-            </select>
-            <p style={{ marginTop: 10 }}>
-              Folding in:{' '}
-              {selectedVendors.filter((v) => v.id !== mergeTarget).map((v) => v.name).join(', ')}
-            </p>
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button onClick={doMerge}>Merge</button>
-              <button className="secondary" onClick={() => setMergeTarget(null)}>Cancel</button>
-            </div>
+        <Modal onClose={() => setMergeTarget(null)} label="Merge vendors" style={{ maxWidth: 520 }}>
+          <h3>Merge vendors</h3>
+          <p className="hint">
+            Choose the vendor to <b>keep</b>. The others are folded into it: their
+            contracts are re-pointed, their names become aliases, and they are
+            archived. This cannot be undone automatically.
+          </p>
+          <label htmlFor="vendors-keep-survivor">Keep (survivor)</label>
+          <select id="vendors-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
+            {selectedVendors.map((v) => (
+              <option key={v.id} value={v.id}>{v.name} ({v.contract_count ?? 0} contracts)</option>
+            ))}
+          </select>
+          <p style={{ marginTop: 10 }}>
+            Folding in:{' '}
+            {selectedVendors.filter((v) => v.id !== mergeTarget).map((v) => v.name).join(', ')}
+          </p>
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button onClick={doMerge}>Merge</button>
+            <button className="secondary" onClick={() => setMergeTarget(null)}>Cancel</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

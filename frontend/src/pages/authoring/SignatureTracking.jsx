@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api'
+import Modal from '../../components/Modal'
 
 const BADGE = {
   SENT: 'PENDING_VALIDATION', DELIVERED: 'PENDING_VALIDATION', VIEWED: 'DUPLICATE',
@@ -56,8 +57,7 @@ export default function SignatureTracking() {
       </table>
 
       {sel && (
-        <div className="modal-backdrop" onClick={() => setSel(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <Modal onClose={() => setSel(null)} style={{ maxWidth: 560 }}>
             <h3>Audit trail — {sel.external_id}</h3>
             <table className="grid">
               <thead><tr><th>Event</th><th>Recipient</th><th>Status</th><th>When</th></tr></thead>
@@ -69,8 +69,7 @@ export default function SignatureTracking() {
               </tbody>
             </table>
             <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setSel(null)}>Close</button></div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

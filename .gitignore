@@ -9,6 +9,8 @@ backend/manual_uploads/
 manual_uploads/
 backend/attachments/
 attachments/
+backend/letterheads/
+letterheads/
 node_modules/
 frontend/dist/
 .pytest_cache/

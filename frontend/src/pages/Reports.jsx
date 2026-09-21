@@ -275,13 +275,13 @@ export default function Reports() {
           <button onClick={() => api.download('/reports/register', 'contract_register.xlsx')}>Full contract register</button>
         </div>
         <div className="toolbar">
-          <select value={days} onChange={(e) => setDays(e.target.value)}>
+          <select aria-label="30 days" value={days} onChange={(e) => setDays(e.target.value)}>
             <option value={30}>30 days</option><option value={60}>60 days</option><option value={90}>90 days</option>
           </select>
           <button onClick={() => api.download(`/reports/expiry?days=${days}`, `expiry_report_${days}d.xlsx`)}>Expiry report</button>
         </div>
         <div className="toolbar">
-          <select value={deptId} onChange={(e) => setDeptId(e.target.value)}>
+          <select aria-label="— department —" value={deptId} onChange={(e) => setDeptId(e.target.value)}>
             <option value="">— department —</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>

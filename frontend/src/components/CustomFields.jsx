@@ -24,12 +24,12 @@ export default function CustomFields({ contractType, values, onChange }) {
           <div key={f.key}>
             <label>{f.label}{f.required && ' *'}</label>
             {f.field_type === 'select' ? (
-              <select value={v[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value || null)}>
+              <select aria-label="— select —" value={v[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value || null)}>
                 <option value="">— select —</option>
                 {(f.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             ) : f.field_type === 'bool' ? (
-              <select value={v[f.key] === true ? 'yes' : v[f.key] === false ? 'no' : ''}
+              <select aria-label="— not set —" value={v[f.key] === true ? 'yes' : v[f.key] === false ? 'no' : ''}
                 onChange={(e) => set(f.key, e.target.value === '' ? null : e.target.value === 'yes')}>
                 <option value="">— not set —</option>
                 <option value="yes">Yes</option>

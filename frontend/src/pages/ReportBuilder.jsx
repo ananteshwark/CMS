@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import Modal from '../components/Modal'
 
 // Custom report builder (G8): saved definitions (filters + columns), run/preview,
 // CSV export, and scheduled email delivery.
@@ -134,8 +135,7 @@ export default function ReportBuilder() {
       )}
 
       {editing && (
-        <div className="modal-backdrop" onClick={() => setEditing(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 720 }}>
+        <Modal onClose={() => setEditing(null)} style={{ maxWidth: 720 }}>
             <h3>{editing.id ? 'Edit report' : 'New report'}</h3>
             <label htmlFor="reportbuilder-name">Name</label>
             <input id="reportbuilder-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
@@ -206,8 +206,7 @@ export default function ReportBuilder() {
               <button disabled={!editing.name.trim()} onClick={save}>{editing.id ? 'Save' : 'Create'}</button>
               <button className="secondary" onClick={() => setEditing(null)}>Cancel</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

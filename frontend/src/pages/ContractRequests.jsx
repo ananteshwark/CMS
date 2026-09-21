@@ -5,6 +5,7 @@ import { StartContractModal } from '../components/StartContractOptions'
 import { promptDialog } from '../confirm'
 import { useAuth } from '../auth'
 import { endFromStartMonths, monthsFromTenure } from '../components/ContractForm'
+import Modal from '../components/Modal'
 
 const PRIORITY = ['low', 'normal', 'high']
 const EMPTY = { title: '', counterparty_name: '', contract_type: '', department_id: '',
@@ -159,7 +160,7 @@ export default function ContractRequests() {
         <h2 style={{ margin: 0 }}>Contract Requests</h2>
         <span className="spacer" />
         {canTriage && (
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <select aria-label="Statuses filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">All statuses</option>
             <option value="SUBMITTED">Submitted</option>
             <option value="IN_REVIEW">In review</option>
@@ -231,8 +232,7 @@ export default function ContractRequests() {
       </table>
 
       {creating && (
-        <div className="modal-backdrop" onClick={() => setCreating(false)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <Modal onClose={() => setCreating(false)} role="dialog" style={{ maxWidth: 560 }}>
             <h3>Request a contract</h3>
 
             {/* H3: describe it in a sentence and let the copilot fill the form. */}
@@ -317,8 +317,7 @@ export default function ContractRequests() {
               <button disabled={!form.title.trim()} onClick={submit}>Submit request</button>
               <button className="secondary" onClick={() => setCreating(false)}>Cancel</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {starting && (

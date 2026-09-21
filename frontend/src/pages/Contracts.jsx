@@ -258,14 +258,14 @@ export default function Contracts() {
         <MultiSelect allLabel="All signing entities" value={entity} onChange={setEntity} options={entities} />
         <MultiSelect allLabel="All tags" value={tagId} onChange={setTagId}
           options={tags.map((t) => ({ value: String(t.id), label: t.name }))} />
-        <select value={phi} onChange={(e) => setPhi(e.target.value)} title="Filter by PHI shared">
+        <select aria-label="PHI: any" value={phi} onChange={(e) => setPhi(e.target.value)} title="Filter by PHI shared">
           <option value="">PHI: any</option>
           <option value="true">PHI: Yes</option>
           <option value="false">PHI: No</option>
         </select>
         <MultiSelect allLabel="Any risk" value={riskLevel} onChange={setRiskLevel}
           options={[{ value: 'high', label: 'High risk' }, { value: 'medium', label: 'Medium risk' }, { value: 'low', label: 'Low risk' }]} />
-        <select value={hold} onChange={(e) => setHold(e.target.value)} title="Filter by legal hold">
+        <select aria-label="Hold: any" value={hold} onChange={(e) => setHold(e.target.value)} title="Filter by legal hold">
           <option value="">Hold: any</option>
           <option value="true">On legal hold</option>
           <option value="false">Not held</option>
@@ -275,10 +275,10 @@ export default function Contracts() {
           <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> in document text
         </label>
         {expiringDays && (
-          <span className="tag-chip" style={{ cursor: 'pointer' }} title="Clear expiry filter"
+          <button type="button" className="as-button tag-chip" title="Clear expiry filter"
             onClick={() => setExpiringDays('')}>
             Expiring ≤ {expiringDays} days ✕
-          </span>
+          </button>
         )}
         <span className="hint">{data.total} contract(s)</span>
         <span className="spacer" />

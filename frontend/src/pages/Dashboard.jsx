@@ -411,7 +411,7 @@ export default function Dashboard() {
       <div className="card">
         <h3>Upcoming expirations by department</h3>
         <div className="toolbar">
-          <select value={window} onChange={(e) => setWindow(e.target.value)}>
+          <select aria-label="Next 30 days" value={window} onChange={(e) => setWindow(e.target.value)}>
             <option value="30">Next 30 days</option>
             <option value="60">Next 60 days</option>
             <option value="90">Next 90 days</option>

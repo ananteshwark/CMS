@@ -864,7 +864,7 @@ export default function ContractDetail() {
             </table>
             {canValidate && (
               <div className="toolbar" style={{ marginTop: 8 }}>
-                <select value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
+                <select aria-label="Amendment" value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
                   <option value="amendment">Amendment</option>
                   <option value="annexure">Annexure</option>
                   <option value="signed">Signed copy</option>
@@ -933,7 +933,7 @@ export default function ContractDetail() {
                       <td>{m.obligation_type ? <span className="badge">{m.obligation_type}</span> : '—'}</td>
                       <td className="hint">
                         {canValidate ? (
-                          <select value={m.owner_user_id || ''} style={{ padding: '2px 4px', minWidth: 110 }}
+                          <select aria-label={`Owner for ${m.title}`} value={m.owner_user_id || ''} style={{ padding: '2px 4px', minWidth: 110 }}
                             onChange={async (e) => {
                               try { await api.patch(`/contracts/${srNo}/milestones/${m.id}`, { owner_user_id: e.target.value ? Number(e.target.value) : 0 }); api.get(`/contracts/${srNo}/milestones`).then(setMilestones) }
                               catch (err) { setError(err.message) }
@@ -975,7 +975,7 @@ export default function ContractDetail() {
                       <td className="hint">{p.po_reference || '—'}{p.invoice_reference ? ` / ${p.invoice_reference}` : ''}</td>
                       <td>
                         {canValidate ? (
-                          <select value={p.status} style={{ padding: '2px 4px' }} onChange={(e) => setPaymentStatus(p, e.target.value)}>
+                          <select aria-label="Scheduled" value={p.status} style={{ padding: '2px 4px' }} onChange={(e) => setPaymentStatus(p, e.target.value)}>
                             <option value="SCHEDULED">Scheduled</option>
                             <option value="INVOICED">Invoiced</option>
                             <option value="PAID">Paid</option>

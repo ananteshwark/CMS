@@ -84,7 +84,7 @@ export default function AiGovernance() {
         <>
           <div className="card">
             <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-              <select value={feature} onChange={(e) => setFeature(e.target.value)}>
+              <select aria-label="Features filter" value={feature} onChange={(e) => setFeature(e.target.value)}>
                 <option value="">All features</option>
                 {features.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>

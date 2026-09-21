@@ -37,7 +37,7 @@ export default function Audit() {
     <div>
       <h2>Audit Log</h2>
       <div className="toolbar">
-        <select value={entityType} onChange={(e) => setEntityType(e.target.value)}>
+        <select aria-label="Entity types filter" value={entityType} onChange={(e) => setEntityType(e.target.value)}>
           <option value="">All entity types</option>
           {types.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>

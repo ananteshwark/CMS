@@ -53,7 +53,7 @@ export default function Tasks() {
       <div className="toolbar" style={{ alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>My Tasks</h2>
         <span className="spacer" />
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <select aria-label="Open" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="open">Open</option>
           <option value="done">Done</option>
           <option value="">All</option>
@@ -65,12 +65,12 @@ export default function Tasks() {
         <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
           <input placeholder="New task…" value={form.title} onChange={set('title')} style={{ flex: 2, minWidth: 200 }}
             onKeyDown={(e) => { if (e.key === 'Enter') create() }} />
-          <select value={form.owner_id} onChange={set('owner_id')}>
+          <select aria-label="Assign to me" value={form.owner_id} onChange={set('owner_id')}>
             <option value="">Assign to me</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
           <input type="date" value={form.due_date} onChange={set('due_date')} title="Due date" />
-          <select value={form.priority} onChange={set('priority')}>
+          <select aria-label="low" value={form.priority} onChange={set('priority')}>
             <option value="low">low</option><option value="normal">normal</option><option value="high">high</option>
           </select>
           <button disabled={!form.title.trim()} onClick={create}>Add task</button>

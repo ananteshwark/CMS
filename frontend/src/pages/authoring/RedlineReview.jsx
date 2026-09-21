@@ -176,7 +176,7 @@ export default function RedlineReview() {
         <div className="card">
           <div className="toolbar" style={{ margin: 0 }}>
             <h3 style={{ margin: 0 }}>Negotiation ledger</h3>
-            <select value={ledgerDispo} onChange={(e) => setLedgerDispo(e.target.value)}>
+            <select aria-label="Dispositions filter" value={ledgerDispo} onChange={(e) => setLedgerDispo(e.target.value)}>
               <option value="">All dispositions</option>
               {['PENDING', 'ACCEPTED', 'REJECTED', 'COUNTERED', 'WITHDRAWN'].map((d) => <option key={d}>{d}</option>)}
             </select>

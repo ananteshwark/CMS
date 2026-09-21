@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import ContractForm, { useMandatoryFields } from '../components/ContractForm'
+import Modal from '../components/Modal'
 
 const FORM_FIELDS = [
   'signing_entity', 'vendor_id', 'vendor_address', 'start_date', 'end_date',
@@ -237,46 +238,42 @@ export default function ValidationScreen() {
       </div>
 
       {duplicates && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h3>Potential duplicates found</h3>
-            <p>Review before final save. These candidates were logged for the Duplicate Review screen.</p>
-            {duplicates.map((d) => (
-              <div className="card" key={d.candidate_id}>
-                <p><strong>#{d.matched_contract.sr_no}</strong> — {d.reason} (score {d.score.toFixed(0)})</p>
-                <div className="compare">
-                  <div className="head">Field</div><div className="head">This contract</div><div className="head">Existing #{d.matched_contract.sr_no}</div>
-                  {COMPARE_FIELDS.map((f) => {
-                    const a = contract[f] ?? form[f] ?? '—'
-                    const b = d.matched_contract[f] ?? '—'
-                    const diff = String(a) !== String(b)
-                    return (
-                      <FragmentRow key={f} field={f} a={a} b={b} diff={diff} />
-                    )
-                  })}
-                </div>
+        <Modal onClose={() => setDuplicates(null)} label="Potential duplicates found">
+          <h3>Potential duplicates found</h3>
+          <p>Review before final save. These candidates were logged for the Duplicate Review screen.</p>
+          {duplicates.map((d) => (
+            <div className="card" key={d.candidate_id}>
+              <p><strong>#{d.matched_contract.sr_no}</strong> — {d.reason} (score {d.score.toFixed(0)})</p>
+              <div className="compare">
+                <div className="head">Field</div><div className="head">This contract</div><div className="head">Existing #{d.matched_contract.sr_no}</div>
+                {COMPARE_FIELDS.map((f) => {
+                  const a = contract[f] ?? form[f] ?? '—'
+                  const b = d.matched_contract[f] ?? '—'
+                  const diff = String(a) !== String(b)
+                  return (
+                    <FragmentRow key={f} field={f} a={a} b={b} diff={diff} />
+                  )
+                })}
               </div>
-            ))}
-            <div className="toolbar">
-              <button disabled={busy} onClick={() => save(true, true)}>Validate anyway</button>
-              <button className="secondary" onClick={() => setDuplicates(null)}>Back to editing</button>
             </div>
+          ))}
+          <div className="toolbar">
+            <button disabled={busy} onClick={() => save(true, true)}>Validate anyway</button>
+            <button className="secondary" onClick={() => setDuplicates(null)}>Back to editing</button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {rejecting && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 480 }}>
-            <h3>Reject contract</h3>
-            <label htmlFor="validationscreen-reason-e-g-not">Reason (e.g. not a contract)</label>
-            <textarea id="validationscreen-reason-e-g-not" rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
-            <div className="toolbar" style={{ marginTop: 12 }}>
-              <button disabled={!rejectReason || busy} className="danger" onClick={reject}>Reject &amp; archive</button>
-              <button className="secondary" onClick={() => setRejecting(false)}>Cancel</button>
-            </div>
+        <Modal onClose={() => setRejecting(false)} label="Reject contract" style={{ maxWidth: 480 }}>
+          <h3>Reject contract</h3>
+          <label htmlFor="validationscreen-reason-e-g-not">Reason (e.g. not a contract)</label>
+          <textarea id="validationscreen-reason-e-g-not" rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+          <div className="toolbar" style={{ marginTop: 12 }}>
+            <button disabled={!rejectReason || busy} className="danger" onClick={reject}>Reject &amp; archive</button>
+            <button className="secondary" onClick={() => setRejecting(false)}>Cancel</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

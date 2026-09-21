@@ -77,7 +77,7 @@ function ComplianceVault({ vendorId, vendor }) {
         </table>
       )}
       <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-        <select value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })}>
+        <select aria-label="Document type" value={form.doc_type} onChange={(e) => setForm({ ...form, doc_type: e.target.value })}>
           {DOC_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
         <input placeholder="Document name…" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />

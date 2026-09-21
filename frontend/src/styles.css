@@ -1,7 +1,10 @@
 :root {
   --bg:#f4f6f8; --surface:#ffffff; --surface-2:#eef2f6; --surface-3:#f7fafc;
-  --text:#1e2630; --muted:#7a8798; --label:#43536b;
-  --border:#dde4ea; --border-soft:#e6ebf0; --border-input:#c6d0da;
+  --text:#1e2630; --muted:#5d6b7d; --label:#43536b;
+  /* --border-input is what tells somebody where an edit box begins, so WCAG
+     1.4.11 wants 3:1 against the page behind it. It was #c6d0da: 1.56:1, a
+     border you had to already know was there. */
+  --border:#dde4ea; --border-soft:#e6ebf0; --border-input:#7a92a9;
   --accent:#1259a7; --accent-hover:#0e4a8c;
   --btn-secondary-bg:#e4e9ee; --btn-secondary-bg-hover:#d6dde4;
   --menu-bg:#ffffff; --row-selected:#eaf2fe;
@@ -13,7 +16,7 @@
   :root:not([data-theme="light"]) {
     --bg:#0f1720; --surface:#16202c; --surface-2:#1c2836; --surface-3:#1a2431;
     --text:#e6edf5; --muted:#93a3b5; --label:#aab8c8;
-    --border:#28353f; --border-soft:#223040; --border-input:#34475a;
+    --border:#28353f; --border-soft:#223040; --border-input:#587999;
     --accent:#5aa1e8; --accent-hover:#7ab5ee;
     --btn-secondary-bg:#28353f; --btn-secondary-bg-hover:#33414d;
     --menu-bg:#1c2836; --row-selected:#1b3350;
@@ -25,7 +28,7 @@
 :root[data-theme="dark"] {
   --bg:#0f1720; --surface:#16202c; --surface-2:#1c2836; --surface-3:#1a2431;
   --text:#e6edf5; --muted:#93a3b5; --label:#aab8c8;
-  --border:#28353f; --border-soft:#223040; --border-input:#34475a;
+  --border:#28353f; --border-soft:#223040; --border-input:#587999;
   --accent:#5aa1e8; --accent-hover:#7ab5ee;
   --btn-secondary-bg:#28353f; --btn-secondary-bg-hover:#33414d;
   --menu-bg:#1c2836; --row-selected:#1b3350;
@@ -45,14 +48,9 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
-/* Accessibility: a clear keyboard focus indicator for all interactive elements,
-   and respect reduced-motion preferences. */
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
-textarea:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible {
-  outline: 3px solid #1a73e8;
-  outline-offset: 2px;
-  border-radius: 3px;
-}
+/* The keyboard focus indicator lives in one place, further down with .as-button
+   — the elements that need it most are the ones this file's own resets were
+   stripping it from. Reduced motion is honoured here. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
@@ -73,7 +71,7 @@ textarea:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible 
 .sidebar nav a:hover { background: #1b3352; text-decoration: none; }
 .sidebar .userbox { padding: 12px 18px; border-top: 1px solid #24405f; font-size: 12px; }
 .sidebar .userbox button { margin-top: 6px; }
-.sidebar .app-version { padding: 8px 18px 0; font-size: 11px; color: #6f8299; letter-spacing: .3px; cursor: default; }
+.sidebar .app-version { padding: 8px 18px 0; font-size: 11px; color: #8fa6c0; letter-spacing: .3px; cursor: default; }
 
 /* Global quick-search in the sidebar */
 .global-search { position: relative; padding: 10px 14px 4px; }
@@ -266,7 +264,9 @@ label, .field-label { display: block; font-size: 12px; font-weight: 600; margin:
 }
 .field-derived input { border-color: var(--derived-border); background: var(--derived-bg); }
 .hint { font-size: 11px; color: var(--muted); }
-.hint.warn { color: #a96a00; }
+/* 4.42:1 was just under the 4.5:1 line — close enough to look fine and
+   still fail, which is the worst kind of contrast bug. */
+.hint.warn { color: #9c6200; }
 .hint.derived { color: #6d4bb8; }
 
 .split { display: flex; gap: 18px; align-items: stretch; }
@@ -506,3 +506,54 @@ mark.risk-flag { background: #ffe0dc; color: #7a2718; border-bottom: 2px solid #
    a prefix, so the cell is capped and the full name shown on hover rather than
    letting one column push the rest of the row off screen. */
 .filename-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+/* A real <button> that inherits the look of whatever it is standing in for.
+   Several things in this application were clickable <div>s and <span>s — a
+   notification row, a filter chip, a dismissible banner. A div cannot be
+   reached by Tab, does not respond to Enter or Space, and is announced as
+   nothing in particular, so those actions existed only for people using a
+   mouse. They are buttons now; this class stops them looking like one. */
+.as-button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  width: auto;
+  cursor: pointer;
+}
+.as-button:focus-visible,
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible,
+[role="button"]:focus-visible {
+  /* WCAG 2.4.7: the keyboard focus has to be visible. The browser default was
+     being removed by the reset on several of these elements, which leaves a
+     keyboard user with no idea where they are on the page. */
+  outline: 2px solid var(--accent, #1259a7);
+  outline-offset: 2px;
+}
+
+/* Skip link: the first thing Tab reaches, and invisible until then. Without it
+   every page starts with the whole navigation, which is fifteen links to pass
+   before the content on every single page. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 200;
+  padding: 10px 14px;
+  background: var(--accent, #1259a7);
+  color: #fff;
+  border-radius: 0 0 6px 0;
+}
+.skip-link:focus {
+  left: 0;
+}

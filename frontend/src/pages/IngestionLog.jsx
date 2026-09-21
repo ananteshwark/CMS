@@ -74,7 +74,7 @@ export default function IngestionLog() {
     <div>
       <h2>Ingestion Log</h2>
       <div className="toolbar">
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
+        <select aria-label="Status filter" value={status} onChange={(e) => setStatus(e.target.value)}>
           {STATUSES.map((s) => <option key={s} value={s}>{s || 'All statuses'}</option>)}
         </select>
         <input placeholder="Search filename…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -90,7 +90,13 @@ export default function IngestionLog() {
         )}
       </div>
       {error && <div className="error">{error}</div>}
-      {message && <div className="success" onClick={() => setMessage(null)} style={{ cursor: 'pointer' }}>{message}</div>}
+      {message && (
+        <div className="success" role="status">
+          {message}
+          <button type="button" className="as-button" aria-label="Dismiss this message"
+                  style={{ marginLeft: 10, fontWeight: 700 }} onClick={() => setMessage(null)}>×</button>
+        </div>
+      )}
       <table className="grid">
         <thead>
           <tr>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import Modal from '../components/Modal'
 
 const EMPTY = {
   name: '', offsets: '90, 60, 30, 15, 7, 1', periodicity_days: '', post_expiry_days: '',
@@ -105,81 +106,79 @@ export default function Rules() {
       </table>
 
       {editing && (
-        <div className="modal-backdrop">
-          <div className="modal" style={{ maxWidth: 560 }}>
-            <h3>{editing.id ? 'Edit rule' : 'New reminder rule'}</h3>
-            <label htmlFor="rules-rule-name">Rule name</label>
-            <input id="rules-rule-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-            <label htmlFor="rules-reminder-offsets-days-before">Reminder offsets — days before expiry, comma-separated</label>
-            <input id="rules-reminder-offsets-days-before" value={editing.offsets} onChange={(e) => setEditing({ ...editing, offsets: e.target.value })} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <label htmlFor="rules-then-every-n-days">Then every N days until expiry (optional)</label>
-                <input id="rules-then-every-n-days" type="number" value={editing.periodicity_days} onChange={(e) => setEditing({ ...editing, periodicity_days: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="rules-continue-every-n-days">Continue every N days after expiry (optional)</label>
-                <input id="rules-continue-every-n-days" type="number" value={editing.post_expiry_days} onChange={(e) => setEditing({ ...editing, post_expiry_days: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="rules-escalate-after-n-ignored">Escalate after N ignored reminders</label>
-                <input id="rules-escalate-after-n-ignored" type="number" value={editing.escalation_after} onChange={(e) => setEditing({ ...editing, escalation_after: e.target.value })} />
-              </div>
-              <div>
-                <label htmlFor="rules-escalation-contact-email">Escalation contact email</label>
-                <input id="rules-escalation-contact-email" value={editing.escalation_email} onChange={(e) => setEditing({ ...editing, escalation_email: e.target.value })} />
-              </div>
+        <Modal onClose={() => setEditing(null)} label={editing.id ? 'Edit rule' : 'New reminder rule'} style={{ maxWidth: 560 }}>
+          <h3>{editing.id ? 'Edit rule' : 'New reminder rule'}</h3>
+          <label htmlFor="rules-rule-name">Rule name</label>
+          <input id="rules-rule-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+          <label htmlFor="rules-reminder-offsets-days-before">Reminder offsets — days before expiry, comma-separated</label>
+          <input id="rules-reminder-offsets-days-before" value={editing.offsets} onChange={(e) => setEditing({ ...editing, offsets: e.target.value })} />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label htmlFor="rules-then-every-n-days">Then every N days until expiry (optional)</label>
+              <input id="rules-then-every-n-days" type="number" value={editing.periodicity_days} onChange={(e) => setEditing({ ...editing, periodicity_days: e.target.value })} />
             </div>
-            <span className="field-label" id="rule-departments">Departments using this rule</span>
-            <div role="group" aria-labelledby="rule-departments">
-              {departments.map((d) => (
-                <label key={d.id} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
-                  <input type="checkbox" style={{ width: 'auto' }}
-                    checked={editing.department_ids.includes(d.id)}
-                    onChange={(e) => setEditing({
-                      ...editing,
-                      department_ids: e.target.checked
-                        ? [...editing.department_ids, d.id]
-                        : editing.department_ids.filter((x) => x !== d.id),
-                    })} />
-                  {d.name}
-                </label>
-              ))}
+            <div>
+              <label htmlFor="rules-continue-every-n-days">Continue every N days after expiry (optional)</label>
+              <input id="rules-continue-every-n-days" type="number" value={editing.post_expiry_days} onChange={(e) => setEditing({ ...editing, post_expiry_days: e.target.value })} />
             </div>
-            <span className="field-label" id="rule-channels">Delivery channels</span>
-            <div role="group" aria-labelledby="rule-channels">
-              {['email', 'slack', 'teams'].map((ch) => (
-                <label key={ch} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
-                  <input type="checkbox" style={{ width: 'auto' }}
-                    checked={editing.channels.includes(ch)}
-                    onChange={(e) => setEditing({
-                      ...editing,
-                      channels: e.target.checked
-                        ? [...editing.channels, ch]
-                        : editing.channels.filter((x) => x !== ch),
-                    })} />
-                  {ch}
-                </label>
-              ))}
+            <div>
+              <label htmlFor="rules-escalate-after-n-ignored">Escalate after N ignored reminders</label>
+              <input id="rules-escalate-after-n-ignored" type="number" value={editing.escalation_after} onChange={(e) => setEditing({ ...editing, escalation_after: e.target.value })} />
             </div>
-            <p className="hint">Slack/Teams require a webhook URL configured in Admin Settings.</p>
-            <label htmlFor="rules-when-the-mapping-changes">When the mapping changes, apply to…</label>
-            <select id="rules-when-the-mapping-changes" value={editing.apply_scope} onChange={(e) => setEditing({ ...editing, apply_scope: e.target.value })}>
-              <option value="existing_and_new">Existing and new contracts</option>
-              <option value="new_only">New contracts only</option>
-            </select>
-            <div className="toolbar" style={{ marginTop: 14 }}>
-              <button disabled={!editing.name} onClick={save}>Save rule</button>
-              <button className="secondary" onClick={() => setEditing(null)}>Cancel</button>
+            <div>
+              <label htmlFor="rules-escalation-contact-email">Escalation contact email</label>
+              <input id="rules-escalation-contact-email" value={editing.escalation_email} onChange={(e) => setEditing({ ...editing, escalation_email: e.target.value })} />
             </div>
           </div>
-        </div>
+          <span className="field-label" id="rule-departments">Departments using this rule</span>
+          <div role="group" aria-labelledby="rule-departments">
+            {departments.map((d) => (
+              <label key={d.id} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
+                <input type="checkbox" style={{ width: 'auto' }}
+                  checked={editing.department_ids.includes(d.id)}
+                  onChange={(e) => setEditing({
+                    ...editing,
+                    department_ids: e.target.checked
+                      ? [...editing.department_ids, d.id]
+                      : editing.department_ids.filter((x) => x !== d.id),
+                  })} />
+                {d.name}
+              </label>
+            ))}
+          </div>
+          <span className="field-label" id="rule-channels">Delivery channels</span>
+          <div role="group" aria-labelledby="rule-channels">
+            {['email', 'slack', 'teams'].map((ch) => (
+              <label key={ch} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
+                <input type="checkbox" style={{ width: 'auto' }}
+                  checked={editing.channels.includes(ch)}
+                  onChange={(e) => setEditing({
+                    ...editing,
+                    channels: e.target.checked
+                      ? [...editing.channels, ch]
+                      : editing.channels.filter((x) => x !== ch),
+                  })} />
+                {ch}
+              </label>
+            ))}
+          </div>
+          <p className="hint">Slack/Teams require a webhook URL configured in Admin Settings.</p>
+          <label htmlFor="rules-when-the-mapping-changes">When the mapping changes, apply to…</label>
+          <select id="rules-when-the-mapping-changes" value={editing.apply_scope} onChange={(e) => setEditing({ ...editing, apply_scope: e.target.value })}>
+            <option value="existing_and_new">Existing and new contracts</option>
+            <option value="new_only">New contracts only</option>
+          </select>
+          <div className="toolbar" style={{ marginTop: 14 }}>
+            <button disabled={!editing.name} onClick={save}>Save rule</button>
+            <button className="secondary" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </Modal>
       )}
 
       <div className="card" style={{ marginTop: 18 }}>
         <h3>Reminder Log</h3>
         <div className="toolbar">
-          <select value={logStatus} onChange={(e) => setLogStatus(e.target.value)}>
+          <select aria-label="Statuses filter" value={logStatus} onChange={(e) => setLogStatus(e.target.value)}>
             <option value="">All statuses</option>
             {['SENT', 'SKIPPED', 'FAILED'].map((s) => <option key={s}>{s}</option>)}
           </select>

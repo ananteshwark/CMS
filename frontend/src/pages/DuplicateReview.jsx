@@ -30,7 +30,7 @@ export default function DuplicateReview() {
     <div>
       <h2>Duplicate Review</h2>
       <div className="toolbar">
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <select aria-label="Pending" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="PENDING">Pending</option>
           <option value="CONFIRMED_DUPLICATE">Confirmed duplicates</option>
           <option value="RENEWAL">Renewals</option>

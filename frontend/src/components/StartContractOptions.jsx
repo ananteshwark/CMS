@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import Modal from './Modal'
 
 // The four ways to start a contract, in one place.
 //
@@ -191,9 +192,7 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
 export function StartContractModal({ title = 'Start a contract', context, onClose, onCreated }) {
   const [error, setError] = useState(null)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}
-        onClick={(e) => e.stopPropagation()} style={{ maxWidth: 900, maxHeight: '88vh', overflow: 'auto' }}>
+    <Modal onClose={onClose} role="dialog" label={title} style={{ maxWidth: 900, maxHeight: '88vh', overflow: 'auto' }}>
         <div className="toolbar" style={{ marginTop: 0 }}>
           <h3 style={{ margin: 0 }}>{title}</h3>
           <span className="spacer" />
@@ -201,7 +200,6 @@ export function StartContractModal({ title = 'Start a contract', context, onClos
         </div>
         {error && <div className="error">{error}</div>}
         <StartContractOptions context={context} compact onError={setError} onCreated={onCreated} />
-      </div>
-    </div>
+    </Modal>
   )
 }

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
+import Modal from './Modal'
 
-// Renders the accessible confirm dialog requested via confirmDialog(). Focus is
-// moved to the confirm button on open and returned to the trigger on close;
-// Escape cancels, Enter confirms.
+// Renders the confirm dialog requested via confirmDialog(). The dialog
+// behaviour every dialog needs — Escape closes, focus moves in and comes back,
+// Tab stays inside — lives in <Modal>. What is specific to a confirmation is
+// here: Enter confirms, and focus lands on the confirm button (or on the text
+// box when there is one to fill in).
 export default function ConfirmHost() {
   const [req, setReq] = useState(null)   // { message, opts, resolve }
   const [text, setText] = useState('')
   const btnRef = useRef(null)
   const inputRef = useRef(null)
-  const triggerRef = useRef(null)
 
   useEffect(() => {
     const onConfirm = (e) => {
-      triggerRef.current = document.activeElement
       setText(e.detail.opts?.default || '')
       setReq(e.detail)
     }
@@ -32,17 +33,15 @@ export default function ConfirmHost() {
   const finish = (ok) => {
     setReq(null)
     resolve(isPrompt ? (ok ? text : null) : ok)
-    if (triggerRef.current && triggerRef.current.focus) setTimeout(() => triggerRef.current.focus(), 0)
   }
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); finish(false) }
     if (e.key === 'Enter' && !isPrompt) { e.preventDefault(); finish(true) }
   }
 
   return (
-    <div className="modal-backdrop" onClick={() => finish(false)} onKeyDown={onKey}>
-      <div className="modal" role={isPrompt ? 'dialog' : 'alertdialog'} aria-modal="true" aria-label={opts.title || 'Confirm'}
-        onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+    <Modal onClose={() => finish(false)} role={isPrompt ? 'dialog' : 'alertdialog'}
+           label={opts.title || 'Confirm'} style={{ maxWidth: 440 }} onKeyDown={onKey}>
+      <>
         {opts.title && <h3 style={{ marginTop: 0 }}>{opts.title}</h3>}
         <p style={{ marginTop: opts.title ? 0 : 4 }}>{message}</p>
         {isPrompt && (
@@ -57,7 +56,7 @@ export default function ConfirmHost() {
             {opts.confirmLabel || 'Confirm'}
           </button>
         </div>
-      </div>
-    </div>
+      </>
+    </Modal>
   )
 }
