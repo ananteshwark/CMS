@@ -82,7 +82,8 @@ export default function Tasks() {
         <tbody>
           {tasks.map((t) => (
             <tr key={t.id} style={t.status === 'done' ? { opacity: 0.6 } : undefined}>
-              <td><input type="checkbox" style={{ width: 'auto' }} checked={t.status === 'done'} onChange={() => toggle(t)} /></td>
+              <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Done: ${t.title}`}
+                checked={t.status === 'done'} onChange={() => toggle(t)} /></td>
               <td style={t.status === 'done' ? { textDecoration: 'line-through' } : undefined}>
                 {t.title}{t.description && <div className="hint">{t.description}</div>}
               </td>

@@ -16,8 +16,8 @@ import AxeBuilder from '@axe-core/playwright'
 
 import { login } from './helpers.js'
 
-// The pages a person spends their day on. Kept short deliberately: a suite that
-// sweeps forty routes takes long enough that it stops being run.
+// The pages a person spends their day on. Each gets its own test, so a failure
+// names the page without anybody having to read a list.
 const PAGES = [
   ['/', 'Dashboard'],
   ['/contracts', 'Contracts'],
@@ -25,6 +25,22 @@ const PAGES = [
   ['/requests', 'Contract requests'],
   ['/obligations', 'Obligations'],
   ['/settings', 'Admin settings'],
+]
+
+// Everything else, swept in one test rather than thirty. Scanning only the six
+// above left the rest unchecked, and the rest is where the remaining faults
+// were: unlabelled row checkboxes, a drafting editor that announced itself as
+// an unnamed edit box, links in prose told apart only by colour.
+//
+// The ids come from backend/scripts/seed_e2e.py, which prints them.
+const REST = [
+  '/ingestion', '/duplicates', '/vendors', '/contracts/import', '/contracts/new',
+  '/authoring/new', '/authoring/drafts', '/reviews', '/tasks', '/authoring/templates',
+  '/authoring/clauses', '/authoring/inbox', '/authoring/signatures', '/rules',
+  '/reports', '/repository-ai', '/report-builder', '/ai-governance', '/portfolio',
+  '/leakage', '/audit', '/retention', '/account',
+  // The record screens, which hold the heaviest forms in the application.
+  '/validation/2', '/contracts/1', '/contracts/2', '/vendors/1', '/authoring/drafts/1',
 ]
 
 async function scan(page) {
@@ -54,6 +70,24 @@ test.describe('accessibility', () => {
       expect(blocking, describeViolations(blocking)).toEqual([])
     })
   }
+
+  test('every other page is clean too', async ({ page }) => {
+    // One test for the remaining twenty-eight routes: thirty separate tests
+    // would report the same thing at thirty times the reading cost, and a
+    // sweep that reports only its first failure sends you round the loop once
+    // per page. This collects them all and prints them together.
+    test.setTimeout(240_000)
+    await login(page)
+    const failures = []
+    for (const path of REST) {
+      await page.goto(path)
+      await page.waitForLoadState('networkidle')
+      const { violations } = await scan(page)
+      const blocking = violations.filter((v) => ['serious', 'critical'].includes(v.impact))
+      if (blocking.length) failures.push(`${path}\n  ${describeViolations(blocking).replace(/\n/g, '\n  ')}`)
+    }
+    expect(failures, failures.join('\n')).toEqual([])
+  })
 
   test('the login page is usable before anybody has signed in', async ({ page }) => {
     // The one page everybody must get through, and the one that had labels

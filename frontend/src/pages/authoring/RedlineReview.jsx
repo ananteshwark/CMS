@@ -142,7 +142,9 @@ export default function RedlineReview() {
         <div className="card" key={c.id}>
           <div className="toolbar" style={{ margin: 0 }}>
             {c.disposition === 'PENDING' && (
-              <input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(c.id)} onChange={() => toggleSel(c.id)} />
+              <input type="checkbox" style={{ width: 'auto' }}
+                aria-label={`Select the ${c.clause_type || 'General'} change for bulk action`}
+                checked={selected.includes(c.id)} onChange={() => toggleSel(c.id)} />
             )}
             <strong>{c.clause_type || 'General'}</strong>
             <span className="badge">{c.change_type}</span>

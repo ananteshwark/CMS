@@ -48,6 +48,14 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
+/* WCAG 1.4.1: a link sitting inside a run of text cannot be marked out by
+   colour alone. Ours is 2.19:1 against the body text in the light theme and
+   2.31:1 in the dark one — both under the 3:1 that would let colour carry it
+   by itself. So links in prose and in table cells are underlined. Navigation
+   and toolbars are left alone: a sidebar of links is not a text block, and
+   nothing there is at risk of being read as ordinary writing. */
+p a, td a, li a, .hint a, .card > a { text-decoration: underline; }
+
 /* The keyboard focus indicator lives in one place, further down with .as-button
    — the elements that need it most are the ones this file's own resets were
    stripping it from. Reduced motion is honoured here. */

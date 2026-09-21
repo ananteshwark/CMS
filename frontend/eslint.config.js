@@ -51,11 +51,18 @@ export default [
       // with no text when it plainly has some. Three levels covers the nesting
       // this codebase uses and still catches a genuinely empty label.
       "jsx-a11y/label-has-associated-control": ["error", { depth: 3 }],
-      // A focusable `separator` with aria-valuenow is the ARIA window-splitter
-      // pattern: the pane dividers can be dragged with a mouse and moved with
-      // the arrow keys. The rules below treat `separator` as scenery, which it
-      // is only when it has no tabindex.
-      "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["separator", "tabpanel"] }],
+      // Three roles are focusable on purpose here, and the rule is right to
+      // ask about each:
+      //   separator — the ARIA window-splitter pattern. The authoring pane
+      //     dividers drag with a mouse and move with the arrow keys, so they
+      //     are controls, not scenery.
+      //   tabpanel  — a panel that takes focus when its tab is chosen.
+      //   region    — a *scrollable* region. A box that scrolls but cannot
+      //     take focus is one a keyboard user can see the top of and nothing
+      //     else, which is what axe's scrollable-region-focusable rule is for.
+      //     The two rules pull in opposite directions and axe is the one
+      //     describing a real person's problem.
+      "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["separator", "tabpanel", "region"] }],
       // Without this, every component referenced only from JSX looks unused to
       // no-unused-vars — which reported 96 dead imports that were nothing of
       // the kind. JSX references are references.

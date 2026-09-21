@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api'
 import CustomFields from './CustomFields'
 
@@ -120,9 +120,17 @@ function Field({ contract, field, label, children, threshold, mandatory = [] }) 
   const derived = (contract.derived_fields || []).includes(field)
   const learned = (contract.learned_fields || []).includes(field)
   const required = mandatory.includes(field)
+  // The label used to sit beside the control with nothing tying the two
+  // together, so every field on this form — the whole validation screen and
+  // the new-contract form — was an unlabelled box to a screen reader. The
+  // linting did not see it: the label has text and the rule stops there. Axe
+  // in a browser did, which is the argument for running both.
+  const generated = useId()
+  const child = isValidElement(children) ? children : null
+  const controlId = child?.props?.id || generated
   return (
     <div className={fieldClass(contract, field, threshold, mandatory)}>
-      <label>
+      <label htmlFor={controlId}>
         {label}{required && <RequiredMark />}
         {typeof conf === 'number' && conf < threshold && (
           <span className="hint warn"> · low confidence ({(conf * 100).toFixed(0)}%)</span>
@@ -136,12 +144,14 @@ function Field({ contract, field, label, children, threshold, mandatory = [] }) 
           <span className="hint derived"> · filled from vendor history — please review</span>
         )}
       </label>
-      {children}
+      {child ? cloneElement(child, { id: controlId }) : children}
     </div>
   )
 }
 
-export function VendorPicker({ value, rawName, onPick, onCreate }) {
+// `id` lands on the search box rather than the wrapper, so the Field label
+// above points at the thing a person actually types into.
+export function VendorPicker({ id, value, rawName, onPick, onCreate }) {
   const [query, setQuery] = useState(rawName || '')
   const [options, setOptions] = useState([])
   const [open, setOpen] = useState(false)
@@ -167,6 +177,7 @@ export function VendorPicker({ value, rawName, onPick, onCreate }) {
   return (
     <div ref={box} style={{ position: 'relative' }}>
       <input
+        id={id}
         value={query}
         placeholder="Search vendor master…"
         onFocus={() => setOpen(true)}

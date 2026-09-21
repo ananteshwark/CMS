@@ -159,7 +159,8 @@ function InternalEntitiesCard() {
             </tr>
           ) : (
             <tr key={e.id}>
-              <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(e.id)} onChange={() => toggle(e.id)} /></td>
+              <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Select ${e.name}`}
+                checked={selected.includes(e.id)} onChange={() => toggle(e.id)} /></td>
               <td>{e.name}</td>
               <td className="hint">{(e.aliases || []).join(', ') || '—'}</td>
               <td><div className="toolbar" style={{ margin: 0 }}>
@@ -198,7 +199,8 @@ function InternalEntitiesCard() {
               {captured.length === 0 && <tr><td colSpan="4" className="hint">No signing-entity values on contracts yet.</td></tr>}
               {captured.map((v) => (
                 <tr key={v.value}>
-                  <td><input type="checkbox" style={{ width: 'auto' }} checked={capSel.includes(v.value)}
+                  <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Select ${v.value}`}
+                    checked={capSel.includes(v.value)}
                     onChange={() => setCapSel((s) => s.includes(v.value) ? s.filter((x) => x !== v.value) : [...s, v.value])} /></td>
                   <td>{v.value}{v.is_canonical && <span className="badge VALIDATED" style={{ marginLeft: 6 }}>canonical</span>}</td>
                   <td>{v.count}</td>

@@ -160,7 +160,8 @@ export default function Vendors() {
           {sortedRows.map((v) => (
             <tr key={v.id}>
               {canValidate && (
-                <td><input type="checkbox" style={{ width: 'auto' }} checked={selected.includes(v.id)} onChange={() => toggle(v.id)} /></td>
+                <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Select ${v.name}`}
+                  checked={selected.includes(v.id)} onChange={() => toggle(v.id)} /></td>
               )}
               <td><Link to={`/vendors/${v.id}`}>{v.name}</Link></td>
               <td>{v.aliases.join(', ') || '—'}</td>

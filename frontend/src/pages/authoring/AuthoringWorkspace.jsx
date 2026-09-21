@@ -144,6 +144,9 @@ export default function AuthoringWorkspace() {
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editable: true,
     editorProps: {
+      // ProseMirror gives its surface role="textbox" but no name, so a screen
+      // reader announced the main drafting area as an unlabelled edit box.
+      attributes: { 'aria-label': 'Contract document' },
       // Handle the clause drop inside ProseMirror so TipTap doesn't swallow it.
       handleDOMEvents: {
         dragover: (view, event) => {
@@ -1117,7 +1120,7 @@ export default function AuthoringWorkspace() {
 
             {FIELDS.map(([label, key, kind]) => (
               <div key={key}>
-                <label>{label}{['contract_value', 'contract_tenure'].includes(key) && fields[`${key}_in_words`] ? <span className="hint"> · {fields[`${key}_in_words`]}</span> : null}{locked(key) ? <span className="hint" title="Editable only by Legal"> · 🔒 Legal</span> : null}</label>
+                <label htmlFor={`fld-${key}`}>{label}{['contract_value', 'contract_tenure'].includes(key) && fields[`${key}_in_words`] ? <span className="hint"> · {fields[`${key}_in_words`]}</span> : null}{locked(key) ? <span className="hint" title="Editable only by Legal"> · 🔒 Legal</span> : null}</label>
                 {kind === 'area'
                   ? <textarea id={`fld-${key}`} rows={2} value={fields[key] || ''} disabled={locked(key)} onChange={(e) => setField(key, e.target.value)} />
                   : kind === 'bool'
@@ -1146,12 +1149,15 @@ export default function AuthoringWorkspace() {
                   <tbody>
                     {lineItems().map((r, i) => (
                       <tr key={i}>
-                        <td><input value={r.item ?? ''} onChange={(e) => updateLineItem(i, 'item', e.target.value)} /></td>
-                        <td><input style={{ width: 56 }} value={r.unit ?? ''} onChange={(e) => updateLineItem(i, 'unit', e.target.value)} /></td>
-                        <td><input style={{ width: 60 }} type="number" value={r.quantity ?? ''} onChange={(e) => updateLineItem(i, 'quantity', e.target.value === '' ? '' : Number(e.target.value))} /></td>
-                        <td><input style={{ width: 80 }} type="number" value={r.unit_rate ?? ''} onChange={(e) => updateLineItem(i, 'unit_rate', e.target.value === '' ? '' : Number(e.target.value))} /></td>
-                        <td><input style={{ width: 90 }} type="number" value={r.amount ?? ''} onChange={(e) => updateLineItem(i, 'amount', e.target.value === '' ? '' : Number(e.target.value))} /></td>
-                        <td><button type="button" className="danger" style={{ padding: '2px 8px' }} onClick={() => removeLineItem(i)}>×</button></td>
+                        {/* The column header names the field but a screen
+                            reader announcing a cell does not read it, so each
+                            box says which row it belongs to as well. */}
+                        <td><input aria-label={`Item, line ${i + 1}`} value={r.item ?? ''} onChange={(e) => updateLineItem(i, 'item', e.target.value)} /></td>
+                        <td><input aria-label={`Unit, line ${i + 1}`} style={{ width: 56 }} value={r.unit ?? ''} onChange={(e) => updateLineItem(i, 'unit', e.target.value)} /></td>
+                        <td><input aria-label={`Quantity, line ${i + 1}`} style={{ width: 60 }} type="number" value={r.quantity ?? ''} onChange={(e) => updateLineItem(i, 'quantity', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+                        <td><input aria-label={`Rate, line ${i + 1}`} style={{ width: 80 }} type="number" value={r.unit_rate ?? ''} onChange={(e) => updateLineItem(i, 'unit_rate', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+                        <td><input aria-label={`Amount, line ${i + 1}`} style={{ width: 90 }} type="number" value={r.amount ?? ''} onChange={(e) => updateLineItem(i, 'amount', e.target.value === '' ? '' : Number(e.target.value))} /></td>
+                        <td><button type="button" className="danger" aria-label={`Remove line ${i + 1}`} style={{ padding: '2px 8px' }} onClick={() => removeLineItem(i)}>×</button></td>
                       </tr>
                     ))}
                     <tr><td colSpan="4" style={{ textAlign: 'right', fontWeight: 600 }}>Total</td><td style={{ fontWeight: 600 }}>{lineItemsTotal.toLocaleString('en-IN')}</td><td /></tr>

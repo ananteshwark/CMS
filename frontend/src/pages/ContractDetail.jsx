@@ -223,7 +223,11 @@ function ContractDocument({ srNo, contractLink }) {
           {!data && <p className="hint">Loading document…</p>}
           {data && !(data.text || '').trim() && <p className="hint">No extracted text for this contract{contractLink ? ' — use “Original file” to view the source document.' : '.'}</p>}
           {data && (data.text || '').trim() && (
-            <div className="doc-render" onMouseLeave={() => setTip(null)}>
+            // The contract text scrolls, so it has to be reachable by Tab: a
+            // scrollable box that cannot take focus is one a keyboard user can
+            // see the top of and nothing else.
+            <div className="doc-render" tabIndex={0} role="region"
+              aria-label="Extracted contract text" onMouseLeave={() => setTip(null)}>
               {segs.map((s, i) => s.flag
                 ? <mark key={i} className="risk-flag"
                         onMouseEnter={(e) => showTip(e, s.flag)} onMouseMove={(e) => showTip(e, s.flag)} onMouseLeave={() => setTip(null)}>{s.text}</mark>
@@ -870,7 +874,9 @@ export default function ContractDetail() {
                   <option value="signed">Signed copy</option>
                   <option value="other">Other</option>
                 </select>
-                <input type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tif,.tiff" onChange={(e) => setAttachFile(e.target.files[0] || null)} />
+                <input type="file" aria-label="Attachment file"
+                  accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tif,.tiff"
+                  onChange={(e) => setAttachFile(e.target.files[0] || null)} />
                 <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
               </div>
             )}
@@ -924,7 +930,8 @@ export default function ContractDetail() {
                 <tbody>
                   {milestones.map((m) => (
                     <tr key={m.id}>
-                      <td><input type="checkbox" style={{ width: 'auto' }} checked={m.status === 'DONE'} disabled={!canValidate} onChange={() => toggleMilestone(m)} /></td>
+                      <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Done: ${m.title}`}
+                        checked={m.status === 'DONE'} disabled={!canValidate} onChange={() => toggleMilestone(m)} /></td>
                       <td style={m.status === 'DONE' ? { textDecoration: 'line-through', color: '#94a3b8' } : undefined}>
                         {m.title}
                         {m.ai_generated && <span className="badge ARCHIVED" style={{ marginLeft: 4 }} title="AI-extracted">AI</span>}
@@ -954,7 +961,7 @@ export default function ContractDetail() {
             {canValidate && (
               <div className="toolbar" style={{ marginTop: 8 }}>
                 <input placeholder="New obligation / milestone…" value={newMs.title} onChange={(e) => setNewMs({ ...newMs, title: e.target.value })} />
-                <input type="date" value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
+                <input type="date" aria-label="Obligation due date" value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
                 <button disabled={!newMs.title.trim()} onClick={addMilestone}>Add</button>
               </div>
             )}
@@ -992,7 +999,7 @@ export default function ContractDetail() {
               <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
                 <input placeholder="Description / milestone…" value={newPay.description} onChange={(e) => setNewPay({ ...newPay, description: e.target.value })} style={{ flex: 2, minWidth: 160 }} />
                 <input type="number" placeholder="Amount" value={newPay.amount} onChange={(e) => setNewPay({ ...newPay, amount: e.target.value })} style={{ maxWidth: 120 }} />
-                <input type="date" value={newPay.due_date} onChange={(e) => setNewPay({ ...newPay, due_date: e.target.value })} />
+                <input type="date" aria-label="Payment due date" value={newPay.due_date} onChange={(e) => setNewPay({ ...newPay, due_date: e.target.value })} />
                 <input placeholder="PO ref" value={newPay.po_reference} onChange={(e) => setNewPay({ ...newPay, po_reference: e.target.value })} style={{ maxWidth: 110 }} />
                 <button onClick={addPayment}>Add</button>
               </div>
@@ -1133,7 +1140,7 @@ export default function ContractDetail() {
                     {[7, 30, 90].map((d) => (
                       <button key={d} className="secondary" onClick={() => snooze({ days: d })}>{d}d</button>
                     ))}
-                    <input type="date" onChange={(e) => e.target.value && snooze({ until: e.target.value })} />
+                    <input type="date" aria-label="Snooze reminders until" onChange={(e) => e.target.value && snooze({ until: e.target.value })} />
                     {schedule.snoozed_until && <button className="secondary" onClick={() => snooze({})}>Clear snooze</button>}
                   </div>
                 )}
