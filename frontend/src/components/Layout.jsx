@@ -231,7 +231,7 @@ export default function Layout({ children }) {
       </div>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside className="sidebar">
-        <h1>Contract MS</h1>
+        <h1>{t('app.shortName')}</h1>
         <GlobalSearch />
         {/* Closing the drawer is delegated from the links inside rather than
             bound to each one. This is not an interaction on the <nav>: pressing
@@ -268,7 +268,10 @@ export default function Layout({ children }) {
         </nav>
         <div className="userbox">
           <div>{user.name}</div>
-          <div style={{ opacity: 0.7 }}>{user.role}</div>
+          {/* The server names roles in English. The set is small and closed,
+              so it is translated here rather than leaving one English word in
+              an otherwise translated sidebar. */}
+          <div style={{ opacity: 0.7 }}>{t(`role.${user.role}`)}</div>
           <div style={{ marginTop: 6 }}><NotificationBell /></div>
           <button className="secondary" onClick={() => setShowPw(true)} style={{ marginTop: 6 }}>{t('account.changePassword')}</button>
           <NavLink to="/account" className="btn secondary" style={{ marginTop: 6, display: 'block', textAlign: 'center' }}>{t('account.myAccount')}</NavLink>

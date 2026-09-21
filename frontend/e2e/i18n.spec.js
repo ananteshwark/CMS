@@ -53,6 +53,61 @@ test.describe('language', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'hi')
   })
 
+  test('nothing in the shell is left in English', async ({ page }) => {
+    // Found by hand: the sidebar heading still said "Contract MS" in an
+    // otherwise Hindi interface, because it is a second copy of the mobile
+    // title and only the mobile one had been converted. Reading the page and
+    // looking for English does not scale; this does it every run.
+    //
+    // The user's own name is data and stays as it was typed, so the check is
+    // on the navigation, the heading and the buttons around them — all of
+    // which are ours.
+    await login(page)
+    await page.locator('#locale-switcher').selectOption('hi')
+    const latin = await page.evaluate(() => {
+      const out = []
+      const parts = [
+        ...document.querySelectorAll('.sidebar h1, .sidebar nav a, .userbox button, .userbox a'),
+      ]
+      for (const el of parts) {
+        // Two or more Latin letters in a row is a word, not a glyph or a
+        // digit. Emoji and arrows are the same in every language.
+        const words = (el.textContent || '').match(/[A-Za-z]{2,}/g)
+        if (words) out.push(`${el.tagName.toLowerCase()}: ${words.join(' ')}`)
+      }
+      return out
+    })
+    expect(latin, `untranslated in the shell: ${latin.join(' | ')}`).toEqual([])
+  })
+
+  // Pages whose own text has been converted. Adding a page here is the last
+  // step of translating it, and the list doubles as the record of how far the
+  // work has got.
+  const TRANSLATED = ['/obligations', '/validation']
+
+  test('the translated pages have no English left in their own furniture', async ({ page }) => {
+    // Headings and column headers only. The cells hold contract data — vendor
+    // names, services, file names — which is whatever was typed into them and
+    // is not ours to translate.
+    await login(page)
+    await page.locator('#locale-switcher').selectOption('hi')
+    const found = []
+    for (const path of TRANSLATED) {
+      await page.goto(path)
+      await page.waitForLoadState('networkidle')
+      const words = await page.evaluate(() => {
+        const out = []
+        for (const el of document.querySelectorAll('.main h2, .main th')) {
+          const hit = (el.textContent || '').match(/[A-Za-z]{2,}/g)
+          if (hit) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
+        }
+        return out
+      })
+      if (words.length) found.push(`${path}: ${words.join(', ')}`)
+    }
+    expect(found, found.join(' | ')).toEqual([])
+  })
+
   test('no key names reach the screen', async ({ page }) => {
     // Only part of the application is translated so far, and a half-translated
     // page is fine — English a reader cannot read is a smaller problem than a

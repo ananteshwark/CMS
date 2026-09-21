@@ -4,11 +4,13 @@ The interface can be read in more than one language. English is the source;
 Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
-**Status: the shell is translated, most screens are not.** Navigation, sign-in,
-search, notifications and the account box come through the catalogue. The
-individual pages still hold their English inline. That is a deliberate order —
-the machinery and the parts every reader meets first, then the pages — and
-[Translating a page](#translating-a-page) is how the rest gets done.
+**Status: the shell, the obligations page and the validation queue are
+translated; the other screens are not.** The shell is the navigation, sign-in,
+search, notifications and the account box — the parts every reader meets first.
+The remaining pages still hold their English inline, and
+[Translating a page](#translating-a-page) is how they get done, a page at a
+time, each one added to `TRANSLATED` in `e2e/i18n.spec.js` so that the list is
+both the coverage record and the thing that keeps the page from drifting back.
 
 ## How it works
 
@@ -94,10 +96,13 @@ every catalogue does not have to carry a copy of the picture.
 | Every `t()` key in the source exists in English | same | A typo at a call site, which renders the key. |
 | The switcher changes the page, and the choice survives a reload | `e2e/i18n.spec.js` | The provider never mounted, or the preference never stored. |
 | `<html lang>` follows the switcher | same | A screen reader pronouncing Devanagari as though it were English. |
+| Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
+| A translated page's headings and column headers stay translated | same | A page drifting back as it is edited. |
 | No key names reach the screen | same | Anything that slipped past the above. |
 
-The last three run in a real browser because the unit tests would pass just as
-happily if the provider were never mounted.
+The last five run in a real browser because the unit tests would pass just as
+happily if the provider were never mounted, the switcher never rendered, or
+the choice never stored — which are the three ways this actually breaks.
 
 ## Backend messages are not translated
 
