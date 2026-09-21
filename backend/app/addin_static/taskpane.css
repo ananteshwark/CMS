@@ -1,0 +1,132 @@
+/* A task pane is about 320 pixels wide and sits inside Word's own chrome, so
+   this borrows Word's type rather than the CMS's: an add-in that looks like a
+   web page pasted into Word reads as something that does not belong there. */
+:root {
+  --text: #201f1e;
+  --muted: #605e5c;
+  --line: #e1dfdd;
+  --accent: #185abd;      /* Word's blue */
+  --accent-hover: #103f8f;
+  --ok-bg: #dff6dd;
+  --ok-text: #0b6a0b;
+  --error: #a4262c;
+  --chip: #f3f2f1;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #f3f2f1;
+    --muted: #c8c6c4;
+    --line: #3b3a39;
+    --accent: #6cb8f6;
+    --accent-hover: #8fcbff;
+    --ok-bg: #123d12;
+    --ok-text: #a7e3a7;
+    --error: #f1707b;
+    --chip: #292827;
+  }
+  body { background: #201f1e; }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 12px;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+h1 { font-size: 1.0625rem; margin: 0 0 8px; }
+h2 { font-size: 0.9375rem; margin: 18px 0 6px; }
+
+.muted { color: var(--muted); }
+.small { font-size: 0.75rem; }
+.error { color: var(--error); margin: 8px 0 0; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+label { display: block; margin: 10px 0 4px; font-weight: 600; }
+
+input {
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  /* 3:1 against the pane background, so the box has a visible edge — the same
+     floor the main application's inputs are held to. */
+  border: 1px solid #8a8886;
+  border-radius: 2px;
+}
+
+button {
+  margin-top: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+}
+button:hover { background: var(--accent-hover); }
+button.link {
+  margin: 0;
+  padding: 0;
+  color: var(--accent);
+  background: none;
+  text-decoration: underline;
+}
+
+/* Word's own focus indicator does not reach into the pane, so the pane needs
+   its own — a keyboard user here has nothing else to go on. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.steps { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
+.steps li { margin-bottom: 4px; }
+
+.row { display: flex; gap: 6px; align-items: flex-start; }
+.row input { flex: 1; }
+.row button { margin-top: 0; }
+
+.whoami {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line);
+  font-size: 0.8125rem; color: var(--muted);
+}
+
+.list { list-style: none; margin: 8px 0 0; padding: 0; }
+.list li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.item-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.excerpt {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  /* Clause text is long; the pane is narrow. Three lines is enough to
+     recognise a clause without turning the list into a document. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.badge {
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--chip);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  text-transform: lowercase;
+}
+.badge.ok { background: var(--ok-bg); color: var(--ok-text); }

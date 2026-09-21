@@ -1,5 +1,6 @@
 import { useAuth } from '../auth'
 import MfaSettings from '../components/MfaSettings'
+import WordAddinSettings from '../components/WordAddinSettings'
 
 /**
  * Your own account — the settings that are yours rather than the system's.
@@ -34,6 +35,7 @@ export default function MyAccount() {
         </table>
       </div>
       <MfaSettings />
+      <WordAddinSettings />
     </div>
   )
 }

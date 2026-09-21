@@ -19,3 +19,8 @@ frontend/dist/
 
 # Offline deploy tarballs (build artifacts, never committed)
 cms-offline-*.tar.gz
+# Office.js for the Word add-in: Microsoft's, fetched at build time by
+# backend/scripts/fetch_office_js.py. Not committed — it is released on their
+# schedule, and a vendored copy in git goes stale silently.
+backend/app/addin_static/office.js
+backend/app/addin_static/office-js-LICENSE.md

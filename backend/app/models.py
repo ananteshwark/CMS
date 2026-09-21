@@ -768,6 +768,53 @@ class ApiToken(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AddinPairing(Base):
+    """A short-lived code that pairs a Word task pane with one person's account.
+
+    The add-in runs in a webview inside Word, which does not share the
+    browser's session cookie, so it has to be given its own credential. Asking
+    somebody to paste a password into a task pane teaches exactly the habit
+    that phishing relies on, and an org-level API token would let one person's
+    Word see every contract in the register.
+
+    So: the person signs in to the CMS as usual, asks for a code, and types
+    that code into the task pane once. It is six characters, lives for a few
+    minutes, and can be spent once.
+    """
+    __tablename__ = "addin_pairings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Hashed like every other credential here. A pairing code is short-lived
+    # but it is still a bearer token for the minutes it exists.
+    code_hash: Mapped[str] = mapped_column(String(128), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AddinToken(Base):
+    """The credential a paired Word task pane holds, hashed.
+
+    Separate from ApiToken on purpose. An ApiToken belongs to the
+    organisation and carries scopes; this belongs to one person, acts as that
+    person, and sees exactly what they see — record-level access included. It
+    is listed and revocable per device on the account page, because "my laptop
+    was taken" needs an answer narrower than "change your password".
+    """
+    __tablename__ = "addin_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # What the person will recognise in the list: "Word on LAPTOP-7".
+    label: Mapped[str] = mapped_column(String(200))
+    prefix: Mapped[str] = mapped_column(String(16), index=True)
+    token_hash: Mapped[str] = mapped_column(String(128), index=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class MfaRecoveryCode(Base):
     """One single-use recovery code, hashed (R3).
 

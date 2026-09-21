@@ -25,6 +25,7 @@ from .api import (
     contracts_api,
     custom_fields_api,
     dashboard_api,
+    addin_api,
     directory_api,
     rehearsal_api,
     fx_api,
@@ -303,6 +304,10 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (public_api.router, None),
     (api_tokens_api.router, None),
     (directory_api.router, None),
+    # No page key: the task pane is not a page in this application, and
+    # gating it behind one would make the add-in vanish for anybody whose
+    # role happens not to include it.
+    (addin_api.router, None),
     # Admin-only and read-only; it hangs off the reminder-rules page.
     (rehearsal_api.router, "rules"),
     (compliance_api.router, None),

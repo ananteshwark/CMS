@@ -656,6 +656,25 @@ would double the storage on an air-gapped box, need its own migrations, and
 still not answer the question actually being asked, which is always some form
 of *what goes out tonight, and to whom*.
 
+## Word add-in
+
+A task pane inside Word that searches the clause library and drops approved
+language into the document, and can insert a draft from the register.
+[`docs/WORD_ADDIN.md`](docs/WORD_ADDIN.md) covers installing it — there is no
+Office Store here, so it is sideloaded from a trusted shared folder — and is
+explicit that the behaviour **inside Word is untested**, because there is no
+copy of Word in the environment this was built in.
+
+The pane cannot use the browser session: a webview does not share cookies. It
+is paired instead — the CMS shows a six-character code, the pane takes it, and
+gets a credential of its own that acts as that person, is listed per device
+under **My account**, and stops the moment it is revoked. Nobody types a
+password into a pane inside Word.
+
+Office.js is served by the CMS rather than Microsoft's CDN, which an
+air-gapped install cannot reach; `backend/scripts/fetch_office_js.py` fetches
+it at build time.
+
 ## Localisation
 
 The interface reads in English or Hindi, switched from the sidebar and from the
