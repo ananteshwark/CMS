@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import { usePersistedState, clearPersisted } from '../usePersistedState'
 
 const PAGE = 50
 const K = 'cms_filters_audit'
 
 export default function Audit() {
+  const { t, fmt } = useI18n()
   const [data, setData] = useState({ total: 0, items: [] })
   const [types, setTypes] = useState([])
   const [entityType, setEntityType] = usePersistedState(`${K}_entity`, '')
@@ -35,47 +37,49 @@ export default function Audit() {
 
   return (
     <div>
-      <h2>Audit Log</h2>
+      <h2>{t('audit.title')}</h2>
       <div className="toolbar">
-        <select aria-label="Entity types filter" value={entityType} onChange={(e) => setEntityType(e.target.value)}>
-          <option value="">All entity types</option>
+        <select aria-label={t('audit.entityFilter')} value={entityType} onChange={(e) => setEntityType(e.target.value)}>
+          <option value="">{t('audit.allEntityTypes')}</option>
           {types.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <input placeholder="Filter action (e.g. VALIDATE)" value={action} onChange={(e) => setAction(e.target.value)} />
+        <input placeholder={t('audit.actionPlaceholder')} aria-label={t('audit.actionPlaceholder')}
+          value={action} onChange={(e) => setAction(e.target.value)} />
         {(entityType || action) && (
-          <button className="secondary" onClick={() => { setEntityType(''); setAction(''); clearPersisted(`${K}_entity`, `${K}_action`) }}>Clear filters</button>
+          <button className="secondary" onClick={() => { setEntityType(''); setAction(''); clearPersisted(`${K}_entity`, `${K}_action`) }}>{t('audit.clearFilters')}</button>
         )}
-        <span className="hint">{data.total} entries</span>
+        <span className="hint">{t('audit.entries', { count: data.total })}</span>
         <span className="spacer" />
         <button className="secondary" onClick={() => {
           const p = new URLSearchParams()
           if (entityType) p.set('entity_type', entityType)
           if (action) p.set('action', action)
           api.download(`/audit/export?${p}`, 'audit_log.csv')
-        }}>Export CSV</button>
+        }}>{t('audit.exportCsv')}</button>
       </div>
       {error && <div className="error">{error}</div>}
       <table className="grid">
         <thead>
-          <tr><th>When</th><th>Entity</th><th>Action</th><th>Field</th><th>Old → New</th><th>Who</th></tr>
+          <tr><th>{t('audit.colWhen')}</th><th>{t('audit.colEntity')}</th><th>{t('audit.colAction')}</th>
+            <th>{t('audit.colField')}</th><th>{t('audit.colChange')}</th><th>{t('audit.colWho')}</th></tr>
         </thead>
         <tbody>
           {data.items.map((a) => (
             <tr key={a.id}>
-              <td>{new Date(a.created_at).toLocaleString()}</td>
+              <td>{fmt.dateTime(a.created_at)}</td>
               <td>{a.entity_type} {link(a.entity_type, a.entity_id)}</td>
               <td>{a.action}</td>
               <td>{a.field || '—'}</td>
               <td>{a.field ? `${a.old_value ?? '∅'} → ${a.new_value ?? '∅'}` : (a.new_value || '—')}</td>
-              <td>{a.user || 'system'}</td>
+              <td>{a.user || t('audit.system')}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <div className="toolbar" style={{ marginTop: 12 }}>
-        <button className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>← Prev</button>
-        <span className="hint">Page {page + 1} of {maxPage + 1}</span>
-        <button className="secondary" disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)}>Next →</button>
+        <button className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>{t('audit.prev')}</button>
+        <span className="hint">{t('audit.pageOf', { page: page + 1, total: maxPage + 1 })}</span>
+        <button className="secondary" disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)}>{t('audit.next')}</button>
       </div>
     </div>
   )

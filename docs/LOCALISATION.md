@@ -4,10 +4,11 @@ The interface can be read in more than one language. English is the source;
 Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
-**Status: the seven screens people work in daily are translated — the
-shell, the dashboard, the contract register, the validation queue,
-obligations, tasks and contract requests. The administration and authoring
-screens are not.** The shell is the navigation, sign-in,
+**Status: the everyday screens and most of the administration ones are
+translated** — the shell, the dashboard, the contract register, the validation
+queue, obligations, tasks, contract requests, duplicate review, the audit log,
+data retention, the vendor master and the ingestion log. Admin Settings, the
+reporting screens, the record screens and the authoring suite are not. The shell is the navigation, sign-in,
 search, notifications and the account box — the parts every reader meets first.
 The remaining pages still hold their English inline, and
 [Translating a page](#translating-a-page) is how they get done, a page at a
