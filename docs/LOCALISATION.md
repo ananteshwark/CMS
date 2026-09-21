@@ -11,8 +11,8 @@ dashboard, the contract register, the validation queue, obligations, tasks,
 contract requests, duplicate review, the audit log, data retention, the vendor
 master, the ingestion log, value leakage, the bulk importer, My account
 (including two-factor setup and the Word add-in), Reports & Search, Portfolio
-intelligence and the counterparty record (history, compliance vault and risk
-score).
+intelligence, the counterparty record (history, compliance vault and risk
+score), Repository AI, the report builder and AI governance.
 
 **Not yet:** Admin Settings, the record screens (contract detail, the
 validation screen) and the authoring suite. They still hold their English
@@ -119,6 +119,13 @@ The list is what makes a key the server adds later degrade into a readable
 `notice days` rather than into `attr.notice_days` on somebody's screen. Free
 text the server composed — an error message, a leakage finding's wording — is a
 different problem and is [not translated](#backend-messages-are-not-translated).
+
+**Some strings are not translated on purpose.** Repository AI's compare box
+takes attribute names that the server matches against the contracts' own
+wording, which is English — translating the default would leave a filter that
+reads correctly and finds nothing, which is the failure described above. The
+page says so in a line under the box rather than leaving a reader to work it
+out.
 
 **A heading that is really data says so.** `/vendors/1` heads itself with the
 counterparty's name, which belongs in an `h2` and is nobody's to translate. It

@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useT } from '../i18n'
 
 // Repository-scale AI (G6): semantic search + "chat with contracts". Both run
 // offline (deterministic embeddings + fallback answers) and light up further
 // when a model is configured in Admin Settings.
 
 function Citations({ items }) {
+  const t = useT()
   if (!items || items.length === 0) return null
   return (
     <div style={{ marginTop: 8 }}>
-      <div className="hint">Sources</div>
+      <div className="hint">{t('repoAI.sources')}</div>
       {items.map((c) => (
         <div key={c.sr_no} className="thread-msg">
-          <Link to={`/contracts/${c.sr_no}`}><strong>#{c.sr_no}</strong> {c.vendor_name || 'Contract'}</Link>
+          <Link to={`/contracts/${c.sr_no}`}><strong>#{c.sr_no}</strong> {c.vendor_name || t('repoAI.contractFallback')}</Link>
           {c.summary && <div className="hint">{c.summary}</div>}
         </div>
       ))}
@@ -23,6 +25,7 @@ function Citations({ items }) {
 }
 
 export default function RepositoryAI() {
+  const t = useT()
   const { isAdmin } = useAuth()
   const [tab, setTab] = useState('search')
   const [error, setError] = useState(null)
@@ -41,6 +44,9 @@ export default function RepositoryAI() {
   // Index health + compare
   const [index, setIndex] = useState(null)
   const [compareIds, setCompareIds] = useState('')
+  // These are query terms, matched against the contracts' own wording by the
+  // server. They are not labels, so they stay in the language the documents
+  // are written in — translating them would quietly return nothing.
   const [compareAttrs, setCompareAttrs] = useState('counterparty, value, end, liability cap')
   const [comparison, setComparison] = useState(null)
 
@@ -74,59 +80,72 @@ export default function RepositoryAI() {
     finally { setAsking(false) }
   }
   async function reindex() {
-    setError(null); setMessage('Indexing…')
+    setError(null); setMessage(t('repoAI.indexing'))
     try {
       const r = await api.post('/repo-ai/reindex')
-      setMessage(`Indexed ${r.indexed} contract(s). ${r.remaining} remaining${r.remaining ? ' — run again to continue.' : '.'}`)
+      setMessage(t(r.remaining ? 'repoAI.indexedMore' : 'repoAI.indexed',
+        { count: r.indexed, remaining: r.remaining }))
     } catch (e) { setError(e.message); setMessage(null) }
   }
 
   return (
     <div>
       <div className="toolbar" style={{ alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>Repository AI</h2>
+        <h2 style={{ margin: 0 }}>{t('repoAI.title')}</h2>
         <span className="spacer" />
-        {isAdmin && <button className="secondary" onClick={reindex} title="Build abstracts + search index for validated contracts">Re-index repository</button>}
+        {isAdmin && (
+          <button className="secondary" onClick={reindex} title={t('repoAI.reindexTitle')}>
+            {t('repoAI.reindex')}
+          </button>
+        )}
       </div>
-      <p className="hint">Search the whole repository by meaning, or ask a question and get an answer with citations. Works offline; richer with a model configured in Admin Settings.</p>
+      <p className="hint">{t('repoAI.intro')}</p>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       {index && index.stale > 0 && (
         <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>
-          {index.stale} of {index.total} contract(s) are not in the current search index
-          ({index.provider}). They can’t be found until you re-index.
-          {isAdmin && <> <button className="secondary" style={{ marginLeft: 8 }} onClick={async () => { await reindex(); loadIndex() }}>Re-index now</button></>}
+          {t('repoAI.stale', { stale: index.stale, total: index.total, provider: index.provider })}
+          {isAdmin && <> <button className="secondary" style={{ marginLeft: 8 }} onClick={async () => { await reindex(); loadIndex() }}>{t('repoAI.reindexNow')}</button></>}
         </div>
       )}
 
       <div className="tabs" style={{ margin: '10px 0' }}>
-        <button className={`secondary${tab === 'search' ? ' active' : ''}`} onClick={() => setTab('search')}>Semantic search</button>
-        <button className={`secondary${tab === 'ask' ? ' active' : ''}`} onClick={() => setTab('ask')}>Ask contracts</button>
-        <button className={`secondary${tab === 'compare' ? ' active' : ''}`} onClick={() => setTab('compare')}>Compare</button>
+        <button className={`secondary${tab === 'search' ? ' active' : ''}`} onClick={() => setTab('search')}>{t('repoAI.tabSearch')}</button>
+        <button className={`secondary${tab === 'ask' ? ' active' : ''}`} onClick={() => setTab('ask')}>{t('repoAI.tabAsk')}</button>
+        <button className={`secondary${tab === 'compare' ? ' active' : ''}`} onClick={() => setTab('compare')}>{t('repoAI.tabCompare')}</button>
       </div>
 
       {tab === 'search' && (
         <div className="card">
           <div className="toolbar" style={{ margin: 0 }}>
-            <input placeholder="e.g. medical imaging with an uptime SLA" value={q} onChange={(e) => setQ(e.target.value)}
+            <input placeholder={t('repoAI.searchPlaceholder')} aria-label={t('repoAI.tabSearch')}
+              value={q} onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') runSearch() }} style={{ flex: 1 }} />
-            <button disabled={searching || !q.trim()} onClick={runSearch}>{searching ? 'Searching…' : 'Search'}</button>
+            <button disabled={searching || !q.trim()} onClick={runSearch}>
+              {searching ? t('repoAI.searching') : t('action.search')}
+            </button>
           </div>
           {results && (
             <table className="grid" style={{ marginTop: 10 }}>
-              <thead><tr><th>#</th><th>Counterparty</th><th>Type</th><th>Why it matched</th><th>Score</th></tr></thead>
+              <thead><tr><th>#</th><th>{t('repoAI.colCounterparty')}</th><th>{t('repoAI.colType')}</th>
+                <th>{t('repoAI.colWhy')}</th><th>{t('repoAI.colScore')}</th></tr></thead>
               <tbody>
                 {results.results.map((r) => (
                   <tr key={r.sr_no}>
                     <td><Link to={`/contracts/${r.sr_no}`}>#{r.sr_no}</Link></td>
                     <td>{r.vendor_name || '—'}</td>
                     <td>{r.contract_type || '—'}</td>
-                    <td className="hint">{r.summary || r.contract_service || '—'}{r.keyword_hit && <span className="badge VALIDATED" style={{ marginLeft: 4 }}>keyword</span>}</td>
+                    <td className="hint">{r.summary || r.contract_service || '—'}
+                      {r.keyword_hit && <span className="badge VALIDATED" style={{ marginLeft: 4 }}>{t('repoAI.keyword')}</span>}</td>
                     <td>{Math.round(r.score * 100)}%</td>
                   </tr>
                 ))}
-                {results.results.length === 0 && <tr><td colSpan="5" className="hint">No matches. {results.indexed_count === 0 ? 'Nothing indexed yet — re-index the repository.' : ''}</td></tr>}
+                {results.results.length === 0 && (
+                  <tr><td colSpan="5" className="hint">
+                    {t('repoAI.noMatches')} {results.indexed_count === 0 ? t('repoAI.nothingIndexed') : ''}
+                  </td></tr>
+                )}
               </tbody>
             </table>
           )}
@@ -136,20 +155,22 @@ export default function RepositoryAI() {
       {tab === 'ask' && (
         <div className="card">
           <div className="toolbar" style={{ margin: 0 }}>
-            <input placeholder="Ask across all contracts… e.g. which vendors have a 60-day notice period?" value={question}
+            <input placeholder={t('repoAI.askPlaceholder')} aria-label={t('repoAI.tabAsk')} value={question}
               onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') runAsk() }} style={{ flex: 1 }} />
-            <button disabled={asking || !question.trim()} onClick={runAsk}>{asking ? 'Thinking…' : 'Ask'}</button>
+            <button disabled={asking || !question.trim()} onClick={runAsk}>
+              {asking ? t('repoAI.thinking') : t('repoAI.ask')}
+            </button>
           </div>
           {answer && (
             <div style={{ marginTop: 10 }}>
-              {!answer.ai && <span className="badge ARCHIVED" title="No model configured — showing the most relevant contracts">offline</span>}
+              {!answer.ai && <span className="badge ARCHIVED" title={t('repoAI.offlineTitle')}>{t('repoAI.offline')}</span>}
               {answer.ai && (answer.verified
-                ? <span className="badge VALIDATED" title="Every citation was checked against the retrieved sources">✓ citations verified</span>
-                : <span className="badge REJECTED" title="Some citations could not be verified against the sources">⚠ unverified citations</span>)}
+                ? <span className="badge VALIDATED" title={t('repoAI.verifiedTitle')}>✓ {t('repoAI.verified')}</span>
+                : <span className="badge REJECTED" title={t('repoAI.unverifiedTitle')}>⚠ {t('repoAI.unverified')}</span>)}
               <div className="snippet" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{answer.answer}</div>
               {answer.citation_report && (answer.citation_report.problems || []).length > 0 && (
                 <div className="error" style={{ marginTop: 8 }}>
-                  <strong>Unverified claims</strong>
+                  <strong>{t('repoAI.unverifiedClaims')}</strong>
                   <ul style={{ margin: '6px 0 0' }}>
                     {answer.citation_report.problems.map((p, i) => (
                       <li key={i}>[#{p.contract_id}] {p.reason} <span className="hint">“{p.sentence}”</span></li>
@@ -165,18 +186,22 @@ export default function RepositoryAI() {
 
       {tab === 'compare' && (
         <div className="card">
-          <p className="hint">Compare contracts side by side. Structured fields come from the register; free-text attributes (e.g. “liability cap”) are located in each document.</p>
+          <p className="hint">{t('repoAI.compareIntro')}</p>
           <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-            <input placeholder="Contract numbers, e.g. 12, 34, 56" value={compareIds}
-              onChange={(e) => setCompareIds(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
-            <input placeholder="Attributes, comma-separated" value={compareAttrs}
-              onChange={(e) => setCompareAttrs(e.target.value)} style={{ flex: 2, minWidth: 220 }} />
-            <button disabled={!compareIds.trim()} onClick={runCompare}>Compare</button>
+            <input placeholder={t('repoAI.compareIdsPlaceholder')} aria-label={t('repoAI.compareIdsPlaceholder')}
+              value={compareIds} onChange={(e) => setCompareIds(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
+            <input placeholder={t('repoAI.compareAttrsPlaceholder')} aria-label={t('repoAI.compareAttrsPlaceholder')}
+              value={compareAttrs} onChange={(e) => setCompareAttrs(e.target.value)} style={{ flex: 2, minWidth: 220 }} />
+            <button disabled={!compareIds.trim()} onClick={runCompare}>{t('repoAI.compare')}</button>
           </div>
+          <p className="hint">{t('repoAI.attrsNote')}</p>
           {comparison && (
             <div style={{ overflowX: 'auto', marginTop: 12 }}>
               <table className="grid">
-                <thead><tr><th>Contract</th>{comparison.columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+                {/* The attribute headers echo what was typed into the box above,
+                    so they are data rather than furniture. */}
+                <thead><tr><th>{t('repoAI.colContract')}</th>
+                  {comparison.columns.map((c) => <th key={c.key} data-i18n="data">{c.label}</th>)}</tr></thead>
                 <tbody>
                   {comparison.rows.map((r) => (
                     <tr key={r.sr_no}>

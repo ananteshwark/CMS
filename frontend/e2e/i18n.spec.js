@@ -87,7 +87,7 @@ test.describe('language', () => {
     '/obligations', '/validation', '/contracts', '/', '/tasks', '/requests',
     '/duplicates', '/audit', '/retention', '/vendors', '/ingestion',
     '/leakage', '/contracts/import', '/account', '/reports', '/portfolio',
-    '/vendors/1',
+    '/vendors/1', '/repository-ai', '/report-builder', '/ai-governance',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
@@ -101,6 +101,12 @@ test.describe('language', () => {
     // an attribute rather than a list of paths on purpose — the exemption
     // lives on the one heading it applies to, where a reviewer meets it, and
     // exempting a whole page would hide every real regression on it.
+    //
+    // An all-capital run is not English either: AI, CSV, MRR and HHI are
+    // written the same way in Hindi, so "AI governance" translates to
+    // "AI अभिशासन" and would otherwise be reported for ever. English prose
+    // carries lowercase — every regression this has actually caught ("Score",
+    // "Audit history", "Two factor authentication") still fails on it.
     await login(page)
     await page.locator('#locale-switcher').selectOption('hi')
     const found = []
@@ -112,8 +118,9 @@ test.describe('language', () => {
         const ours = ':not([data-i18n="data"])'
         const selector = ['h2', 'h3', 'th'].map((tag) => `.main ${tag}${ours}`).join(', ')
         for (const el of document.querySelectorAll(selector)) {
-          const hit = (el.textContent || '').match(/[A-Za-z]{2,}/g)
-          if (hit) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
+          const hit = ((el.textContent || '').match(/[A-Za-z]{2,}/g) || [])
+            .filter((w) => w !== w.toUpperCase())
+          if (hit.length) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
         }
         return out
       })
