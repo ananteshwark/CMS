@@ -6,6 +6,7 @@ import { confirmDialog } from '../confirm'
 import { StartContractModal } from '../components/StartContractOptions'
 import ContractAccess from '../components/ContractAccess'
 import ContractHierarchy from '../components/ContractHierarchy'
+import RedactionPanel from '../components/RedactionPanel'
 import ServiceLevels from '../components/ServiceLevels'
 
 // PDF.js is by far the largest thing on this page and only matters once
@@ -1286,6 +1287,8 @@ export default function ContractDetail() {
       <ContractHierarchy srNo={srNo} canEdit={canValidate} />
 
       <ServiceLevels srNo={srNo} canEdit={canValidate} />
+
+      {canValidate && <RedactionPanel srNo={srNo} />}
 
       {(isAdmin || isLegal) && <ContractAccess srNo={srNo} onChange={load} />}
 

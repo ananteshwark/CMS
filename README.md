@@ -145,6 +145,34 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   filename — which the sender controls — is reduced to a safe basename. Each
   attachment is imported exactly once, keyed on Message-ID, with a content hash
   fallback for the scanners and fax gateways that omit it.
+- **A copy of a contract that is safe to hand over.** Contracts get shared
+  outside the people who signed them — with an auditor, an insurer, a regulator,
+  the other side of a dispute. What the recipient must not see is usually a
+  small part of the document: the pricing, the individuals named, the account
+  numbers. The options were send all of it or send none, and the first happens
+  more often than anybody admits.
+
+  The decision that shapes this is how the copy is *made*. Drawing black
+  rectangles over the original PDF is the approach that has embarrassed
+  governments and law firms repeatedly: the text is still in the file underneath
+  and a reader can select, copy or extract it. It looks right on screen and
+  leaks completely. So nothing is drawn over anything — the copy is **built from
+  scratch** out of text that never contained the sensitive spans, which makes
+  that failure structurally impossible rather than merely avoided. Every copy is
+  checked before it is handed over: the produced PDF is read back and the
+  download is refused if any redacted passage can still be found in it. The cost
+  is stated plainly rather than hidden: the copy carries the words, not the
+  signatures and the original layout.
+
+  Detection proposes and **a person decides** — automatic redaction that
+  silently misses a name is worse than none, because it gets trusted. Money
+  amounts, email addresses, phone numbers however they are grouped, PAN/GSTIN
+  and other identifiers, bank details and names after the phrases contracts use
+  to introduce them are each shown in their own sentence with a tick beside
+  them, and any other term can be added. The copy carries a manifest — what was
+  removed, how much of each kind, by whom and why — because a document with
+  unexplained gaps proves nothing, and producing one is recorded in the audit
+  log: it is a contract leaving the building.
 - **Service credits, and the money a portfolio quietly loses.** A contract's
   service levels were text. The register could find "99.5% uptime" in a document
   and could not answer the question that follows it: did the vendor deliver, and

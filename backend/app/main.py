@@ -37,6 +37,7 @@ from .api import (
     payments_api,
     portfolio_api,
     public_api,
+    redaction_api,
     report_builder_api,
     reports_api,
     repository_ai_api,
@@ -307,6 +308,7 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (ai_governance_api.router, "ai_governance"),
     (portfolio_api.router, "portfolio"),
     (service_levels_api.router, None),
+    (redaction_api.router, "contracts"),
     (service_levels_api.report_router, "leakage"),
 ]
 
