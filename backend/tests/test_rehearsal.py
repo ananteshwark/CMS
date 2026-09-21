@@ -39,17 +39,32 @@ RULE_NAMES = ("Rehearsal Rule",)
 def _purge(db):
     """Remove this file's fixtures, in dependency order, and commit.
 
-    Reminder logs go first: the run under test writes one per send, and they
-    reference the contracts. Audit rows are deliberately left alone — they are
-    hash-chained, and deleting one from the middle breaks verification for
-    every row after it.
+    The rows referencing a contract are found from the schema rather than
+    listed here. Sending a reminder writes a log row *and* an action token for
+    the acknowledge link, and listing the tables by hand means this teardown
+    breaks the next time the send path gains one. SQLite would not notice
+    either way — it does not enforce foreign keys — so a hand-written list
+    passes locally and fails on Postgres, which is where it was found.
+
+    Audit rows are deliberately left alone: they are hash-chained, and deleting
+    one from the middle breaks verification for every row after it.
     """
-    from app.models import ReminderLog
+    from app.models import Base
 
     db.rollback()
-    db.query(ReminderLog).filter(ReminderLog.contract_id.in_(SR_NOS)).delete(
-        synchronize_session=False
-    )
+    # Not sorted_tables: contracts and ingestion_files reference each other, so
+    # sorting warns that it cannot order them. Nothing here needs an order —
+    # every row that points at a contract goes, and then the contracts do.
+    for table in Base.metadata.tables.values():
+        if table.name == "audit_log":
+            continue
+        for column in table.columns:
+            if any(fk.column.table.name == "contracts" for fk in column.foreign_keys):
+                # The table construct, not raw SQL: an `IN :param` string
+                # binds a tuple on psycopg2 and is a syntax error on SQLite,
+                # which is a dialect gap in a *teardown* — the least useful
+                # place to have one.
+                db.execute(table.delete().where(column.in_(SR_NOS)))
     db.query(Contract).filter(Contract.sr_no.in_(SR_NOS)).delete(synchronize_session=False)
     dept_ids = [
         d.id for d in db.query(Department).filter(Department.name.in_(DEPT_NAMES)).all()
