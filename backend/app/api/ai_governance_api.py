@@ -93,3 +93,20 @@ def run_evals(suites: str | None = None, db: Session = Depends(get_db),
                new_value=f"{result['passed']}/{result['total']} ({result['score']})")
     db.commit()
     return result
+
+
+@router.get("/retrieval-quality")
+def retrieval_quality(db: Session = Depends(get_db), user: User = Depends(require_author)):
+    """Recall@k for search, on a held-out set of questions (R16).
+
+    Two sets are reported and the held-out one is the answer. The development
+    set is the one the lexicon was tuned against, so its score measures the
+    tuning as much as the retrieval — showing only that number is how a search
+    engine comes to look excellent and feel poor.
+    """
+    from ..services import retrieval_eval
+
+    return {
+        "held_out": retrieval_eval.compare(db, held_out=True),
+        "development": retrieval_eval.compare(db, held_out=False),
+    }

@@ -189,6 +189,8 @@ export default function AiGovernance() {
         </div>
       )}
 
+      {tab === 'evals' && <RetrievalQuality />}
+
       {tab === 'registry' && registry && (
         <div className="card">
           <h3>Prompts &amp; model routing</h3>
@@ -222,6 +224,113 @@ export default function AiGovernance() {
             </tbody>
           </table>
         </div>
+      )}
+    </div>
+  )
+}
+
+// How the two sets are introduced. The development row is the one people would
+// otherwise quote, so it says plainly why it reads high.
+const SET_BLURB = {
+  'held-out': 'Questions written after the lexicon was tuned, never used to change it. This is the honest number.',
+  development: 'The questions the lexicon was tuned against, so this score measures the tuning as much as the retrieval.',
+}
+
+function ProviderTable({ data }) {
+  return (
+    <table className="grid" style={{ marginTop: 6 }}>
+      <thead>
+        <tr>
+          <th>Provider</th>
+          {data.cutoffs.map((k) => <th key={k}>recall@{k}</th>)}
+          <th>MRR</th><th>Missed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.results.map((r) => (
+          <tr key={r.provider}>
+            <td>
+              {r.provider}
+              {r.provider === data.active && <span className="hint"> — in use</span>}
+            </td>
+            {r.unavailable
+              ? <td colSpan={data.cutoffs.length + 2} className="hint">{r.unavailable}</td>
+              : (
+                <>
+                  {data.cutoffs.map((k) => <td key={k}>{r.recall[String(k)] ?? '—'}</td>)}
+                  <td>{r.mrr}</td>
+                  <td className="hint">{r.misses.length}</td>
+                </>
+              )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/**
+ * Whether search actually finds the right clause.
+ *
+ * The separability eval above can pass while the answer sits at rank forty, so
+ * this measures recall@k over a corpus instead. Both sets are shown because the
+ * gap between them is the finding: a hand-built synonym list lifts the
+ * questions it was written for and generalises to none of the others.
+ */
+function RetrievalQuality() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/ai/retrieval-quality')
+      .then((d) => { if (!cancelled) setData(d) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  if (error) return <div className="card"><div className="error">{error}</div></div>
+  if (!data) return null
+
+  const held = data.held_out
+  const misses = (held.results.find((r) => r.provider === held.active) || {}).misses || []
+
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>Does search find the right clause?</h3>
+      <p className="hint">
+        Recall@k over {held.corpus_size} contract passages, asked in the words a
+        person would type rather than the contract&rsquo;s. The word-overlap
+        baseline is there so the rest can be read: an embedding that does not
+        beat it is not earning its place.
+      </p>
+
+      <h4 style={{ marginBottom: 2 }}>Held-out questions</h4>
+      <p className="hint" style={{ margin: 0 }}>{SET_BLURB['held-out']}</p>
+      <ProviderTable data={held} />
+
+      <h4 style={{ marginBottom: 2, marginTop: 16 }}>Development questions</h4>
+      <p className="hint" style={{ margin: 0 }}>{SET_BLURB.development}</p>
+      <ProviderTable data={data.development} />
+
+      {misses.length > 0 && (
+        <>
+          <h4 style={{ marginBottom: 6, marginTop: 16 }}>
+            Questions the answer did not come back for
+          </h4>
+          <table className="grid">
+            <thead><tr><th>Question</th><th>Wanted</th><th>Came back instead</th></tr></thead>
+            <tbody>
+              {misses.map((m) => (
+                <tr key={m.query}>
+                  <td>{m.query}</td>
+                  <td className="hint">{m.expected.join(', ')}</td>
+                  <td className="hint">{m.returned.join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   )

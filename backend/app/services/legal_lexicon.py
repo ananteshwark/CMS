@@ -20,23 +20,35 @@ import re
 # are matched first so "hold harmless" wins over a bare "hold".
 CONCEPTS: dict[str, list[str]] = {
     "indemnity": [
+        "get sued", "gets sued", "being sued", "sued by", "pays if we are sued",
+        "who pays", "cover our costs", "pick up the cost", "foot the bill",
+        "third party claim", "claims against us",
         "indemnify", "indemnification", "indemnity", "indemnities",
         "hold harmless", "save harmless", "defend and hold", "defence obligation",
     ],
     "liability_cap": [
+        "how much they owe", "how much we owe", "limit on damages",
+        "worst case cost", "on the hook", "things go wrong", "goes wrong",
+        "maximum we can claim",
         "limitation of liability", "limit of liability", "aggregate liability",
         "total liability", "shall not exceed", "cap on liability", "liability cap",
         "maximum liability", "liable", "liability",
     ],
     "confidentiality": [
+        "talk about our business", "tell anyone", "share our information",
+        "keep it quiet", "keep secret", "disclose our", "leak",
         "confidential information", "confidentiality", "non-disclosure",
         "nondisclosure", "proprietary information", "keep secret", "trade secret",
     ],
     "termination": [
+        "walk away", "get out of", "get out if", "pull out", "exit the contract",
+        "stop the contract", "break the contract", "back out",
         "terminate", "termination", "cancellation", "cancel this agreement",
         "end this agreement", "for convenience", "expiry of the term", "wind down",
     ],
     "payment": [
+        "settle their bills", "pay their bills", "how long to pay",
+        "when do we pay", "bills", "money we owe them",
         "shall pay", "payment terms", "payment", "invoice", "invoiced", "remit",
         "remuneration", "consideration", "fees payable", "fees", "net 30", "net 45",
         "net 60", "due and payable",
@@ -46,10 +58,14 @@ CONCEPTS: dict[str, list[str]] = {
         "notify the other", "give notice", "notice",
     ],
     "force_majeure": [
+        "flood", "earthquake", "fire", "strike", "pandemic", "natural disaster",
+        "stops them working", "cannot perform because",
         "force majeure", "act of god", "beyond the reasonable control",
         "beyond its reasonable control", "unforeseeable event",
     ],
     "governing_law": [
+        "which country", "whose courts", "which courts", "where do we sue",
+        "what law applies", "decide a dispute",
         "governing law", "governed by the laws", "jurisdiction", "courts at",
         "exclusive jurisdiction", "venue",
     ],
@@ -58,10 +74,14 @@ CONCEPTS: dict[str, list[str]] = {
         "conciliation", "mediation", "escalation of disputes",
     ],
     "ip_ownership": [
+        "who owns", "owns what they build", "owns the work", "belongs to us",
+        "rights to the software", "own the code",
         "intellectual property", "ip rights", "work product", "deliverables vest",
         "assigns all right", "ownership of the", "moral rights", "background ip",
     ],
     "data_protection": [
+        "personal information", "customers information", "customer data",
+        "privacy", "private data",
         "data protection", "personal data", "gdpr", "data processor",
         "data controller", "processing of data", "data subject", "dpa",
     ],
@@ -70,14 +90,20 @@ CONCEPTS: dict[str, list[str]] = {
         "fit for purpose", "merchantability",
     ],
     "insurance": [
+        "carry cover", "covered in case", "have cover", "insured against",
+        "cover in case something goes wrong",
         "insurance", "insured", "policy of insurance", "coverage of",
         "certificate of insurance", "commercial general liability",
     ],
     "audit": [
+        "check their invoicing", "check their records", "look at their books",
+        "verify the charges", "see their figures",
         "right to audit", "audit rights", "inspect the records", "right to inspect",
         "audit", "books and records",
     ],
     "assignment": [
+        "hand this contract", "hand it to another", "pass it on", "give it to someone else",
+        "sell the contract", "another company takes over",
         "assignment", "assign this agreement", "transfer its rights", "novate",
         "novation", "change of control",
     ],
@@ -86,10 +112,14 @@ CONCEPTS: dict[str, list[str]] = {
         "poach", "no-poach",
     ],
     "service_levels": [
+        "how much uptime", "downtime", "is the service down", "when the service is down",
+        "money back when", "credit when they miss",
         "service level", "service levels", "sla", "uptime", "availability of",
         "response time", "resolution time", "service credit",
     ],
     "subcontracting": [
+        "somebody else to do the work", "someone else does the work",
+        "get someone else in", "hand the work to",
         "subcontract", "sub-contract", "subcontractor", "third party provider",
         "outsource",
     ],
@@ -98,6 +128,8 @@ CONCEPTS: dict[str, list[str]] = {
         "comply with all applicable", "compliance with laws", "sanctions",
     ],
     "renewal": [
+        "roll over", "rolls over", "rolls on", "carries on automatically",
+        "continue on its own", "on its own",
         "auto-renew", "automatically renew", "renewal term", "evergreen",
         "extend the term", "renewal", "renew",
     ],

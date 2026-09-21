@@ -145,6 +145,37 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   filename — which the sender controls — is reduced to a safe basename. Each
   attachment is imported exactly once, keyed on Message-ID, with a content hash
   fallback for the scanners and fax gateways that omit it.
+- **Measuring whether search actually finds the right clause — and what that
+  measurement found.** There was already an eval for retrieval and it asked the
+  wrong question: on eleven hand-picked pairs, does a paraphrase outscore
+  unrelated text? That is separability, and a system can pass every pair while
+  burying the answer at rank forty, because ranking against one distractor is
+  not ranking against a corpus. So retrieval is now measured the way the
+  literature measures it — **recall@k and MRR over a corpus of contract
+  passages**, asked in the words a person types rather than the contract's, with
+  a word-overlap baseline alongside so the numbers can be read at all.
+
+  The first run was not flattering. On realistic questions the configured
+  provider returned the right passage first **11% of the time** and missed the
+  top five on 14 of 18 questions — worse than plain word overlap at recall@5.
+  The separability eval had been passing throughout.
+
+  The obvious fix was to teach the lexicon the everyday phrasings people use,
+  and it looked spectacular: recall@1 went from 0.11 to 0.67 and every question
+  found its answer in the top five. **It was almost entirely overfitting.** On a
+  second set of questions, written afterwards and never used to change anything,
+  the additions moved the numbers *not at all* — identical recall and MRR before
+  and after. The lexicon helps exactly the phrasings written into it and
+  generalises to none of the others, which is the honest case for carrying a
+  neural encoder rather than an assertion that one would be better.
+
+  So the admin screen shows **both** sets and says which is which, because
+  showing only the tuned number is how a search engine comes to look excellent
+  and feel poor. One bug surfaced while building it: an absent neural model does
+  not fail, it silently falls back to the default provider — right for serving,
+  wrong for measuring, because the comparison would have shown the two scoring
+  identically and concluded the encoder was not worth installing when it had
+  never run. Availability is now checked before a provider is measured.
 - **What we actually know about a counterparty, in one place.** The pieces
   existed and never met: spend concentration was a report, uncapped liability
   was a portfolio filter, service-level breaches were a tab on one contract, an

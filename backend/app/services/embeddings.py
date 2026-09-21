@@ -174,6 +174,26 @@ def embed_sentence_transformer(text: str, model_name: str) -> list[float] | None
         return None
 
 
+def provider_available(name: str, db=None) -> bool:
+    """Can this provider actually run here?
+
+    `embed` falls back to the concept provider when the neural model is absent,
+    which is right for serving — search that degrades beats search that breaks.
+    It is wrong for measuring: a comparison would run the fallback and report its
+    numbers under the neural provider's name, so the table would show the two
+    scoring identically and somebody would conclude the encoder is not worth
+    installing when it was never run.
+    """
+    if name in ("concept", "hashing"):
+        return True
+    if name == "sentence_transformers":
+        from .settings_store import get_setting
+        model = (get_setting(db, "embedding_model") if db is not None else "") \
+            or "all-MiniLM-L6-v2"
+        return _load_sentence_transformer(model) is not None
+    return False
+
+
 def active_provider(db=None) -> str:
     if db is None:
         return "concept"
@@ -229,10 +249,16 @@ def provider_dim(db=None) -> int | None:
     return None
 
 
-def embed(text: str, db=None) -> list[float]:
+def embed(text: str, db=None, provider: str | None = None) -> list[float]:
     """Embed with the configured provider. `db` is optional so the function stays
-    usable from contexts without a session (tests, offline tools)."""
-    provider = active_provider(db)
+    usable from contexts without a session (tests, offline tools).
+
+    `provider` overrides the configured one for this call alone. It exists so
+    the retrieval eval can measure two providers on the same questions without
+    changing the setting — which would re-point live search at a different
+    vector space mid-measurement, and leave it there if the run failed.
+    """
+    provider = provider or active_provider(db)
     if provider == "hashing":
         return embed_hashing(text)
     if provider == "sentence_transformers":
