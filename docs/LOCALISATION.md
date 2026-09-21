@@ -15,10 +15,11 @@ intelligence, the counterparty record (history, compliance vault and risk
 score), Repository AI, the report builder, AI governance, and most of the
 authoring suite — the drafting queue, the four ways to start a contract, the
 template library, the redline inbox, signature tracking and the reviewer's
-suggest-edits screen.
+suggest-edits screen, and the validation screen with the contract form that
+four screens share.
 
-**Not yet:** Admin Settings, the record screens (contract detail, the
-validation screen), the authoring workspace, the clause library and the
+**Not yet:** Admin Settings, the contract record, the manual-entry form around
+that shared contract form, the authoring workspace, the clause library and the
 redline review. They still hold their English inline, and
 [Translating a page](#translating-a-page) is how they get done — a page at a
 time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list is both
@@ -109,10 +110,11 @@ like one: the filter still reads correctly and simply returns nothing, and an
 empty register reads as "no contracts match" rather than as a bug.
 
 **A fixed vocabulary the server owns gets a catalogue on this side.** Authoring
-stages, risk bands and the clause attributes in
-`backend/app/services/clause_attributes.py` all arrive as English labels beside
-their keys. The pages ignore the label and translate the key — `stage.DRAFT`,
-`risk.high`, `attr.notice_days` — with a list of the keys that are known:
+stages, risk bands, report columns, the register's own field names and the
+clause attributes in `backend/app/services/clause_attributes.py` all arrive as
+English labels beside their keys. The pages ignore the label and translate the
+key — `stage.DRAFT`, `risk.high`, `field.po_number`, `attr.notice_days` — with
+a list of the keys that are known:
 
 ```jsx
 const attrLabel = (key) => (ATTRIBUTE_KEYS.has(key) ? t(`attr.${key}`) : key.replace(/_/g, ' '))
@@ -154,7 +156,7 @@ database. Exempting the page instead would hide every real regression on it.
 | The switcher changes the page, and the choice survives a reload | `e2e/i18n.spec.js` | The provider never mounted, or the preference never stored. |
 | `<html lang>` follows the switcher | same | A screen reader pronouncing Devanagari as though it were English. |
 | Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
-| A translated page's headings and column headers stay translated | same | A page drifting back as it is edited. |
+| A translated page's headings, column headers and field labels stay translated | same | A page drifting back as it is edited. |
 | A translated filter still sends the server's enum, not the label | same | A filter that looks right and quietly returns nothing. |
 | No key names reach the screen | same | Anything that slipped past the above. |
 

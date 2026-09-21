@@ -89,7 +89,7 @@ test.describe('language', () => {
     '/leakage', '/contracts/import', '/account', '/reports', '/portfolio',
     '/vendors/1', '/repository-ai', '/report-builder', '/ai-governance',
     '/authoring/new', '/authoring/drafts', '/authoring/templates', '/authoring/inbox',
-    '/authoring/signatures', '/authoring/drafts/1/review-edit',
+    '/authoring/signatures', '/authoring/drafts/1/review-edit', '/validation/2',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
@@ -109,11 +109,18 @@ test.describe('language', () => {
     // exemption lives on the thing it applies to, where a reviewer meets it,
     // and exempting a whole page would hide every real regression on it.
     //
-    // An all-capital run is not English either: AI, CSV, MRR and HHI are
-    // written the same way in Hindi, so "AI governance" translates to
-    // "AI अभिशासन" and would otherwise be reported for ever. English prose
-    // carries lowercase — every regression this has actually caught ("Score",
-    // "Audit history", "Two factor authentication") still fails on it.
+    // Two kinds of Latin are not English and never move. An all-capital run is
+    // an initialism — AI, CSV, MRR, HHI are written the same way in Hindi, so
+    // "AI governance" translates to "AI अभिशासन". A run straight after a dot
+    // is a file extension or a domain: "Register file (.xlsx or .csv)" is
+    // correctly translated and its extensions are not. English prose carries
+    // lowercase and does not begin mid-word after a full stop, so every
+    // regression this has caught in practice ("Score", "Audit history", "Two
+    // factor authentication") still fails on it.
+    //
+    // `label` is in the selector as well as the headings: the validation form
+    // is ninety per cent labels, and without them the whole of it could revert
+    // to English with this still green.
     await login(page)
     await page.locator('#locale-switcher').selectOption('hi')
     const found = []
@@ -123,11 +130,11 @@ test.describe('language', () => {
       const words = await page.evaluate(() => {
         const out = []
         const DATA = '[data-i18n="data"]'
-        for (const el of document.querySelectorAll('.main h2, .main h3, .main th')) {
+        for (const el of document.querySelectorAll('.main h2, .main h3, .main th, .main label')) {
           if (el.closest(DATA)) continue          // itself data, or inside some
           const copy = el.cloneNode(true)
           copy.querySelectorAll(DATA).forEach((n) => n.remove())
-          const hit = ((copy.textContent || '').match(/[A-Za-z]{2,}/g) || [])
+          const hit = ((copy.textContent || '').match(/(?<!\.)\b[A-Za-z]{2,}/g) || [])
             .filter((w) => w !== w.toUpperCase())
           if (hit.length) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
         }
