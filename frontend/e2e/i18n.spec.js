@@ -88,6 +88,8 @@ test.describe('language', () => {
     '/duplicates', '/audit', '/retention', '/vendors', '/ingestion',
     '/leakage', '/contracts/import', '/account', '/reports', '/portfolio',
     '/vendors/1', '/repository-ai', '/report-builder', '/ai-governance',
+    '/authoring/new', '/authoring/drafts', '/authoring/templates', '/authoring/inbox',
+    '/authoring/signatures', '/authoring/drafts/1/review-edit',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
@@ -95,12 +97,17 @@ test.describe('language', () => {
     // names, services, file names — which is whatever was typed into them and
     // is not ours to translate.
     //
-    // A record page's own title is the exception: /vendors/1 heads itself with
-    // the counterparty's name, which is data that happens to sit in an h2.
-    // Those carry data-i18n="data" in the markup and are skipped here. It is
-    // an attribute rather than a list of paths on purpose — the exemption
-    // lives on the one heading it applies to, where a reviewer meets it, and
-    // exempting a whole page would hide every real regression on it.
+    // Data that happens to sit in a heading is the exception, and it comes in
+    // three shapes: a whole heading (/vendors/1 is titled with the
+    // counterparty's name), part of one ("Suggest edits — <the draft's
+    // title>"), and a whole subtree (the editor surface, which holds the
+    // contract's own headings). All three are marked data-i18n="data" in the
+    // markup: a marked element is skipped, anything inside one is skipped, and
+    // a marked child is cut out of its parent's text before it is read.
+    //
+    // It is an attribute rather than a list of paths on purpose — the
+    // exemption lives on the thing it applies to, where a reviewer meets it,
+    // and exempting a whole page would hide every real regression on it.
     //
     // An all-capital run is not English either: AI, CSV, MRR and HHI are
     // written the same way in Hindi, so "AI governance" translates to
@@ -115,10 +122,12 @@ test.describe('language', () => {
       await page.waitForLoadState('networkidle')
       const words = await page.evaluate(() => {
         const out = []
-        const ours = ':not([data-i18n="data"])'
-        const selector = ['h2', 'h3', 'th'].map((tag) => `.main ${tag}${ours}`).join(', ')
-        for (const el of document.querySelectorAll(selector)) {
-          const hit = ((el.textContent || '').match(/[A-Za-z]{2,}/g) || [])
+        const DATA = '[data-i18n="data"]'
+        for (const el of document.querySelectorAll('.main h2, .main h3, .main th')) {
+          if (el.closest(DATA)) continue          // itself data, or inside some
+          const copy = el.cloneNode(true)
+          copy.querySelectorAll(DATA).forEach((n) => n.remove())
+          const hit = ((copy.textContent || '').match(/[A-Za-z]{2,}/g) || [])
             .filter((w) => w !== w.toUpperCase())
           if (hit.length) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
         }

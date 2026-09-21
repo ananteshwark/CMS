@@ -12,14 +12,17 @@ contract requests, duplicate review, the audit log, data retention, the vendor
 master, the ingestion log, value leakage, the bulk importer, My account
 (including two-factor setup and the Word add-in), Reports & Search, Portfolio
 intelligence, the counterparty record (history, compliance vault and risk
-score), Repository AI, the report builder and AI governance.
+score), Repository AI, the report builder, AI governance, and most of the
+authoring suite — the drafting queue, the four ways to start a contract, the
+template library, the redline inbox, signature tracking and the reviewer's
+suggest-edits screen.
 
 **Not yet:** Admin Settings, the record screens (contract detail, the
-validation screen) and the authoring suite. They still hold their English
-inline, and [Translating a page](#translating-a-page) is how they get done — a
-page at a time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list
-is both the coverage record and the thing that stops a finished page drifting
-back.
+validation screen), the authoring workspace, the clause library and the
+redline review. They still hold their English inline, and
+[Translating a page](#translating-a-page) is how they get done — a page at a
+time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list is both
+the coverage record and the thing that stops a finished page drifting back.
 
 ## How it works
 
@@ -127,11 +130,17 @@ reads correctly and finds nothing, which is the failure described above. The
 page says so in a line under the box rather than leaving a reader to work it
 out.
 
-**A heading that is really data says so.** `/vendors/1` heads itself with the
-counterparty's name, which belongs in an `h2` and is nobody's to translate. It
-carries `data-i18n="data"`, and the browser check below skips those. Use it on
-the heading itself and only for a value that came out of the database —
-exempting the whole page instead would hide every real regression on it.
+**A heading that is really data says so.** Three shapes of it, all marked
+`data-i18n="data"` so the browser check below skips them:
+
+| Shape | Example |
+| --- | --- |
+| The whole heading | `/vendors/1` is titled with the counterparty's name |
+| Part of one | "Suggest edits — *the draft's title*" |
+| A whole subtree | the editor surface, which holds the contract's own headings |
+
+Put it on the thing it applies to and only for a value that came out of the
+database. Exempting the page instead would hide every real regression on it.
 
 ## What is checked
 

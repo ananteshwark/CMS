@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Modal from './Modal'
+import { useT } from '../i18n'
 
 // The four ways to start a contract, in one place.
 //
@@ -19,6 +20,7 @@ import Modal from './Modal'
 //                                                     request can convert itself
 //   importDraft     async (file) => draft   — override the upload
 export default function StartContractOptions({ context = {}, onCreated, onError, compact = false }) {
+  const t = useT()
   const [types, setTypes] = useState([])
   const [templates, setTemplates] = useState([])
   const [scratchType, setScratchType] = useState(context.contractType || 'MSA')
@@ -38,10 +40,10 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
 
   useEffect(() => {
     if (!q) { setResults([]); return }
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       api.get(`/contracts?q=${encodeURIComponent(q)}&limit=10`).then((r) => setResults(r.items)).catch(() => {})
     }, 250)
-    return () => clearTimeout(t)
+    return () => clearTimeout(timer)
   }, [q])
 
   async function create(body) {
@@ -81,37 +83,38 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
 
   return (
     <div className={compact ? '' : 'split-wrap'}>
-      <datalist id="start-types">{typeList.map((t) => <option key={t} value={t} />)}</datalist>
+      {/* Contract types are the register's own values, not labels. */}
+      <datalist id="start-types">{typeList.map((kind) => <option key={kind} value={kind} />)}</datalist>
 
       <div className="split">
         <div className="pane card">
-          <h3>① From scratch</h3>
-          <p className="hint">A standard section skeleton for the chosen type.</p>
-          <label htmlFor="startcontractoptions-contract-type">Contract type</label>
+          <h3>① {t('start.fromScratch')}</h3>
+          <p className="hint">{t('start.fromScratchHint')}</p>
+          <label htmlFor="startcontractoptions-contract-type">{t('start.contractType')}</label>
           <input id="startcontractoptions-contract-type" list="start-types" value={scratchType} onChange={(e) => setScratchType(e.target.value)}
-            placeholder="MSA, SOW, NDA…" />
+            placeholder={t('start.typePlaceholder')} />
           <div style={{ marginTop: 10 }}>
             <button disabled={busy} onClick={() => create({ origin: 'scratch', contract_type: scratchType })}>
-              Start blank draft
+              {t('start.startBlank')}
             </button>
           </div>
         </div>
 
         <div className="pane card">
-          <h3>③ From a template</h3>
+          <h3>③ {t('start.fromTemplate')}</h3>
           <p className="hint">
-            Reusable skeletons with placeholders and default clauses.{' '}
-            <Link to="/authoring/templates">Manage templates →</Link>
+            {t('start.fromTemplateHint')}{' '}
+            <Link to="/authoring/templates">{t('start.manageTemplates')}</Link>
           </p>
-          {templates.length === 0 && <p className="hint">No templates yet.</p>}
+          {templates.length === 0 && <p className="hint">{t('start.noTemplates')}</p>}
           <table className="grid">
             <tbody>
-              {templates.map((t) => (
-                <tr key={t.id}>
-                  <td>{t.name} <span className="hint">v{t.version}{t.contract_type ? ` · ${t.contract_type}` : ''}</span></td>
+              {templates.map((tpl) => (
+                <tr key={tpl.id}>
+                  <td>{tpl.name} <span className="hint">{t('templates.version', { n: tpl.version })}{tpl.contract_type ? ` · ${tpl.contract_type}` : ''}</span></td>
                   <td style={{ width: 90 }}>
                     <button className="secondary" disabled={busy}
-                      onClick={() => create({ origin: 'template', template_id: t.id })}>Use</button>
+                      onClick={() => create({ origin: 'template', template_id: tpl.id })}>{t('start.use')}</button>
                   </td>
                 </tr>
               ))}
@@ -121,39 +124,38 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
       </div>
 
       <div className="card">
-        <h3>② Duplicate an existing contract</h3>
-        <p className="hint">
-          Clones the body and register fields. Instance values (dates, PO, value, signatures) are cleared.
-          For the same vendor you can link it as a renewal or amendment.
-        </p>
+        <h3>② {t('start.duplicate')}</h3>
+        <p className="hint">{t('start.duplicateHint')}</p>
         {picked ? (
           <div className="card" style={{ background: 'var(--derived-bg)' }}>
-            <strong>#{picked.sr_no} — {picked.vendor_name || picked.signing_entity || 'contract'}</strong>
-            {' '}<button className="linklike" onClick={() => setPicked(null)}>change</button>
+            <strong>#{picked.sr_no} — {picked.vendor_name || picked.signing_entity || t('start.contractFallback')}</strong>
+            {' '}<button className="linklike" onClick={() => setPicked(null)}>{t('start.change')}</button>
             <div className="toolbar" style={{ marginTop: 8 }}>
-              <label style={{ margin: 0 }} htmlFor="startcontractoptions-link-as">Link as:</label>
+              <label style={{ margin: 0 }} htmlFor="startcontractoptions-link-as">{t('start.linkAs')}</label>
               <select id="startcontractoptions-link-as" value={linkAs} onChange={(e) => setLinkAs(e.target.value)}>
-                <option value="">Standalone copy</option>
-                <option value="renewal">Renewal (join renewal chain)</option>
-                <option value="amendment">Amendment (join renewal chain)</option>
+                <option value="">{t('start.standalone')}</option>
+                <option value="renewal">{t('start.linkRenewal')}</option>
+                <option value="amendment">{t('start.linkAmendment')}</option>
               </select>
               <button disabled={busy}
                 onClick={() => create({ origin: 'duplicate', source_contract_id: picked.sr_no, link_as: linkAs || null })}>
-                Duplicate into draft
+                {t('start.duplicateInto')}
               </button>
             </div>
           </div>
         ) : (
           <>
-            <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input placeholder={t('contracts.searchPlaceholder')} aria-label={t('contracts.searchPlaceholder')}
+                   value={q} onChange={(e) => setQ(e.target.value)} />
             {results.length > 0 && (
               <table className="grid" style={{ marginTop: 8 }}>
-                <thead><tr><th>#</th><th>Counterparty</th><th>Service</th><th>Type</th><th /></tr></thead>
+                <thead><tr><th>#</th><th>{t('start.colCounterparty')}</th><th>{t('start.colService')}</th>
+                  <th>{t('start.colType')}</th><th /></tr></thead>
                 <tbody>
                   {results.map((c) => (
                     <tr key={c.sr_no}>
                       <td>{c.sr_no}</td><td>{c.vendor_name}</td><td>{c.contract_service}</td><td>{c.contract_type || '—'}</td>
-                      <td><button className="secondary" onClick={() => setPicked(c)}>Select</button></td>
+                      <td><button className="secondary" onClick={() => setPicked(c)}>{t('start.select')}</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -164,21 +166,18 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
       </div>
 
       <div className="card">
-        <h3>④ Import a Word or PDF document</h3>
-        <p className="hint">
-          Upload an existing contract (.docx or .pdf); its text becomes an editable draft. Tick
-          “counterparty paper” to review it against the clause library and playbook.
-        </p>
+        <h3>④ {t('start.importDoc')}</h3>
+        <p className="hint">{t('start.importHint')}</p>
         <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-          <label style={{ margin: 0 }} htmlFor="startcontractoptions-contract-type-optional">Contract type (optional):</label>
+          <label style={{ margin: 0 }} htmlFor="startcontractoptions-contract-type-optional">{t('start.contractTypeOptional')}</label>
           <input id="startcontractoptions-contract-type-optional" list="start-types" value={importType} onChange={(e) => setImportType(e.target.value)}
-            placeholder="MSA, SOW, NDA…" style={{ maxWidth: 200 }} />
+            placeholder={t('start.typePlaceholder')} style={{ maxWidth: 200 }} />
           <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={importThirdParty}
-              onChange={(e) => setImportThirdParty(e.target.checked)} /> counterparty paper
+              onChange={(e) => setImportThirdParty(e.target.checked)} /> {t('start.counterpartyPaper')}
           </label>
           <label className="btn" style={{ cursor: importing ? 'wait' : 'pointer', margin: 0 }}>
-            {importing ? 'Importing…' : '⬆ Choose Word/PDF…'}
+            {importing ? t('start.importing') : `⬆ ${t('start.chooseFile')}`}
             <input type="file" accept=".pdf,.docx" style={{ display: 'none' }} disabled={importing}
               onChange={(e) => importDoc(e.target)} />
           </label>
@@ -189,14 +188,16 @@ export default function StartContractOptions({ context = {}, onCreated, onError,
 }
 
 // The same four options in a dialog, for the buttons that used to decide for you.
-export function StartContractModal({ title = 'Start a contract', context, onClose, onCreated }) {
+export function StartContractModal({ title, context, onClose, onCreated }) {
+  const t = useT()
   const [error, setError] = useState(null)
+  const heading = title || t('start.title')
   return (
-    <Modal onClose={onClose} role="dialog" label={title} style={{ maxWidth: 900, maxHeight: '88vh', overflow: 'auto' }}>
+    <Modal onClose={onClose} role="dialog" label={heading} style={{ maxWidth: 900, maxHeight: '88vh', overflow: 'auto' }}>
         <div className="toolbar" style={{ marginTop: 0 }}>
-          <h3 style={{ margin: 0 }}>{title}</h3>
+          <h3 style={{ margin: 0 }}>{heading}</h3>
           <span className="spacer" />
-          <button className="secondary" onClick={onClose}>Close</button>
+          <button className="secondary" onClick={onClose}>{t('action.close')}</button>
         </div>
         {error && <div className="error">{error}</div>}
         <StartContractOptions context={context} compact onError={setError} onCreated={onCreated} />

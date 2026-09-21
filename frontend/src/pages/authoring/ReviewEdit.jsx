@@ -4,6 +4,7 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
 import { api } from '../../api'
+import { useT } from '../../i18n'
 
 // Flatten a draft document to plain paragraphs (merge-field chips → their value)
 // so a reviewer can edit it in a plain editor; the server derives tracked changes
@@ -22,6 +23,7 @@ function flattenDoc(doc) {
 }
 
 export default function ReviewEdit() {
+  const t = useT()
   const { id } = useParams()
   const [draft, setDraft] = useState(null)
   const [changes, setChanges] = useState([])
@@ -53,41 +55,46 @@ export default function ReviewEdit() {
     try {
       const r = await api.post(`/authoring/drafts/${id}/reviewer-suggest-inline`, { document: editor.getJSON() })
       setMessage(r.created > 0
-        ? `${r.created} suggestion(s) sent to the author for accept/reject.`
-        : 'No changes detected versus the current draft.')
+        ? t('reviewEdit.sent', { count: r.created })
+        : t('reviewEdit.noChanges'))
       loadChanges()
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
   if (error && !draft) return <div className="error">{error}</div>
-  if (!draft) return <p className="hint">Loading…</p>
+  if (!draft) return <p className="hint">{t('common.loading')}</p>
 
   const myPending = changes.filter((c) => c.disposition === 'PENDING')
 
   return (
     <div>
       <div className="toolbar">
-        <h2 style={{ margin: 0 }}>Suggest edits — {draft.title}</h2>
-        <span className="badge warn">suggesting mode</span>
+        {/* The draft's own title is data — see the furniture check in
+            e2e/i18n.spec.js. */}
+        <h2 style={{ margin: 0 }}>{t('reviewEdit.title')} — <span data-i18n="data">{draft.title}</span></h2>
+        <span className="badge warn">{t('reviewEdit.suggestingMode')}</span>
         <span className="spacer" />
-        <Link className="btn secondary" to="/reviews">← Back to Reviews</Link>
-        <button disabled={busy} onClick={submit}>Submit suggestions</button>
+        <Link className="btn secondary" to="/reviews">{t('reviewEdit.backToReviews')}</Link>
+        <button disabled={busy} onClick={submit}>{t('reviewEdit.submit')}</button>
       </div>
-      <p className="hint">
-        Edit the document freely — your changes are captured as tracked suggestions (not applied directly).
-        The author reviews each one and accepts (merges it in) or rejects, just like vendor redlines.
-      </p>
+      <p className="hint">{t('reviewEdit.intro')}</p>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       <div className="split">
         <div className="pane" style={{ flex: 2 }}>
-          <div className="doc-surface"><EditorContent editor={editor} /></div>
+          {/* The contract's own headings live in here, so the furniture check
+              in e2e/i18n.spec.js has to skip the subtree. The e2e seed's draft
+              happens to be all paragraphs, so that suite does not exercise this
+              exemption — any real draft off a template skeleton will. */}
+          <div className="doc-surface" data-i18n="data"><EditorContent editor={editor} /></div>
         </div>
         <div className="pane card" style={{ flex: 1 }}>
-          <h3>Your suggestions ({changes.length})</h3>
-          {changes.length === 0 && <p className="hint">None yet — edit the document and Submit.</p>}
-          {myPending.length > 0 && <p className="hint">{myPending.length} awaiting the author’s decision.</p>}
+          <h3>{t('reviewEdit.yourSuggestions', { count: changes.length })}</h3>
+          {changes.length === 0 && <p className="hint">{t('reviewEdit.noneYet')}</p>}
+          {myPending.length > 0 && (
+            <p className="hint">{t('reviewEdit.awaiting', { count: myPending.length })}</p>
+          )}
           {changes.map((c) => (
             <div key={c.id} className="review-card" style={{ padding: '8px 10px' }}>
               <div className="toolbar" style={{ margin: 0 }}>
@@ -95,7 +102,7 @@ export default function ReviewEdit() {
                 {c.clause_type && <span className="hint">{c.clause_type}</span>}
                 <span className="spacer" />
                 <span className={`badge ${c.disposition === 'ACCEPTED' ? 'VALIDATED' : c.disposition === 'REJECTED' ? 'REJECTED' : 'warn'}`}>
-                  {c.disposition.toLowerCase()}
+                  {t(`disposition.${c.disposition}`)}
                 </span>
               </div>
               {c.original_text && <div className="sug-old" style={{ marginTop: 6 }}>{c.original_text}</div>}
