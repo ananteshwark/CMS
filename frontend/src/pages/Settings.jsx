@@ -9,6 +9,11 @@ import { useI18n, useT } from '../i18n'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
 
+// The roles a newly provisioned account may be given, in the order they are
+// offered. Super Admin is deliberately absent: an account created by a sign-in
+// must never arrive at the top of the application.
+const PROVISION_ROLES = ['REQUESTER', 'VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN']
+
 // Suggested models per provider, roughly most→least capable. Larger models give
 // better extraction accuracy; "Custom…" allows any other model id.
 const MODEL_OPTIONS = {
@@ -697,306 +702,277 @@ export default function SettingsPage() {
 
       {tab === 'google' && (<>
       <div className="card">
-        <h3>Google Sign-In (SSO)</h3>
-        <p className="hint">
-          Lets users sign in with their Google account. Create an OAuth 2.0 Client
-          ID (type “Web application”) in Google Cloud Console with this app's URL
-          as an authorized JavaScript origin, and paste the Client ID below. The
-          Client ID is public. Existing users are matched by email; unknown emails
-          are only created when auto-provision is on and an allowed domain is set.
-        </p>
+        <h3>{t('sso.googleTitle')}</h3>
+        <p className="hint">{t('sso.googleIntro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-google-sign-in">Google Sign-In</label>
+            <label htmlFor="settings-google-sign-in">{t('sso.googleSignIn')}</label>
             <select id="settings-google-sign-in" value={values.google_auth_enabled} onChange={set('google_auth_enabled')}>
-              <option value="false">Disabled</option><option value="true">Enabled</option>
+              <option value="false">{t('sys.disabled')}</option><option value="true">{t('sys.enabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-oauth-client-id">OAuth Client ID</label>
+            <label htmlFor="settings-oauth-client-id">{t('sso.clientId')}</label>
             <input id="settings-oauth-client-id" value={values.google_client_id} onChange={set('google_client_id')}
               placeholder="1234567890-abc.apps.googleusercontent.com" />
           </div>
           <div>
-            <label htmlFor="settings-allowed-email-domain-optional">Allowed email domain (optional, restricts sign-in)</label>
+            <label htmlFor="settings-allowed-email-domain-optional">{t('sso.allowedDomain')}</label>
             <input id="settings-allowed-email-domain-optional" value={values.google_allowed_domain} onChange={set('google_allowed_domain')} placeholder="example.com" />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-auto-provision-unknown-users">Auto-provision unknown users</label>
+              <label htmlFor="settings-auto-provision-unknown-users">{t('sso.autoProvision')}</label>
               <select id="settings-auto-provision-unknown-users" value={values.google_auto_provision} onChange={set('google_auto_provision')}>
-                <option value="false">Off</option><option value="true">On (requires domain)</option>
+                <option value="false">{t('sso.off')}</option><option value="true">{t('sso.onRequiresDomain')}</option>
               </select>
             </div>
             <div>
-              <label htmlFor="settings-default-role-for-new">Default role for new users</label>
+              <label htmlFor="settings-default-role-for-new">{t('sso.defaultRole')}</label>
+              {/* The role sent is the server's own value. */}
               <select id="settings-default-role-for-new" value={values.google_default_role} onChange={set('google_default_role')}>
-                <option>VIEWER</option><option>VALIDATOR</option><option>ADMIN</option><option>AUTHOR</option><option>LEGAL</option><option>APPROVER</option>
+                {PROVISION_ROLES.filter((r) => r !== 'REQUESTER').map((r) => <option key={r} value={r}>{t(`role.${r}`)}</option>)}
               </select>
             </div>
           </div>
         </div>
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save Google Sign-In settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('sso.saveGoogle')}</button></div>
       </div>
 
       <div className="card">
-        <h3>On-prem SSO (OIDC)</h3>
-        <p className="hint">Sign in against an internal identity provider (Keycloak, ADFS, Entra internal) via OpenID Connect. Local password login always remains available.</p>
+        <h3>{t('sso.oidcTitle')}</h3>
+        <p className="hint">{t('sso.oidcIntro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-sso-enabled">SSO enabled</label>
+            <label htmlFor="settings-sso-enabled">{t('sso.ssoEnabled')}</label>
             <select id="settings-sso-enabled" value={values.oidc_enabled} onChange={set('oidc_enabled')}>
-              <option value="false">Off</option><option value="true">On</option>
+              <option value="false">{t('sso.off')}</option><option value="true">{t('sso.on')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-button-label">Button label</label>
-            <input id="settings-button-label" value={values.oidc_button_label || ''} onChange={set('oidc_button_label')} placeholder="Sign in with SSO" />
+            <label htmlFor="settings-button-label">{t('sso.buttonLabel')}</label>
+            <input id="settings-button-label" value={values.oidc_button_label || ''} onChange={set('oidc_button_label')} placeholder={t('sso.buttonLabelPlaceholder')} />
           </div>
           <div>
-            <label htmlFor="settings-client-id">Client ID</label>
+            <label htmlFor="settings-client-id">{t('sso.oidcClientId')}</label>
             <input id="settings-client-id" value={values.oidc_client_id || ''} onChange={set('oidc_client_id')} />
           </div>
           <div>
-            <label htmlFor="settings-client-secret">Client secret</label>
+            <label htmlFor="settings-client-secret">{t('sso.clientSecret')}</label>
             <input id="settings-client-secret" type="password" value={values.oidc_client_secret || ''} onChange={set('oidc_client_secret')} autoComplete="new-password" />
           </div>
           <div>
-            <label htmlFor="settings-authorization-endpoint">Authorization endpoint</label>
+            <label htmlFor="settings-authorization-endpoint">{t('sso.authEndpoint')}</label>
             <input id="settings-authorization-endpoint" value={values.oidc_authorization_endpoint || ''} onChange={set('oidc_authorization_endpoint')} placeholder="https://idp.internal/authorize" />
           </div>
           <div>
-            <label htmlFor="settings-token-endpoint">Token endpoint</label>
+            <label htmlFor="settings-token-endpoint">{t('sso.tokenEndpoint')}</label>
             <input id="settings-token-endpoint" value={values.oidc_token_endpoint || ''} onChange={set('oidc_token_endpoint')} placeholder="https://idp.internal/token" />
           </div>
           <div>
-            <label htmlFor="settings-userinfo-endpoint">Userinfo endpoint</label>
+            <label htmlFor="settings-userinfo-endpoint">{t('sso.userinfoEndpoint')}</label>
             <input id="settings-userinfo-endpoint" value={values.oidc_userinfo_endpoint || ''} onChange={set('oidc_userinfo_endpoint')} placeholder="https://idp.internal/userinfo" />
           </div>
           <div>
-            <label htmlFor="settings-redirect-uri">Redirect URI</label>
+            <label htmlFor="settings-redirect-uri">{t('sso.redirectUri')}</label>
             <input id="settings-redirect-uri" value={values.oidc_redirect_uri || ''} onChange={set('oidc_redirect_uri')} placeholder="https://cms.internal/api/auth/oidc/callback" />
           </div>
           <div>
-            <label htmlFor="settings-scopes">Scopes</label>
+            <label htmlFor="settings-scopes">{t('sso.scopes')}</label>
             <input id="settings-scopes" value={values.oidc_scopes || ''} onChange={set('oidc_scopes')} placeholder="openid email profile" />
           </div>
           <div>
-            <label htmlFor="settings-allowed-email-domain-span">Allowed email domain <span className="hint">(optional)</span></label>
+            <label htmlFor="settings-allowed-email-domain-span">{t('sso.allowedDomainShort')} <span className="hint">{t('sso.optional')}</span></label>
             <input id="settings-allowed-email-domain-span" value={values.oidc_allowed_domain || ''} onChange={set('oidc_allowed_domain')} placeholder="example.com" />
           </div>
           <div>
-            <label htmlFor="settings-auto-provision-unknown-users-2">Auto-provision unknown users</label>
+            <label htmlFor="settings-auto-provision-unknown-users-2">{t('sso.autoProvision')}</label>
             <select id="settings-auto-provision-unknown-users-2" value={values.oidc_auto_provision} onChange={set('oidc_auto_provision')}>
-              <option value="false">Off</option><option value="true">On</option>
+              <option value="false">{t('sso.off')}</option><option value="true">{t('sso.on')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-default-role-for-new-2">Default role for new users</label>
+            <label htmlFor="settings-default-role-for-new-2">{t('sso.defaultRole')}</label>
             <select id="settings-default-role-for-new-2" value={values.oidc_default_role} onChange={set('oidc_default_role')}>
-              {['REQUESTER', 'VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
+              {PROVISION_ROLES.map((r) => <option key={r} value={r}>{t(`role.${r}`)}</option>)}
             </select>
           </div>
         </div>
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save SSO settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('sso.saveSso')}</button></div>
       </div>
 
       <div className="card">
-        <h3>Directory sync (LDAP / Active Directory)</h3>
-        <p className="hint">
-          Accounts could be created three ways here and closed none, so somebody
-          who left kept working access until a person remembered to switch it off
-          — and because local password login always remains available, disabling
-          them in Active Directory did not close this door. Point this at the
-          directory the organisation already runs and leavers are closed here too.
-        </p>
-        <p className="hint">
-          Nothing is ever deleted, only closed: a user is referenced by the
-          contracts they validated and every audit entry they wrote. Accounts the
-          directory has never matched — the break-glass administrator, a service
-          account — are reported and left alone.
-        </p>
+        <h3>{t('dir.title')}</h3>
+        <p className="hint">{t('dir.intro1')}</p>
+        <p className="hint">{t('dir.intro2')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="dir-enabled">Directory sync</label>
+            <label htmlFor="dir-enabled">{t('dir.sync')}</label>
             <select id="dir-enabled" value={values.directory_enabled} onChange={set('directory_enabled')}>
-              <option value="false">Off</option><option value="true">On</option>
+              <option value="false">{t('sso.off')}</option><option value="true">{t('sso.on')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="dir-uri">Server</label>
+            <label htmlFor="dir-uri">{t('dir.server')}</label>
             <input id="dir-uri" value={values.directory_server_uri || ''} onChange={set('directory_server_uri')}
                    placeholder="ldaps://dc01.internal:636" />
           </div>
           <div>
-            <label htmlFor="dir-bind">Bind DN <span className="hint">(read-only service account)</span></label>
+            <label htmlFor="dir-bind">{t('dir.bindDn')} <span className="hint">{t('dir.bindDnHint')}</span></label>
             <input id="dir-bind" value={values.directory_bind_dn || ''} onChange={set('directory_bind_dn')}
                    placeholder="CN=svc-cms,OU=Service,DC=example,DC=com" />
           </div>
           <div>
-            <label htmlFor="dir-pass">Bind password</label>
+            <label htmlFor="dir-pass">{t('dir.bindPassword')}</label>
             <input id="dir-pass" type="password" autoComplete="new-password"
                    value={values.directory_bind_password || ''} onChange={set('directory_bind_password')} />
           </div>
           <div>
-            <label htmlFor="dir-base">Search base</label>
+            <label htmlFor="dir-base">{t('dir.searchBase')}</label>
             <input id="dir-base" value={values.directory_base_dn || ''} onChange={set('directory_base_dn')}
                    placeholder="OU=Staff,DC=example,DC=com" />
           </div>
           <div>
-            <label htmlFor="dir-filter">User filter</label>
+            <label htmlFor="dir-filter">{t('dir.userFilter')}</label>
             <input id="dir-filter" value={values.directory_user_filter || ''} onChange={set('directory_user_filter')}
                    placeholder="(&(objectClass=user)(objectCategory=person))" />
           </div>
           <div>
-            <label htmlFor="dir-mail">Email attribute</label>
+            <label htmlFor="dir-mail">{t('dir.attrEmail')}</label>
             <input id="dir-mail" value={values.directory_attr_email || ''} onChange={set('directory_attr_email')} placeholder="mail" />
           </div>
           <div>
-            <label htmlFor="dir-name">Name attribute</label>
+            <label htmlFor="dir-name">{t('dir.attrName')}</label>
             <input id="dir-name" value={values.directory_attr_name || ''} onChange={set('directory_attr_name')} placeholder="displayName" />
           </div>
           <div>
-            <label htmlFor="dir-dept">Department attribute</label>
+            <label htmlFor="dir-dept">{t('dir.attrDepartment')}</label>
             <input id="dir-dept" value={values.directory_attr_department || ''} onChange={set('directory_attr_department')} placeholder="department" />
           </div>
           <div>
-            <label htmlFor="dir-groups">Groups attribute</label>
+            <label htmlFor="dir-groups">{t('dir.attrGroups')}</label>
             <input id="dir-groups" value={values.directory_attr_groups || ''} onChange={set('directory_attr_groups')} placeholder="memberOf" />
           </div>
           <div>
-            <label htmlFor="dir-role">Default role</label>
+            <label htmlFor="dir-role">{t('dir.defaultRole')}</label>
             <select id="dir-role" value={values.directory_default_role} onChange={set('directory_default_role')}>
-              {['REQUESTER', 'VIEWER', 'VALIDATOR', 'AUTHOR', 'LEGAL', 'APPROVER', 'ADMIN'].map((r) => <option key={r} value={r}>{r}</option>)}
+              {PROVISION_ROLES.map((r) => <option key={r} value={r}>{t(`role.${r}`)}</option>)}
             </select>
           </div>
           <div>
-            <label htmlFor="dir-deprov">People no longer in the directory</label>
+            <label htmlFor="dir-deprov">{t('dir.leavers')}</label>
             <select id="dir-deprov" value={values.directory_deprovision} onChange={set('directory_deprovision')}>
-              <option value="disable">Close their account</option>
-              <option value="report">Only report them</option>
+              <option value="disable">{t('dir.closeAccount')}</option>
+              <option value="report">{t('dir.onlyReport')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="dir-ceiling">Stop if a run would close more than</label>
+            <label htmlFor="dir-ceiling">{t('dir.ceiling')}</label>
             <input id="dir-ceiling" type="number" min="0" max="100"
                    value={values.directory_max_disable_percent || ''}
                    onChange={set('directory_max_disable_percent')} />
-            <span className="hint">% of directory accounts. 0 turns the guard off.</span>
+            <span className="hint">{t('dir.ceilingHint')}</span>
           </div>
           <div>
-            <label htmlFor="dir-nightly">Run every night</label>
+            <label htmlFor="dir-nightly">{t('dir.nightly')}</label>
             <select id="dir-nightly" value={values.directory_sync_enabled} onChange={set('directory_sync_enabled')}>
-              <option value="false">Off</option><option value="true">On</option>
+              <option value="false">{t('sso.off')}</option><option value="true">{t('sso.on')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="dir-time">At</label>
+            <label htmlFor="dir-time">{t('dir.at')}</label>
             <input id="dir-time" type="time" value={values.directory_sync_time || ''} onChange={set('directory_sync_time')} />
           </div>
         </div>
         <div style={{ marginTop: 10 }}>
-          <label htmlFor="dir-map">Group → role mapping <span className="hint">(JSON; the first matching group wins)</span></label>
+          <label htmlFor="dir-map">{t('dir.groupMap')} <span className="hint">{t('dir.groupMapHint')}</span></label>
           <textarea id="dir-map" rows={4} value={values.directory_group_map || ''}
                     onChange={set('directory_group_map')}
                     placeholder='[{"group": "CN=CMS-Admins,OU=Groups,DC=example,DC=com", "role": "ADMIN"}]' />
-          <p className="hint">
-            A group cannot be mapped to Super Admin: whoever administers the
-            directory groups would otherwise be able to take the top of this
-            application by editing a membership.
-          </p>
+          <p className="hint">{t('dir.noSuperAdmin')}</p>
         </div>
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save directory settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('dir.save')}</button></div>
       </div>
 
       <DirectorySync />
       <AccessReview />
 
       <div className="card">
-        <h3>Mailbox monitoring</h3>
-        <p className="hint">
-          Watches a mailbox for contract attachments and runs them through the same
-          pipeline as the watched folders — executed contracts arrive by email almost
-          everywhere, and saving them to a folder by hand is where they go missing.
-          Who sent it and under what subject is recorded against each file.
-        </p>
+        <h3>{t('mb.title')}</h3>
+        <p className="hint">{t('mb.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="mb-enabled">Mailbox monitoring</label>
+            <label htmlFor="mb-enabled">{t('mb.monitoring')}</label>
             <select id="mb-enabled" value={values.mailbox_enabled} onChange={set('mailbox_enabled')}>
-              <option value="false">Disabled</option><option value="true">Enabled</option>
+              <option value="false">{t('sys.disabled')}</option><option value="true">{t('sys.enabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="mb-host">IMAP server</label>
+            <label htmlFor="mb-host">{t('mb.imapServer')}</label>
             <input id="mb-host" value={values.mailbox_host} onChange={set('mailbox_host')}
               placeholder="mail.example.com" />
           </div>
           <div>
-            <label htmlFor="mb-port">Port</label>
+            <label htmlFor="mb-port">{t('mb.port')}</label>
             <input id="mb-port" type="number" value={values.mailbox_port} onChange={set('mailbox_port')} />
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="mb-ssl">Connection</label>
+            <label htmlFor="mb-ssl">{t('mb.connection')}</label>
             <select id="mb-ssl" value={values.mailbox_ssl} onChange={set('mailbox_ssl')}>
-              <option value="true">SSL/TLS (usually port 993)</option>
-              <option value="false">Plain, or STARTTLS (usually port 143)</option>
+              <option value="true">{t('mb.ssl')}</option>
+              <option value="false">{t('mb.plain')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="mb-user">Username</label>
+            <label htmlFor="mb-user">{t('mb.username')}</label>
             <input id="mb-user" value={values.mailbox_username} onChange={set('mailbox_username')}
               placeholder="contracts@example.com" autoComplete="off" />
           </div>
           <div>
-            <label htmlFor="mb-pass">Password</label>
+            <label htmlFor="mb-pass">{t('mb.password')}</label>
             <input id="mb-pass" type="password" value={values.mailbox_password}
               onChange={set('mailbox_password')} autoComplete="off" />
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="mb-folder">Folder</label>
+            <label htmlFor="mb-folder">{t('mb.folder')}</label>
             <input id="mb-folder" value={values.mailbox_folder} onChange={set('mailbox_folder')}
               placeholder="INBOX" />
           </div>
           <div>
-            <label htmlFor="mb-interval">Poll interval (seconds, min 30)</label>
+            <label htmlFor="mb-interval">{t('mb.interval')}</label>
             <input id="mb-interval" type="number" min="30" step="30"
               value={values.mailbox_poll_seconds} onChange={set('mailbox_poll_seconds')} />
           </div>
           <div>
-            <label htmlFor="mb-max">Largest attachment (MB)</label>
+            <label htmlFor="mb-max">{t('mb.maxAttachment')}</label>
             <input id="mb-max" type="number" min="1" value={values.mailbox_max_attachment_mb}
               onChange={set('mailbox_max_attachment_mb')} />
           </div>
         </div>
-        <label htmlFor="mb-senders">Accept contracts from — one address or @domain per line</label>
+        <label htmlFor="mb-senders">{t('mb.senders')}</label>
         <textarea id="mb-senders" rows={2} value={values.mailbox_allowed_senders}
           onChange={set('mailbox_allowed_senders')} placeholder={'@example.com\ndeals@vendor.com'} />
-        <p className="hint">
-          Leave blank to accept from anyone who knows the address — which is an open
-          door onto the extraction pipeline. A domain entry admits everyone at that
-          domain, which is usually the rule you want.
-        </p>
+        <p className="hint">{t('mb.sendersHint')}</p>
         {systemStatus?.mailbox && (
           <p className="hint" style={{ marginTop: 6 }}>
             <strong>{t('sys.colState')}:</strong> {pollerHealth(systemStatus.mailbox, 'health.mailboxNotConfigured', t, fmt)}
           </p>
         )}
         <div className="toolbar" style={{ marginTop: 10 }}>
-          <button onClick={saveSettings}>Save mailbox settings</button>
-          <button className="secondary" onClick={pollMailboxNow}>Poll mailbox now</button>
+          <button onClick={saveSettings}>{t('mb.save')}</button>
+          <button className="secondary" onClick={pollMailboxNow}>{t('mb.pollNow')}</button>
         </div>
         {mailReport && (
           <div className="card" style={{ marginTop: 10, background: mailReport.ok ? '#f2f8f2' : '#fff6f4', borderColor: mailReport.ok ? '#bfe0bf' : '#f2c4bb' }}>
             <div className="toolbar" style={{ margin: 0 }}>
-              <strong>Poll result</strong>
+              <strong>{t('mb.pollResult')}</strong>
               <span className="hint">
-                imported {mailReport.imported} from {mailReport.messages} unread message(s)
-                {mailReport.skipped_sender ? ` · ${mailReport.skipped_sender} refused on the sender list` : ''}
+                {t('mb.imported', { count: mailReport.messages, imported: mailReport.imported, messages: mailReport.messages })}
+                {mailReport.skipped_sender ? t('mb.refused', { count: mailReport.skipped_sender }) : ''}
               </span>
             </div>
             <p style={{ margin: '6px 0 0' }}>{mailReport.message}</p>
@@ -1010,66 +986,60 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
-        <h3>Google Drive monitoring</h3>
-        <p className="hint">
-          Monitors Drive folder(s) with a Google service account (read-only). New
-          files are downloaded and run through the same ingestion pipeline as the
-          local watched folders. Share each Drive folder with the service
-          account's email, then paste its credentials JSON below.
-        </p>
+        <h3>{t('gd.title')}</h3>
+        <p className="hint">{t('gd.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-drive-monitoring">Drive monitoring</label>
+            <label htmlFor="settings-drive-monitoring">{t('gd.monitoring')}</label>
             <select id="settings-drive-monitoring" value={values.gdrive_enabled} onChange={set('gdrive_enabled')}>
-              <option value="false">Disabled</option><option value="true">Enabled</option>
+              <option value="false">{t('sys.disabled')}</option><option value="true">{t('sys.enabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-poll-interval-seconds-min">Poll interval (seconds, min 30)</label>
+            <label htmlFor="settings-poll-interval-seconds-min">{t('gd.interval')}</label>
             <input id="settings-poll-interval-seconds-min" type="number" min="30" step="30" value={values.gdrive_poll_seconds}
               onChange={set('gdrive_poll_seconds')} />
           </div>
           <div>
-            <label htmlFor="settings-local-staging-folder-for">Local staging folder for downloads</label>
+            <label htmlFor="settings-local-staging-folder-for">{t('gd.staging')}</label>
             <input id="settings-local-staging-folder-for" value={values.gdrive_staging_dir} onChange={set('gdrive_staging_dir')} />
           </div>
         </div>
-        <label htmlFor="settings-drive-folder-ids-one">Drive folder IDs — one per line (the ID is the last path segment of the folder URL)</label>
+        <label htmlFor="settings-drive-folder-ids-one">{t('gd.folderIds')}</label>
         <textarea id="settings-drive-folder-ids-one" rows={2} value={values.gdrive_folder_ids} onChange={set('gdrive_folder_ids')}
           placeholder={'1AbCdEfGhIjKlMnOpQrStUvWxYz'} />
-        <label htmlFor="settings-service-account-credentials-json">Service-account credentials JSON {values.gdrive_credentials_json ? '(configured — leave masked to keep)' : ''}</label>
+        <label htmlFor="settings-service-account-credentials-json">{t('gd.credentials')} {values.gdrive_credentials_json ? t('gd.configured') : ''}</label>
         <textarea id="settings-service-account-credentials-json" rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
           placeholder='{"type":"service_account", ...}' style={{ fontFamily: 'monospace' }} autoComplete="off" />
-        <p className="hint">
-          Stored server-side only, never returned to the browser. This must be a
-          <strong> service-account key</strong> (its JSON has <code>"type": "service_account"</code>
-          {' '}and a <code>client_email</code>) — not an OAuth client ID file.
-        </p>
+        <p className="hint">{t('gd.credentialsHint')}</p>
         {systemStatus?.gdrive && (
           <p className="hint" style={{ marginTop: 6 }}>
             <strong>{t('sys.colState')}:</strong> {pollerHealth(systemStatus.gdrive, 'health.driveNotConfigured', t, fmt)}
           </p>
         )}
         <div className="toolbar" style={{ marginTop: 10 }}>
-          <button onClick={saveSettings}>Save Drive settings</button>
-          <button className="secondary" onClick={pollDriveNow}>Poll Drive now</button>
+          <button onClick={saveSettings}>{t('gd.save')}</button>
+          <button className="secondary" onClick={pollDriveNow}>{t('gd.pollNow')}</button>
         </div>
         {driveReport && (
           <div className="card" style={{ marginTop: 10, background: driveReport.ok ? '#f2f8f2' : '#fff6f4', borderColor: driveReport.ok ? '#bfe0bf' : '#f2c4bb' }}>
             <div className="toolbar" style={{ margin: 0 }}>
-              <strong>Poll result</strong>
-              <span className="hint">
-                imported {driveReport.imported} · {driveReport.candidates ?? 0} importable of {driveReport.seen} file(s) seen across {driveReport.folders.length} folder(s)
-              </span>
+              <strong>{t('mb.pollResult')}</strong>
+              <span className="hint">{t('gd.pollSummary', {
+                imported: driveReport.imported, candidates: driveReport.candidates ?? 0,
+                seen: driveReport.seen, folders: driveReport.folders.length,
+              })}</span>
             </div>
             {driveReport.service_account_email && (
               <p className="hint" style={{ margin: '6px 0 0' }}>
-                Service account: <code>{driveReport.service_account_email}</code> — each Drive folder must be shared with this address.
+                {t('gd.serviceAccount', { email: driveReport.service_account_email })}
               </p>
             )}
             {driveReport.folders.length > 0 && (
               <table className="grid" style={{ marginTop: 8 }}>
-                <thead><tr><th>Folder ID</th><th>Listed</th><th>Importable</th><th>Imported</th><th>Problem</th></tr></thead>
+                <thead><tr><th>{t('gd.colFolderId')}</th><th>{t('gd.colListed')}</th>
+                  <th>{t('gd.colImportable')}</th><th>{t('gd.colImported')}</th>
+                  <th>{t('gd.colProblem')}</th></tr></thead>
                 <tbody>
                   {driveReport.folders.map((f) => (
                     <tr key={f.id}>
@@ -1093,18 +1063,18 @@ export default function SettingsPage() {
       </div>
 
       <div className="card">
-        <h3>AI document processing</h3>
+        <h3>{t('ai.title')}</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-extraction-provider">Extraction provider</label>
+            <label htmlFor="settings-extraction-provider">{t('ai.provider')}</label>
+            {/* The provider sent is the server's own value. */}
             <select id="settings-extraction-provider" value={values.extraction_provider} onChange={set('extraction_provider')}>
-              <option value="claude">Claude (Anthropic)</option>
-              <option value="openai">ChatGPT (OpenAI)</option>
-              <option value="gemini">Gemini (Google)</option>
-              <option value="custom">Custom (self-hosted LLM)</option>
+              <option value="claude">{t('ai.claude')}</option>
+              <option value="openai">{t('ai.openai')}</option>
+              <option value="gemini">{t('ai.gemini')}</option>
+              <option value="custom">{t('ai.custom')}</option>
             </select>
-            <p className="hint">Documents are processed with the selected provider using its API key below.
-              For better accuracy, pick a larger model — then re-run any low-confidence files from the Ingestion Log (Retry).</p>
+            <p className="hint">{t('ai.providerHint')}</p>
           </div>
           <div />
         </div>
@@ -1112,12 +1082,12 @@ export default function SettingsPage() {
         {values.extraction_provider === 'claude' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-anthropic-api-key">Anthropic API key {values.anthropic_api_key ? '(configured — leave masked to keep)' : '(currently using ANTHROPIC_API_KEY env var)'}</label>
+              <label htmlFor="settings-anthropic-api-key">{t('ai.anthropicKey')} {t(values.anthropic_api_key ? 'gd.configured' : 'ai.usingEnv')}</label>
               <input id="settings-anthropic-api-key" type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
                 placeholder="sk-ant-…" autoComplete="new-password" />
             </div>
             <div>
-              <label htmlFor="model-claude">Claude model</label>
+              <label htmlFor="model-claude">{t('ai.claudeModel')}</label>
               <ModelSelect id="model-claude" options={MODEL_OPTIONS.claude} value={values.claude_model}
                 onChange={(v) => setValues({ ...values, claude_model: v })} />
             </div>
@@ -1126,12 +1096,12 @@ export default function SettingsPage() {
         {values.extraction_provider === 'openai' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-openai-api-key">OpenAI API key {values.openai_api_key ? '(configured — leave masked to keep)' : ''}</label>
+              <label htmlFor="settings-openai-api-key">{t('ai.openaiKey')} {values.openai_api_key ? t('gd.configured') : ''}</label>
               <input id="settings-openai-api-key" type="password" value={values.openai_api_key} onChange={set('openai_api_key')}
                 placeholder="sk-…" autoComplete="new-password" />
             </div>
             <div>
-              <label htmlFor="model-openai">OpenAI model</label>
+              <label htmlFor="model-openai">{t('ai.openaiModel')}</label>
               <ModelSelect id="model-openai" options={MODEL_OPTIONS.openai} value={values.openai_model}
                 onChange={(v) => setValues({ ...values, openai_model: v })} />
             </div>
@@ -1140,12 +1110,12 @@ export default function SettingsPage() {
         {values.extraction_provider === 'gemini' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-gemini-api-key">Gemini API key {values.gemini_api_key ? '(configured — leave masked to keep)' : ''}</label>
+              <label htmlFor="settings-gemini-api-key">{t('ai.geminiKey')} {values.gemini_api_key ? t('gd.configured') : ''}</label>
               <input id="settings-gemini-api-key" type="password" value={values.gemini_api_key} onChange={set('gemini_api_key')}
                 placeholder="AIza…" autoComplete="new-password" />
             </div>
             <div>
-              <label htmlFor="model-gemini">Gemini model</label>
+              <label htmlFor="model-gemini">{t('ai.geminiModel')}</label>
               <ModelSelect id="model-gemini" options={MODEL_OPTIONS.gemini} value={values.gemini_model}
                 onChange={(v) => setValues({ ...values, gemini_model: v })} />
             </div>
@@ -1155,45 +1125,45 @@ export default function SettingsPage() {
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label htmlFor="settings-base-url-openai-compatible">Base URL (OpenAI-compatible endpoint)</label>
+                <label htmlFor="settings-base-url-openai-compatible">{t('ai.baseUrl')}</label>
                 <input id="settings-base-url-openai-compatible" value={values.custom_api_base} onChange={set('custom_api_base')}
                   placeholder="http://localhost:8000/v1" />
               </div>
               <div>
-                <label htmlFor="settings-model-name">Model name</label>
+                <label htmlFor="settings-model-name">{t('ai.modelName')}</label>
                 <input id="settings-model-name" value={values.custom_model} onChange={set('custom_model')}
                   placeholder="my-model-7b" />
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label htmlFor="settings-api-key">API key {values.custom_api_key ? '(configured — leave masked to keep)' : '(optional)'}</label>
+                <label htmlFor="settings-api-key">{t('ai.apiKey')} {t(values.custom_api_key ? 'gd.configured' : 'ai.optional')}</label>
                 <input id="settings-api-key" type="password" value={values.custom_api_key} onChange={set('custom_api_key')}
-                  placeholder="leave blank if your server needs no key" autoComplete="new-password" />
+                  placeholder={t('ai.noKeyPlaceholder')} autoComplete="new-password" />
               </div>
               <div />
             </div>
-            <p className="hint">
-              Point this at your own model server exposing the OpenAI Chat Completions API
-              (vLLM, Ollama, LM Studio, LocalAI, TGI, …). The base URL usually ends in <code>/v1</code>.
-            </p>
+            <p className="hint">{t('ai.customHint')}</p>
           </>
         )}
-        <p className="hint">API keys are stored server-side only and never returned to the browser.</p>
+        <p className="hint">{t('ai.keysServerSide')}</p>
 
         <div className="toolbar" style={{ marginTop: 6 }}>
           <button className="secondary" disabled={aiTesting} onClick={testAiProvider}
-            title="Send one short prompt to the configured provider and report what comes back">
-            {aiTesting ? 'Testing…' : 'Test AI connection'}
+            title={t('ai.testTitle')}>
+            {aiTesting ? t('ai.testing') : t('ai.test')}
           </button>
-          <span className="hint">Save first — the test uses the stored settings.</span>
+          <span className="hint">{t('ai.saveFirst')}</span>
         </div>
         {aiTest && (
           <div className={aiTest.ok ? 'success' : 'error'} style={{ marginTop: 6 }}>
-            <strong>{aiTest.ok ? '✓ Reached' : '✗ Failed'}: {aiTest.provider} / {aiTest.model || '(no model)'}</strong>
+            <strong>{t('ai.testResult', {
+              outcome: t(aiTest.ok ? 'ai.reached' : 'ai.failed'),
+              provider: aiTest.provider, model: aiTest.model || t('ai.noModel'),
+            })}</strong>
             {aiTest.error && <div style={{ marginTop: 4, fontFamily: 'monospace', fontSize: '0.75rem', wordBreak: 'break-word' }}>{aiTest.error}</div>}
             {aiTest.hint && <div style={{ marginTop: 4 }}>{aiTest.hint}</div>}
-            {aiTest.ok && aiTest.reply && <div className="hint" style={{ marginTop: 4 }}>Replied: “{aiTest.reply}”</div>}
+            {aiTest.ok && aiTest.reply && <div className="hint" style={{ marginTop: 4 }}>{t('ai.replied', { reply: aiTest.reply })}</div>}
           </div>
         )}
 
@@ -1202,21 +1172,21 @@ export default function SettingsPage() {
             <input type="checkbox" style={{ width: 'auto', marginRight: 6 }}
               checked={values.secondary_extraction_enabled === 'true'}
               onChange={(e) => setValues({ ...values, secondary_extraction_enabled: e.target.checked ? 'true' : 'false' })} />
-            Enable a second AI extractor
+            {t('ai.secondExtractor')}
           </label>
-          <p className="hint">A different provider you can re-run a document through on demand (“Retry with 2nd AI” in the Ingestion Log) when the first extraction came out poorly.</p>
+          <p className="hint">{t('ai.secondHint')}</p>
           {values.secondary_extraction_enabled === 'true' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
               <div>
-                <label htmlFor="settings-second-extractor-provider">Second extractor provider</label>
+                <label htmlFor="settings-second-extractor-provider">{t('ai.secondProvider')}</label>
                 <select id="settings-second-extractor-provider" value={values.secondary_extraction_provider} onChange={set('secondary_extraction_provider')}>
-                  <option value="claude">Claude (Anthropic)</option>
-                  <option value="openai">ChatGPT (OpenAI)</option>
-                  <option value="gemini">Gemini (Google)</option>
-                  <option value="custom">Custom (self-hosted LLM)</option>
+                  <option value="claude">{t('ai.claude')}</option>
+                  <option value="openai">{t('ai.openai')}</option>
+                  <option value="gemini">{t('ai.gemini')}</option>
+                  <option value="custom">{t('ai.custom')}</option>
                 </select>
               </div>
-              <div><p className="hint">Reuses the API key and model configured above for the chosen provider — pick a different provider than your primary for a useful second opinion.</p></div>
+              <div><p className="hint">{t('ai.secondProviderHint')}</p></div>
             </div>
           )}
         </div>
@@ -1226,9 +1196,9 @@ export default function SettingsPage() {
             <input type="checkbox" style={{ width: 'auto', marginRight: 6 }}
               checked={values.clause_ai_enabled === 'true'}
               onChange={(e) => setValues({ ...values, clause_ai_enabled: e.target.checked ? 'true' : 'false' })} />
-            Use this AI model for the Authoring module
+            {t('ai.forAuthoring')}
           </label>
-          <p className="hint">Powers AI gap analysis, clause-difference summaries and vendor change-risk commentary using the primary provider/model above. Falls back to the built-in deterministic engine when off or when no key is configured.</p>
+          <p className="hint">{t('ai.forAuthoringHint')}</p>
         </div>
 
         <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
@@ -1236,12 +1206,12 @@ export default function SettingsPage() {
             <input type="checkbox" style={{ width: 'auto', marginRight: 6 }}
               checked={values.clause_autolearn !== 'false'}
               onChange={(e) => setValues({ ...values, clause_autolearn: e.target.checked ? 'true' : 'false' })} />
-            Auto-feed the clause library on validation
+            {t('ai.autolearn')}
           </label>
-          <p className="hint">When a contract is validated, its clauses are segmented and added to the library automatically, so it grows without a manual “Learn” run. Curate the top versions from the Clause Library page.</p>
+          <p className="hint">{t('ai.autolearnHint')}</p>
         </div>
 
-        <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save provider settings</button></div>
+        <div style={{ marginTop: 8 }}><button onClick={saveSettings}>{t('ai.saveProvider')}</button></div>
 
         <InternalEntitiesCard />
       </div>
@@ -1250,81 +1220,73 @@ export default function SettingsPage() {
 
       {tab === 'signatures' && (<>
       <div className="card">
-        <h3>E-signature</h3>
-        <p className="hint">Credentials are stored server-side only (the private key, certificate and webhook secret are write-only).</p>
+        <h3>{t('esign.title')}</h3>
+        <p className="hint">{t('esign.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-provider">Provider</label>
+            <label htmlFor="settings-provider">{t('esign.provider')}</label>
             <select id="settings-provider" value={values.esign_provider} onChange={set('esign_provider')}>
-              <option value="mock">Mock (testing — drive status via webhook)</option>
-              <option value="docusign">DocuSign (cloud)</option>
-              <option value="dsc">Digital Signature Certificate (on this server)</option>
+              <option value="mock">{t('esign.mock')}</option>
+              <option value="docusign">{t('esign.docusign')}</option>
+              <option value="dsc">{t('esign.dsc')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-environment-base-url">Environment base URL</label>
+            <label htmlFor="settings-environment-base-url">{t('esign.baseUrl')}</label>
             <input id="settings-environment-base-url" value={values.docusign_base_url} onChange={set('docusign_base_url')} placeholder="https://demo.docusign.net" />
           </div>
         </div>
         {values.esign_provider === 'dsc' && (
           <>
-            <p className="hint" style={{ marginTop: 10 }}>
-              Signs contracts here with a Digital Signature Certificate — the form
-              recognised under the IT Act 2000, and the only option that works with no
-              internet connection.
-            </p>
+            <p className="hint" style={{ marginTop: 10 }}>{t('esign.dscIntro')}</p>
             <div style={{ maxWidth: 420 }}>
-              <label htmlFor="settings-how-contracts-are-signed">How contracts are signed</label>
+              <label htmlFor="settings-how-contracts-are-signed">{t('esign.howSigned')}</label>
               <select id="settings-how-contracts-are-signed" value={values.dsc_mode} onChange={set('dsc_mode')}>
-                <option value="server">With the organisation’s certificate, on this server</option>
-                <option value="token">By each signatory, on their own USB token</option>
+                <option value="server">{t('esign.dscServer')}</option>
+                <option value="token">{t('esign.dscToken')}</option>
               </select>
             </div>
-            {values.dsc_mode === 'token' ? (
-              <p className="hint">
-                The signatory downloads the contract, signs it with their own DSC utility,
-                and uploads the signed file. It is checked for a valid signature covering
-                the whole document before the contract is marked executed.
-              </p>
-            ) : <SigningCertificate />}
+            {values.dsc_mode === 'token'
+              ? <p className="hint">{t('esign.dscTokenHint')}</p>
+              : <SigningCertificate />}
           </>
         )}
         {values.esign_provider === 'docusign' && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div><label htmlFor="settings-oauth-host">OAuth host</label><input id="settings-oauth-host" value={values.docusign_oauth_host} onChange={set('docusign_oauth_host')} placeholder="account-d.docusign.com" /></div>
-              <div><label htmlFor="settings-account-id">Account ID</label><input id="settings-account-id" value={values.docusign_account_id} onChange={set('docusign_account_id')} /></div>
-              <div><label htmlFor="settings-integration-key-client-id">Integration key (client ID)</label><input id="settings-integration-key-client-id" value={values.docusign_integration_key} onChange={set('docusign_integration_key')} /></div>
-              <div><label htmlFor="settings-impersonated-user-id">Impersonated user ID</label><input id="settings-impersonated-user-id" value={values.docusign_user_id} onChange={set('docusign_user_id')} /></div>
+              <div><label htmlFor="settings-oauth-host">{t('esign.oauthHost')}</label><input id="settings-oauth-host" value={values.docusign_oauth_host} onChange={set('docusign_oauth_host')} placeholder="account-d.docusign.com" /></div>
+              <div><label htmlFor="settings-account-id">{t('esign.accountId')}</label><input id="settings-account-id" value={values.docusign_account_id} onChange={set('docusign_account_id')} /></div>
+              <div><label htmlFor="settings-integration-key-client-id">{t('esign.integrationKey')}</label><input id="settings-integration-key-client-id" value={values.docusign_integration_key} onChange={set('docusign_integration_key')} /></div>
+              <div><label htmlFor="settings-impersonated-user-id">{t('esign.userId')}</label><input id="settings-impersonated-user-id" value={values.docusign_user_id} onChange={set('docusign_user_id')} /></div>
             </div>
-            <label htmlFor="settings-rsa-private-key-jwt">RSA private key (JWT grant) {values.docusign_private_key ? '(configured — leave masked to keep)' : ''}</label>
+            <label htmlFor="settings-rsa-private-key-jwt">{t('esign.privateKey')} {values.docusign_private_key ? t('gd.configured') : ''}</label>
             <textarea id="settings-rsa-private-key-jwt" rows={3} value={values.docusign_private_key} onChange={set('docusign_private_key')}
               placeholder="-----BEGIN RSA PRIVATE KEY-----" style={{ fontFamily: 'monospace' }} autoComplete="off" />
-            <label htmlFor="settings-connect-webhook-hmac-secret">Connect webhook HMAC secret {values.docusign_webhook_secret ? '(configured — leave masked to keep)' : ''}</label>
-            <input id="settings-connect-webhook-hmac-secret" value={values.docusign_webhook_secret} onChange={set('docusign_webhook_secret')} placeholder="shared secret for X-DocuSign-Signature" autoComplete="off" />
-            <p className="hint">Point DocuSign Connect at <code>{`${window.location.origin}/api/esign/webhook`}</code> and set the same HMAC secret there.</p>
+            <label htmlFor="settings-connect-webhook-hmac-secret">{t('esign.webhookSecret')} {values.docusign_webhook_secret ? t('gd.configured') : ''}</label>
+            <input id="settings-connect-webhook-hmac-secret" value={values.docusign_webhook_secret} onChange={set('docusign_webhook_secret')} placeholder={t('esign.webhookSecretPlaceholder')} autoComplete="off" />
+            <p className="hint">{t('esign.webhookHint', { url: `${window.location.origin}/api/esign/webhook` })}</p>
           </>
         )}
-        <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save e-signature settings</button></div>
+        <div style={{ marginTop: 8 }}><button onClick={saveSettings}>{t('esign.save')}</button></div>
 
         <div style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
-          <h4 style={{ margin: '0 0 6px' }}>Approval gates (global defaults)</h4>
-          <p className="hint">Per-department overrides live on each department; these are the org-wide defaults.</p>
+          <h4 style={{ margin: '0 0 6px' }}>{t('esign.gates')}</h4>
+          <p className="hint">{t('esign.gatesHint')}</p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-require-legal-sign-off">Require Legal sign-off before signature</label>
+              <label htmlFor="settings-require-legal-sign-off">{t('esign.requireLegal')}</label>
               <select id="settings-require-legal-sign-off" value={values.approval_require_legal} onChange={set('approval_require_legal')}>
-                <option value="false">No</option><option value="true">Yes</option>
+                <option value="false">{t('common.no')}</option><option value="true">{t('common.yes')}</option>
               </select>
             </div>
             <div>
-              <label htmlFor="settings-finance-sign-off-above">Finance sign-off above value (0 = never)</label>
+              <label htmlFor="settings-finance-sign-off-above">{t('esign.financeAbove')}</label>
               <input id="settings-finance-sign-off-above" type="number" value={values.approval_value_threshold} onChange={set('approval_value_threshold')} />
             </div>
             <div>
-              <label htmlFor="settings-require-approval-before-sharing">Require approval before sharing externally</label>
+              <label htmlFor="settings-require-approval-before-sharing">{t('esign.requireBeforeShare')}</label>
               <select id="settings-require-approval-before-sharing" value={values.require_approval_before_share} onChange={set('require_approval_before_share')}>
-                <option value="false">No (only before signature)</option><option value="true">Yes</option>
+                <option value="false">{t('esign.onlyBeforeSignature')}</option><option value="true">{t('common.yes')}</option>
               </select>
             </div>
           </div>
