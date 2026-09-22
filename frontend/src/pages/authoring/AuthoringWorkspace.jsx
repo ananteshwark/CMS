@@ -1253,6 +1253,15 @@ export default function AuthoringWorkspace() {
                           {g.name || g.gate}
                           {g.approver_role && <span className="hint"> · {g.approver_role.toLowerCase()}</span>}
                           {!g.active && g.status === 'PENDING' && <span className="hint"> {t('ws.waitingEarlier')}</span>}
+                          {/* Only the two bases that differ from what a reader
+                              assumes. Saying "decided by Legal" on every Legal
+                              gate is noise that would hide these two. */}
+                          {g.decided_basis === 'admin' && (
+                            <div className="hint">{t('ws.decidedAsAdmin')}</div>
+                          )}
+                          {g.decided_basis === 'delegation' && g.decided_on_behalf_of && (
+                            <div className="hint">{t('ws.decidedOnBehalfOf', { name: g.decided_on_behalf_of })}</div>
+                          )}
                         </td>
                         <td><span className={`badge ${g.status === 'APPROVED' ? 'VALIDATED' : g.status === 'REJECTED' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>{t(`approvalStatus.${g.status}`)}</span></td>
                         <td>

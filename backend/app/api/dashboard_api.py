@@ -325,6 +325,12 @@ def approvals_mine(db: Session = Depends(get_db), user: User = Depends(get_curre
     mine, _borrowed = effective_roles(db, user)
     is_admin = bool(mine & {UserRole.ADMIN, UserRole.SUPER_ADMIN})
 
+    # Same reason a blocked stage is left out: under separation of duties the
+    # contracts this person worked on are not theirs to decide, and offering
+    # them would be offering a button that refuses.
+    from ..services.approval_rules import disqualified, separation_mode
+    mode = separation_mode(db)
+
     rows = []
     pending = db.query(Approval).filter(Approval.status == ApprovalStatus.PENDING).all()
     by_draft: dict[int, list[Approval]] = {}
@@ -334,6 +340,8 @@ def approvals_mine(db: Session = Depends(get_db), user: User = Depends(get_curre
     for draft_id, approvals in by_draft.items():
         draft = db.get(ContractDraft, draft_id)
         if draft is None:
+            continue
+        if user.id in disqualified(db, draft, mode):
             continue
         state = {x["gate"]: x for x in _approvals_state(db, draft)["required"]}
         for appr in approvals:

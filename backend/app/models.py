@@ -1777,3 +1777,8 @@ class Approval(Base):
     # approve it" is worth nothing if it cannot say on whose authority.
     decided_on_behalf_of_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id"), nullable=True)
+    # Why this approver was eligible: "role" (they hold the stage's own role),
+    # "admin" (an administrator may decide any gate) or "delegation" (cover for
+    # somebody away, named above). Three different events that the audit trail
+    # previously recorded as one indistinguishable row.
+    decided_basis: Mapped[str | None] = mapped_column(String(20), nullable=True)

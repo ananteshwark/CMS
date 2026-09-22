@@ -203,6 +203,14 @@ DEFAULTS = {
     #   {key,name,approver_role,order,condition:{type,value},sla_days}
     # condition.type ∈ always | value_gte | contract_type | department.
     "approval_policy": "",
+    # Separation of duties on approvals: off | author | strict.
+    #   author — whoever created the draft may not decide its gates
+    #   strict — nor may anybody who edited it, inserted a clause, accepted a
+    #            redline, finalised it or asked for the approvals
+    # Administrators are not exempt: exempting them would leave the rule true of
+    # everybody except the person most able to raise and clear a contract alone.
+    # Ships off so an upgrade cannot strand drafts nobody present may clear.
+    "approval_separation": "off",
     # Require the approval gates to be satisfied before a draft may be shared
     # externally (not only before signature).
     "require_approval_before_share": "false",

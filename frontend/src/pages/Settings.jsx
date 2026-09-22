@@ -1319,6 +1319,19 @@ export default function SettingsPage() {
                 <option value="false">{t('esign.onlyBeforeSignature')}</option><option value="true">{t('common.yes')}</option>
               </select>
             </div>
+            <div>
+              <label htmlFor="settings-separation-of-duties">{t('approval.separation')}</label>
+              <select id="settings-separation-of-duties" value={values.approval_separation || 'off'}
+                onChange={set('approval_separation')}>
+                <option value="off">{t('approval.separationOff')}</option>
+                <option value="author">{t('approval.separationAuthor')}</option>
+                <option value="strict">{t('approval.separationStrict')}</option>
+              </select>
+              {/* Administrators are not exempt, which is the whole point and
+                  also the thing that surprises people — so it is said here
+                  rather than discovered when a gate refuses. */}
+              <p className="hint">{t('approval.separationHint')}</p>
+            </div>
           </div>
           <ApprovalWorkflowEditor value={values.approval_policy || ''}
             onChange={(v) => setValues({ ...values, approval_policy: v })} />

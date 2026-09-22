@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..audit import log_action
 from ..database import get_db
 from ..models import ApprovalToken, ContractDraft, User
 
@@ -75,13 +74,15 @@ def _decide(db: Session, token: str, request: Request, decision: str, note: str 
         raise HTTPException(403, "The approver for this link is no longer active.")
 
     from .esign_api import _record_decision
-    result = _record_decision(db, row.draft_id, row.stage_key, user, decision, note)
+    # One decision, one audit row. This path used to add a second entry of its
+    # own, so an approval decided by email appeared twice in the history and the
+    # two rows disagreed about what had happened.
+    where = request.client.host if request.client else "unknown"
+    result = _record_decision(db, row.draft_id, row.stage_key, user, decision, note,
+                              channel=f"email link from {where}")
 
     row.used_at = datetime.now(timezone.utc)
     row.decision = decision
-    log_action(db, "contract_draft", row.draft_id, f"APPROVAL_{decision}", user_id=user.id,
-               field=row.stage_key,
-               new_value=f"via email link from {request.client.host if request.client else 'unknown'}")
     db.commit()
     return {"ok": True, "decision": decision, "stage": row.stage_key, **result}
 

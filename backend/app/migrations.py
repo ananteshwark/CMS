@@ -144,6 +144,10 @@ _ADD_COLUMNS = [
     ("approvals", "reminded_at", "TIMESTAMP"),
     ("approvals", "escalated_at", "TIMESTAMP"),
     ("approvals", "decided_on_behalf_of_id", "INTEGER"),
+    # Why the approver was eligible (see services/approval_rules.py). NULL on
+    # every decision taken before this column existed, which is honest: the
+    # basis was not recorded then and must not be guessed at now.
+    ("approvals", "decided_basis", "VARCHAR(20)"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.
