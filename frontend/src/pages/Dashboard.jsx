@@ -113,6 +113,69 @@ function SavedViews() {
   )
 }
 
+/**
+ * What this person has to decide, and how late it already is.
+ *
+ * Until this card existed there was no approval queue anywhere — pending
+ * approvals were on no dashboard and in no task list, and the only route to one
+ * was the emailed link. A missed email meant a draft sat indefinitely with
+ * nothing surfacing it.
+ *
+ * It renders even when empty, unlike the other cards here. "Nothing is waiting
+ * on you" is the answer to a question an approver actually has, and a card that
+ * vanishes when the queue clears cannot distinguish an empty queue from a
+ * broken one.
+ */
+function AwaitingMyApproval() {
+  const { t, fmt } = useI18n()
+  const [data, setData] = useState(null)
+  useEffect(() => { api.get('/dashboard/my-approvals').then(setData).catch(() => {}) }, [])
+  if (!data) return null
+
+  return (
+    <div className="card">
+      <h3>
+        {t('dashboard.awaitingApproval')}{' '}
+        {data.count > 0 && <span className="badge warn">{fmt.number(data.count)}</span>}{' '}
+        {data.overdue > 0 && (
+          <span className="badge REJECTED">{t('dashboard.nOverdue', { count: data.overdue })}</span>
+        )}
+      </h3>
+      {data.rows.length === 0 ? (
+        <p className="hint">{t('dashboard.noApprovalsWaiting')}</p>
+      ) : (
+        <table className="grid">
+          <thead>
+            <tr><th>{t('dashboard.colDraft')}</th><th>{t('dashboard.colStage')}</th>
+              <th>{t('dashboard.colDue')}</th></tr>
+          </thead>
+          <tbody>
+            {data.rows.slice(0, 6).map((row) => (
+              <tr key={row.approval_id}>
+                {/* The draft's own title. */}
+                <td data-i18n="data">
+                  <Link to={`/authoring/drafts/${row.draft_id}`}>
+                    {row.draft_title || `#${row.draft_id}`}
+                  </Link>
+                </td>
+                {/* The stage is named by whoever wrote the approval policy. */}
+                <td data-i18n="data">{row.stage_name}</td>
+                <td>
+                  {row.due_at
+                    ? (row.overdue
+                      ? <span className="badge REJECTED">{fmt.date(row.due_at)}</span>
+                      : fmt.date(row.due_at))
+                    : t('common.none')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
 function MyTasks() {
   const { t } = useI18n()
   const [tasks, setTasks] = useState([])
@@ -325,6 +388,7 @@ export default function Dashboard() {
       {includePending && <p className="hint">{t('dashboard.includePendingHint')}</p>}
       <SavedViews />
       <PortfolioPanel data={data} />
+      <AwaitingMyApproval />
       <MyTasks />
       <Workload />
       <UpcomingMilestones />

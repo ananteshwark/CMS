@@ -241,3 +241,67 @@ class TestChasing:
         # The people above the approver hear once; a daily escalation is noise
         # that teaches them to ignore it.
         assert legal.escalated_at == first
+
+
+class TestTheQueue:
+    """`/approvals/mine` — what this person can decide right now.
+
+    The queue is the other half of the SLA: the sweep chases an approval that
+    has gone past its deadline, and this stops it getting there by putting the
+    work where the approver already looks.
+    """
+
+    def test_a_stage_blocked_behind_another_is_not_in_the_queue(
+            self, client, admin_headers, db, policy, draft):
+        # A queue that lists work nobody can action teaches its reader to ignore
+        # it, and the finance approver cannot act while Legal is still open.
+        _approval(db, draft, "legal")
+        _approval(db, draft, "finance")
+
+        rows = client.get("/api/dashboard/my-approvals", headers=admin_headers).json()["rows"]
+        gates = [r["gate"] for r in rows if r["draft_id"] == draft.id]
+        assert "legal" in gates
+        assert "finance" not in gates, "a blocked stage was offered as actionable"
+
+    def test_the_overdue_come_first(self, client, admin_headers, db, policy, draft):
+        legal = _approval(db, draft, "legal")
+        approval_sla.sweep(db)
+        db.commit()
+        legal.due_at = utcnow() - timedelta(days=9)
+        db.commit()
+
+        body = client.get("/api/dashboard/my-approvals", headers=admin_headers).json()
+        assert body["rows"], "the queue was empty with an overdue approval outstanding"
+        assert body["rows"][0]["overdue"] is True, \
+            "somebody working down this list should meet the late item first"
+        assert body["overdue"] >= 1
+
+    def test_someone_without_the_role_is_not_shown_it(self, client, db, policy, draft):
+        from app.auth import hash_password
+        viewer = db.query(User).filter(User.email == "sla-viewer@example.com").first()
+        if viewer is None:
+            viewer = User(email="sla-viewer@example.com", name="SLA Viewer",
+                          hashed_password=hash_password("y" * 12), role=UserRole.VIEWER)
+            db.add(viewer)
+            db.commit()
+        _approval(db, draft, "legal")
+
+        r = client.post("/api/auth/login",
+                        json={"email": "sla-viewer@example.com", "password": "y" * 12})
+        client.cookies.clear()
+        headers = {"Authorization": f"Bearer {r.json()['token']}"}
+
+        rows = client.get("/api/dashboard/my-approvals", headers=headers).json()["rows"]
+        assert not [x for x in rows if x["draft_id"] == draft.id], \
+            "a viewer was offered an approval they cannot decide"
+
+    def test_a_decided_approval_leaves_the_queue(self, client, admin_headers, db, policy, draft):
+        legal = _approval(db, draft, "legal")
+        assert [r for r in client.get("/api/dashboard/my-approvals", headers=admin_headers)
+                .json()["rows"] if r["draft_id"] == draft.id]
+
+        legal.status = ApprovalStatus.APPROVED
+        db.commit()
+
+        rows = client.get("/api/dashboard/my-approvals", headers=admin_headers).json()["rows"]
+        assert not [r for r in rows if r["gate"] == "legal" and r["draft_id"] == draft.id]

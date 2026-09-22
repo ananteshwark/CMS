@@ -3007,5 +3007,14 @@
   "brand.logoSaved": "Logo saved",
   "brand.logoRemoved": "Logo removed",
   "brand.confirmRemove": "Remove the logo? The placeholder mark goes back in its place.",
-  "brand.preview": "Preview"
+  "brand.preview": "Preview",
+  "dashboard.awaitingApproval": "Awaiting my approval",
+  "dashboard.colDraft": "Draft",
+  "dashboard.colStage": "Stage",
+  "dashboard.overdueBadge": "overdue",
+  "dashboard.nOverdue": {
+    "one": "{count} overdue",
+    "other": "{count} overdue"
+  },
+  "dashboard.noApprovalsWaiting": "Nothing is waiting on you."
 }

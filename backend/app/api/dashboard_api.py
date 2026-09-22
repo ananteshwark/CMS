@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..auth import require_viewer
+from ..auth import get_current_user, require_viewer
 from ..database import get_db
 from ..services import record_access
 from ..models import (
@@ -295,3 +295,66 @@ def _spend_summary(db: Session, statuses) -> dict:
         if conv is not None:
             total += conv
     return {"base_currency": base_currency(db), "under_management": round(total, 2)}
+
+
+@router.get("/my-approvals")
+def approvals_mine(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Approvals this person can decide right now.
+
+    Until this existed there was no queue anywhere: pending approvals were on no
+    dashboard and in no task list, and the only route to one was the emailed
+    link. A missed email meant a draft sat indefinitely with nothing surfacing
+    it, which is the failure mode the SLA sweep now chases and this prevents.
+
+    It lives on the dashboard router rather than with the other approval
+    endpoints, which sit behind require_page("signatures"): an approver whose
+    role cannot open the signatures page would otherwise have been served an
+    empty queue instead of their own work.
+
+    "Right now" is doing real work. A stage whose earlier band is still open is
+    not this person's problem yet and is left out — a queue that lists work
+    nobody can action teaches its reader to ignore it.
+    """
+    from ..api.esign_api import _approvals_state, _stage_role
+    from ..auth import user_roles
+    from ..models import Approval, ApprovalStatus, ContractDraft, UserRole
+    from ..services.approval_sla import is_overdue
+
+    mine = user_roles(user)
+    is_admin = bool(mine & {UserRole.ADMIN, UserRole.SUPER_ADMIN})
+
+    rows = []
+    pending = db.query(Approval).filter(Approval.status == ApprovalStatus.PENDING).all()
+    by_draft: dict[int, list[Approval]] = {}
+    for a in pending:
+        by_draft.setdefault(a.draft_id, []).append(a)
+
+    for draft_id, approvals in by_draft.items():
+        draft = db.get(ContractDraft, draft_id)
+        if draft is None:
+            continue
+        state = {x["gate"]: x for x in _approvals_state(db, draft)["required"]}
+        for appr in approvals:
+            stage = state.get(appr.gate)
+            if stage is None or not stage.get("active"):
+                continue
+            if not (is_admin or _stage_role(stage.get("approver_role") or "APPROVER") in mine):
+                continue
+            rows.append({
+                "approval_id": appr.id,
+                "draft_id": draft.id,
+                "draft_title": draft.title,
+                "gate": appr.gate,
+                "stage_name": stage.get("name") or appr.gate,
+                "approver_role": stage.get("approver_role"),
+                "requested_at": appr.created_at.isoformat() if appr.created_at else None,
+                "due_at": appr.due_at.isoformat() if appr.due_at else None,
+                "overdue": is_overdue(appr),
+            })
+
+    # Overdue first, then by deadline, then the undated. Somebody working down
+    # this list should meet the thing that is already late before the thing that
+    # is due next week.
+    rows.sort(key=lambda r: (not r["overdue"], r["due_at"] or "9999"))
+    return {"rows": rows, "count": len(rows),
+            "overdue": sum(1 for r in rows if r["overdue"])}

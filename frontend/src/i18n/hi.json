@@ -3007,5 +3007,14 @@
   "brand.logoSaved": "लोगो सहेजा गया",
   "brand.logoRemoved": "लोगो हटा दिया गया",
   "brand.confirmRemove": "लोगो हटाएँ? उसके स्थान पर फिर प्रतीक-चिह्न आ जाएगा।",
-  "brand.preview": "पूर्वावलोकन"
+  "brand.preview": "पूर्वावलोकन",
+  "dashboard.awaitingApproval": "मेरे अनुमोदन की प्रतीक्षा में",
+  "dashboard.colDraft": "मसौदा",
+  "dashboard.colStage": "चरण",
+  "dashboard.overdueBadge": "विलंबित",
+  "dashboard.nOverdue": {
+    "one": "{count} विलंबित",
+    "other": "{count} विलंबित"
+  },
+  "dashboard.noApprovalsWaiting": "आप पर कुछ लंबित नहीं है।"
 }
