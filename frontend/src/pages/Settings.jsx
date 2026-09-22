@@ -5,6 +5,7 @@ import LetterheadSettings from '../components/LetterheadSettings'
 import SigningCertificate from '../components/SigningCertificate'
 import MultiSelect from '../components/MultiSelect'
 import Modal from '../components/Modal'
+import { useI18n, useT } from '../i18n'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
 
@@ -18,42 +19,24 @@ const MODEL_OPTIONS = {
   gemini: ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
 }
 
-// One line describing what the Drive poller last did. "Running" alone was
+// One line describing what a poller last did. "Running" alone was
 // unfalsifiable: a poller failing on every cycle looked exactly like a healthy
 // one, so a misconfiguration could sit there for weeks importing nothing.
-function driveHealth(gdrive) {
-  if (!gdrive.enabled) return 'Disabled'
-  if (!gdrive.configured) return 'Not configured — add a folder ID and credentials JSON'
-  const last = gdrive.last_poll
-  if (!last) return 'No poll has completed yet'
+//
+// The poller's own message is composed on the server and arrives in English —
+// the limit described in docs/LOCALISATION.md. The sentence around it is ours.
+function pollerHealth(state, notConfiguredKey, t, fmt) {
+  if (!state.enabled) return t('health.disabled')
+  if (!state.configured) return t(notConfiguredKey)
+  const last = state.last_poll
+  if (!last) return t('health.noPoll')
   const when = new Date(last.at)
-  const stamp = Number.isNaN(when.getTime()) ? last.at : when.toLocaleString()
-  return `Last poll ${stamp} — ${last.message}`
-}
-
-// One line describing what the mailbox poller last did, for the same reason the
-// Drive one has it: "Enabled" alone cannot distinguish a working poller from one
-// whose password changed three weeks ago.
-function mailboxHealth(mailbox) {
-  if (!mailbox.enabled) return 'Disabled'
-  if (!mailbox.configured) return 'Not configured — add a server and username'
-  const last = mailbox.last_poll
-  if (!last) return 'No poll has completed yet'
-  const when = new Date(last.at)
-  const stamp = Number.isNaN(when.getTime()) ? last.at : when.toLocaleString()
-  return `Last poll ${stamp} — ${last.message}`
+  const stamp = Number.isNaN(when.getTime()) ? last.at : fmt.dateTime(last.at)
+  return t('health.lastPoll', { when: stamp, message: last.message })
 }
 
 // Admin Settings is split into tabs so each configuration area is uncluttered.
-const SETTINGS_TABS = [
-  ['general', 'General'],
-  ['google', 'Google & AI'],
-  ['signatures', 'Signatures'],
-  ['notifications', 'Notifications'],
-  ['workflow', 'Workflow'],
-  ['prompts', 'Prompts & Templates'],
-  ['accounts', 'Users & Access'],
-]
+const SETTINGS_TABS = ['general', 'google', 'signatures', 'notifications', 'workflow', 'prompts', 'accounts']
 
 // Default signer roster is edited as one "Name | email | Role" per line.
 function formatSigners(list) {
@@ -67,6 +50,7 @@ function parseSigners(text) {
 }
 
 function InternalEntitiesCard() {
+  const t = useT()
   const [rows, setRows] = useState([])
   const [form, setForm] = useState({ name: '', aliases: '' })
   const [edit, setEdit] = useState(null)
@@ -91,12 +75,12 @@ function InternalEntitiesCard() {
     setErr(null); setMsg(null)
     try {
       const res = await api.put(`/internal-entities/${edit.id}`, { name: edit.name.trim(), aliases: parseAliases(edit.aliases_text) })
-      if (res.contracts_repointed > 0) setMsg(`Renamed to ${res.name}; ${res.contracts_repointed} contract(s) re-pointed to the new name.`)
+      if (res.contracts_repointed > 0) setMsg(t('entities.renamed', { name: res.name, count: res.contracts_repointed }))
       setEdit(null); load()
     } catch (e) { setErr(e.message) }
   }
   async function remove(id) {
-    if (!await confirmDialog('Delete this internal entity?')) return
+    if (!await confirmDialog(t('entities.deleteConfirm'))) return
     try { await api.del(`/internal-entities/${id}`); load() } catch (e) { setErr(e.message) }
   }
   async function doMerge() {
@@ -104,7 +88,7 @@ function InternalEntitiesCard() {
     const sources = selected.filter((id) => id !== mergeTarget)
     try {
       const res = await api.post(`/internal-entities/${mergeTarget}/merge`, { source_ids: sources })
-      setMsg(`Merged ${res.absorbed.length} entity(ies) into ${res.target.name}; ${res.contracts_moved} contract(s) re-pointed.`)
+      setMsg(t('entities.merged', { count: res.absorbed.length, target: res.target.name, moved: res.contracts_moved }))
       setSelected([]); setMergeTarget(null); load()
     } catch (e) { setErr(e.message) }
   }
@@ -121,7 +105,9 @@ function InternalEntitiesCard() {
       const res = await api.post('/internal-entities/repoint', {
         from_values: capSel, to_name: capTarget, add_as_aliases: true,
       })
-      setMsg(`Re-pointed ${res.contracts_moved} contract(s) to ${capTarget}${res.aliases_learned.length ? `; learned ${res.aliases_learned.length} alias(es)` : ''}.`)
+      setMsg(res.aliases_learned.length
+        ? t('entities.repointedWithAliases', { moved: res.contracts_moved, target: capTarget, aliases: res.aliases_learned.length })
+        : t('entities.repointed', { moved: res.contracts_moved, target: capTarget }))
       setCaptured((await api.get('/internal-entities/captured-values')).values)
       setCapSel([]); load()
     } catch (e) { setErr(e.message) }
@@ -129,114 +115,104 @@ function InternalEntitiesCard() {
 
   return (
     <div role="group" aria-labelledby="org-entities-label" style={{ marginTop: 12, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
-      <span className="field-label" id="org-entities-label">Internal (organization) entities — recognized as the signing entity, never the vendor</span>
-      <p className="hint">
-        Define each of your own entities once, with its aliases/abbreviations. During extraction the AI
-        is given these names and normalizes similar‑looking names in the document to the exact canonical
-        name (e.g. “IKS”, “Inventurus Knowledge Sol Pvt Ltd” → “Inventurus Knowledge Solutions”).
-      </p>
+      <span className="field-label" id="org-entities-label">{t('entities.label')}</span>
+      <p className="hint">{t('entities.intro')}</p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="success">{msg}</div>}
       {selected.length >= 2 && (
         <div className="toolbar" style={{ margin: '0 0 8px' }}>
-          <button onClick={() => setMergeTarget(selected[0])}>Merge {selected.length} entities…</button>
-          <button className="secondary" onClick={() => setSelected([])}>Clear selection</button>
+          <button onClick={() => setMergeTarget(selected[0])}>{t('entities.mergeN', { count: selected.length })}</button>
+          <button className="secondary" onClick={() => setSelected([])}>{t('entities.clearSelection')}</button>
         </div>
       )}
       <table className="grid">
-        <thead><tr><th></th><th>Canonical name</th><th>Aliases / variants</th><th>Actions</th></tr></thead>
+        <thead><tr><th></th><th>{t('entities.colCanonical')}</th>
+          <th>{t('entities.colAliases')}</th><th>{t('entities.colActions')}</th></tr></thead>
         <tbody>
           {rows.map((e) => (edit && edit.id === e.id ? (
             <tr key={e.id}>
               <td></td>
-              <td><input value={edit.name} onChange={(ev) => setEdit({ ...edit, name: ev.target.value })} /></td>
-              <td><input value={edit.aliases_text} placeholder="IKS, Inventurus, Inventurus Knowledge Sol"
+              <td><input aria-label={t('entities.colCanonical')} value={edit.name} onChange={(ev) => setEdit({ ...edit, name: ev.target.value })} /></td>
+              <td><input aria-label={t('entities.colAliases')} value={edit.aliases_text} placeholder={t('entities.aliasPlaceholder')}
                 onChange={(ev) => setEdit({ ...edit, aliases_text: ev.target.value })} /></td>
               <td><div className="toolbar" style={{ margin: 0 }}>
-                <button disabled={!edit.name.trim()} onClick={save}>Save</button>
-                <button className="secondary" onClick={() => setEdit(null)}>Cancel</button>
+                <button disabled={!edit.name.trim()} onClick={save}>{t('action.save')}</button>
+                <button className="secondary" onClick={() => setEdit(null)}>{t('action.cancel')}</button>
               </div></td>
             </tr>
           ) : (
             <tr key={e.id}>
-              <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Select ${e.name}`}
+              <td><input type="checkbox" style={{ width: 'auto' }} aria-label={t('entities.selectOne', { name: e.name })}
                 checked={selected.includes(e.id)} onChange={() => toggle(e.id)} /></td>
               <td>{e.name}</td>
               <td className="hint">{(e.aliases || []).join(', ') || '—'}</td>
               <td><div className="toolbar" style={{ margin: 0 }}>
-                <button className="secondary" onClick={() => setEdit({ id: e.id, name: e.name, aliases_text: (e.aliases || []).join(', ') })}>Edit</button>
-                <button className="danger" onClick={() => remove(e.id)}>×</button>
+                <button className="secondary" onClick={() => setEdit({ id: e.id, name: e.name, aliases_text: (e.aliases || []).join(', ') })}>{t('action.edit')}</button>
+                <button className="danger" aria-label={t('action.delete')} onClick={() => remove(e.id)}>×</button>
               </div></td>
             </tr>
           )))}
-          {rows.length === 0 && <tr><td colSpan="4" className="hint">No internal entities yet — add yours below.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan="4" className="hint">{t('entities.none')}</td></tr>}
         </tbody>
       </table>
       <div className="toolbar" style={{ marginTop: 10 }}>
-        <input placeholder="Canonical name (e.g. Inventurus Knowledge Solutions)" value={form.name}
+        <input placeholder={t('entities.namePlaceholder')} aria-label={t('entities.colCanonical')} value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input placeholder="Aliases, comma-separated (IKS, Inventurus)" value={form.aliases}
+        <input placeholder={t('entities.aliasesPlaceholder')} aria-label={t('entities.colAliases')} value={form.aliases}
           onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
-        <button disabled={!form.name.trim()} onClick={create}>Add entity</button>
+        <button disabled={!form.name.trim()} onClick={create}>{t('entities.add')}</button>
         <span className="spacer" />
         <button className="secondary" onClick={captured === null ? openConsolidate : () => setCaptured(null)}>
-          {captured === null ? 'Consolidate captured names…' : 'Hide consolidation'}
+          {t(captured === null ? 'entities.consolidate' : 'entities.hideConsolidation')}
         </button>
       </div>
 
       {captured !== null && (
         <div role="group" aria-labelledby="consolidate-entities-label" style={{ marginTop: 12, borderTop: '1px dashed var(--border)', paddingTop: 12 }}>
-          <span className="field-label" id="consolidate-entities-label">Consolidate signing-entity names captured on contracts</span>
-          <p className="hint">
-            These are the distinct signing-entity strings currently on contracts. Variant spellings of the
-            same entity (extra spaces/punctuation) show as separate rows on the dashboard. Tick the variants,
-            pick the canonical entity to keep, and re-point every matching contract to it in one go. Each
-            re-pointed spelling is also learned as an alias so future extraction snaps to the canonical name.
-          </p>
+          <span className="field-label" id="consolidate-entities-label">{t('entities.consolidateLabel')}</span>
+          <p className="hint">{t('entities.consolidateIntro')}</p>
           <table className="grid">
-            <thead><tr><th></th><th>Captured value</th><th>On contracts</th><th>Resolves to</th></tr></thead>
+            <thead><tr><th></th><th>{t('entities.colCaptured')}</th>
+              <th>{t('entities.colOnContracts')}</th><th>{t('entities.colResolvesTo')}</th></tr></thead>
             <tbody>
-              {captured.length === 0 && <tr><td colSpan="4" className="hint">No signing-entity values on contracts yet.</td></tr>}
+              {captured.length === 0 && <tr><td colSpan="4" className="hint">{t('entities.noCaptured')}</td></tr>}
               {captured.map((v) => (
                 <tr key={v.value}>
-                  <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Select ${v.value}`}
+                  <td><input type="checkbox" style={{ width: 'auto' }} aria-label={t('entities.selectOne', { name: v.value })}
                     checked={capSel.includes(v.value)}
                     onChange={() => setCapSel((s) => s.includes(v.value) ? s.filter((x) => x !== v.value) : [...s, v.value])} /></td>
-                  <td>{v.value}{v.is_canonical && <span className="badge VALIDATED" style={{ marginLeft: 6 }}>canonical</span>}</td>
+                  <td>{v.value}{v.is_canonical && <span className="badge VALIDATED" style={{ marginLeft: 6 }}>{t('entities.canonical')}</span>}</td>
                   <td>{v.count}</td>
-                  <td className="hint">{v.canonical || <span className="badge warn">no match</span>}</td>
+                  <td className="hint">{v.canonical || <span className="badge warn">{t('entities.noMatch')}</span>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <div className="toolbar" style={{ marginTop: 8 }}>
-            <span className="hint">{capSel.length} selected → re-point to</span>
-            <select aria-label="— canonical entity —" value={capTarget} onChange={(e) => setCapTarget(e.target.value)}>
-              <option value="">— canonical entity —</option>
+            <span className="hint">{t('entities.selectedRepoint', { count: capSel.length })}</span>
+            <select aria-label={t('entities.canonicalEntity')} value={capTarget} onChange={(e) => setCapTarget(e.target.value)}>
+              <option value="">{t('entities.canonicalEntity')}</option>
               {rows.map((e) => <option key={e.id} value={e.name}>{e.name}</option>)}
             </select>
-            <button disabled={capSel.length === 0 || !capTarget} onClick={repoint}>Re-point contracts</button>
+            <button disabled={capSel.length === 0 || !capTarget} onClick={repoint}>{t('entities.repoint')}</button>
           </div>
         </div>
       )}
 
       {mergeTarget && (
-        <Modal onClose={() => setMergeTarget(null)} label="Merge internal entities" style={{ maxWidth: 520 }}>
-          <h3>Merge internal entities</h3>
-          <p className="hint">
-            Choose the entity to <b>keep</b>. The others are folded into it: contracts signed
-            under them are re-pointed to the survivor, their names become aliases, and they are archived.
-          </p>
-          <label htmlFor="settings-keep-survivor">Keep (survivor)</label>
+        <Modal onClose={() => setMergeTarget(null)} label={t('entities.mergeTitle')} style={{ maxWidth: 520 }}>
+          <h3>{t('entities.mergeTitle')}</h3>
+          <p className="hint">{t('entities.mergeIntro')}</p>
+          <label htmlFor="settings-keep-survivor">{t('entities.keepSurvivor')}</label>
           <select id="settings-keep-survivor" value={mergeTarget} onChange={(e) => setMergeTarget(Number(e.target.value))}>
             {selectedEntities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
           <p style={{ marginTop: 10 }}>
-            Folding in: {selectedEntities.filter((e) => e.id !== mergeTarget).map((e) => e.name).join(', ')}
+            {t('entities.foldingIn', { names: selectedEntities.filter((e) => e.id !== mergeTarget).map((e) => e.name).join(', ') })}
           </p>
           <div className="toolbar" style={{ marginTop: 12 }}>
-            <button onClick={doMerge}>Merge</button>
-            <button className="secondary" onClick={() => setMergeTarget(null)}>Cancel</button>
+            <button onClick={doMerge}>{t('entities.merge')}</button>
+            <button className="secondary" onClick={() => setMergeTarget(null)}>{t('action.cancel')}</button>
           </div>
         </Modal>
       )}
@@ -245,15 +221,16 @@ function InternalEntitiesCard() {
 }
 
 function ModelSelect({ options, value, onChange, id }) {
+  const t = useT()
   const known = options.includes(value)
   const [custom, setCustom] = useState(value !== '' && value != null && !known)
 
   if (custom) {
     return (
       <div className="toolbar" style={{ margin: 0 }}>
-        <input id={id} value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="model id" />
+        <input id={id} value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder={t('model.idPlaceholder')} />
         <button type="button" className="secondary" onClick={() => { setCustom(false); onChange(options[0]) }}>
-          Pick from list
+          {t('model.pickFromList')}
         </button>
       </div>
     )
@@ -263,75 +240,76 @@ function ModelSelect({ options, value, onChange, id }) {
       if (e.target.value === '__custom__') { setCustom(true); onChange('') }
       else onChange(e.target.value)
     }}>
-      {!known && <option value="" disabled>— select a model —</option>}
+      {!known && <option value="" disabled>{t('model.selectModel')}</option>}
+      {/* Model ids are the provider's own names. */}
       {options.map((m) => <option key={m} value={m}>{m}</option>)}
-      <option value="__custom__">Custom / other…</option>
+      <option value="__custom__">{t('model.custom')}</option>
     </select>
   )
 }
 
 const APPROVER_ROLES = ['LEGAL', 'APPROVER', 'ADMIN', 'VALIDATOR']
-const COND_TYPES = [
-  ['always', 'Always'], ['value_gte', 'Value ≥'], ['contract_type', 'Contract type ='], ['department', 'Department id ='],
-]
+const COND_TYPES = ['always', 'value_gte', 'contract_type', 'department']
 
 // Editor for the configurable multi-stage approval workflow. Serializes to the
 // `approval_policy` JSON setting; empty = legacy legal/finance gates.
 function ApprovalWorkflowEditor({ value, onChange }) {
+  const t = useT()
   let stages = []
   try { stages = value ? JSON.parse(value) : [] } catch { stages = [] }
   if (!Array.isArray(stages)) stages = []
   const push = (next) => onChange(next.length ? JSON.stringify(next) : '')
   const update = (i, patch) => push(stages.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   const add = () => push([...stages, {
-    key: `stage${stages.length + 1}`, name: `Stage ${stages.length + 1}`,
+    key: `stage${stages.length + 1}`, name: t('approval.stageName', { n: stages.length + 1 }),
     approver_role: 'APPROVER', order: stages.length + 1, condition: { type: 'always' }, sla_days: null,
   }])
   const remove = (i) => push(stages.filter((_, j) => j !== i))
 
   return (
     <div style={{ marginTop: 14, borderTop: '1px solid var(--border, #e6ebf0)', paddingTop: 12 }}>
-      <h4 style={{ margin: '0 0 4px' }}>Approval workflow (multi-stage)</h4>
-      <p className="hint">
-        Ordered, conditional, role-based approval stages required before signature. Same order number = parallel;
-        lower order runs first. Leave empty to use the simple Legal/Finance gates above.
-      </p>
+      <h4 style={{ margin: '0 0 4px' }}>{t('approval.title')}</h4>
+      <p className="hint">{t('approval.intro')}</p>
       {stages.length > 0 && (
         <table className="grid">
-          <thead><tr><th>Stage name</th><th>Approver role</th><th>Order</th><th>Applies when</th><th>SLA days</th><th></th></tr></thead>
+          <thead><tr><th>{t('approval.colStageName')}</th><th>{t('approval.colApproverRole')}</th>
+            <th>{t('approval.colOrder')}</th><th>{t('approval.colAppliesWhen')}</th>
+            <th>{t('approval.colSlaDays')}</th><th></th></tr></thead>
           <tbody>
             {stages.map((s, i) => (
               <tr key={i}>
-                <td><input value={s.name || ''} onChange={(e) => update(i, { name: e.target.value, key: (e.target.value || `stage${i + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '_') })} /></td>
-                <td><select aria-label={`Approver role for step ${i + 1}`} value={s.approver_role || 'APPROVER'} onChange={(e) => update(i, { approver_role: e.target.value })}>
-                  {APPROVER_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</select></td>
-                <td><input type="number" min="1" style={{ maxWidth: 70 }} value={s.order ?? i + 1} onChange={(e) => update(i, { order: Number(e.target.value) })} /></td>
+                <td><input aria-label={t('approval.colStageName')} value={s.name || ''} onChange={(e) => update(i, { name: e.target.value, key: (e.target.value || `stage${i + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '_') })} /></td>
+                {/* The role sent is the server's own value. */}
+                <td><select aria-label={t('approval.roleForStep', { n: i + 1 })} value={s.approver_role || 'APPROVER'} onChange={(e) => update(i, { approver_role: e.target.value })}>
+                  {APPROVER_ROLES.map((r) => <option key={r} value={r}>{t(`role.${r}`)}</option>)}</select></td>
+                <td><input type="number" min="1" aria-label={t('approval.colOrder')} style={{ maxWidth: 70 }} value={s.order ?? i + 1} onChange={(e) => update(i, { order: Number(e.target.value) })} /></td>
                 <td><div className="toolbar" style={{ margin: 0 }}>
-                  <select aria-label={`Condition for step ${i + 1}`} value={(s.condition || {}).type || 'always'} onChange={(e) => update(i, { condition: { type: e.target.value, value: (s.condition || {}).value } })}>
-                    {COND_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  <select aria-label={t('approval.conditionForStep', { n: i + 1 })} value={(s.condition || {}).type || 'always'} onChange={(e) => update(i, { condition: { type: e.target.value, value: (s.condition || {}).value } })}>
+                    {COND_TYPES.map((c) => <option key={c} value={c}>{t(`cond.${c}`)}</option>)}
                   </select>
                   {(s.condition || {}).type && (s.condition.type !== 'always') && (
                     <input style={{ maxWidth: 120 }} value={(s.condition || {}).value ?? ''}
                       onChange={(e) => update(i, { condition: { type: s.condition.type, value: e.target.value } })}
-                      placeholder={s.condition.type === 'value_gte' ? 'amount' : s.condition.type === 'department' ? 'dept id' : 'e.g. MSA'} />
+                      placeholder={t(s.condition.type === 'value_gte' ? 'approval.amount' : s.condition.type === 'department' ? 'approval.deptId' : 'approval.typeExample')} />
                   )}
                 </div></td>
-                <td><input type="number" min="0" style={{ maxWidth: 70 }} value={s.sla_days ?? ''} onChange={(e) => update(i, { sla_days: e.target.value === '' ? null : Number(e.target.value) })} /></td>
-                <td><button className="danger" onClick={() => remove(i)}>×</button></td>
+                <td><input type="number" min="0" aria-label={t('approval.colSlaDays')} style={{ maxWidth: 70 }} value={s.sla_days ?? ''} onChange={(e) => update(i, { sla_days: e.target.value === '' ? null : Number(e.target.value) })} /></td>
+                <td><button className="danger" aria-label={t('action.delete')} onClick={() => remove(i)}>×</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       <div className="toolbar" style={{ marginTop: 8 }}>
-        <button className="secondary" onClick={add}>+ Add stage</button>
-        <span className="hint">Remember to Save settings below.</span>
+        <button className="secondary" onClick={add}>+ {t('approval.addStage')}</button>
+        <span className="hint">{t('approval.rememberSave')}</span>
       </div>
     </div>
   )
 }
 
 export default function SettingsPage() {
+  const { t, fmt } = useI18n()
   const [values, setValues] = useState(null)
   const [prompts, setPrompts] = useState([])
   const [newPrompt, setNewPrompt] = useState('')
@@ -625,14 +603,14 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <h2>Admin Settings</h2>
+      <h2>{t('settings.title')}</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       <div className="settings-tabs">
-        {SETTINGS_TABS.map(([key, label]) => (
+        {SETTINGS_TABS.map((key) => (
           <button key={key} className={`tab${tab === key ? ' active' : ''}`} onClick={() => setTab(key)}>
-            {label}
+            {t(`tab.${key}`)}
           </button>
         ))}
       </div>
@@ -641,43 +619,43 @@ export default function SettingsPage() {
       {systemStatus && (
         <div className="card">
           <div className="toolbar" style={{ margin: 0 }}>
-            <h3 style={{ margin: 0 }}>System status</h3>
+            <h3 style={{ margin: 0 }}>{t('sys.title')}</h3>
             <span className="spacer" />
             {systemStatus.ingestion && (systemStatus.ingestion.paused_all || systemStatus.ingestion.can_resume
-              ? <button className="secondary" onClick={resumeIngestion}>▶ Resume ingestion</button>
-              : <button className="danger" onClick={pauseIngestion}>⏸ Pause all ingestion</button>)}
+              ? <button className="secondary" onClick={resumeIngestion}>▶ {t('sys.resume')}</button>
+              : <button className="danger" onClick={pauseIngestion}>⏸ {t('sys.pause')}</button>)}
           </div>
-          <p className="hint">Live state of the background services and scheduled jobs.</p>
+          <p className="hint">{t('sys.intro')}</p>
           <table className="grid">
-            <thead><tr><th>Service</th><th>State</th><th>Detail</th></tr></thead>
+            <thead><tr><th>{t('sys.colService')}</th><th>{t('sys.colState')}</th><th>{t('sys.colDetail')}</th></tr></thead>
             <tbody>
               <tr>
-                <td>Local folder watcher</td>
-                <td><StatusBadge on={systemStatus.watcher.running} onText="Running" offText={systemStatus.watcher.enabled ? 'Stopped' : 'Disabled'} /></td>
+                <td>{t('sys.watcher')}</td>
+                <td><StatusBadge on={systemStatus.watcher.running} onText={t('sys.running')} offText={t(systemStatus.watcher.enabled ? 'sys.stopped' : 'sys.disabled')} /></td>
                 <td>{(systemStatus.watcher.roots || '—').split('\n').join(', ')}</td>
               </tr>
               {systemStatus.extraction && (
                 <tr>
-                  <td>AI extraction</td>
-                  <td><StatusBadge on={systemStatus.extraction.enabled} onText="Running" offText="Paused" /></td>
-                  <td>{systemStatus.extraction.queued ? `${systemStatus.extraction.queued} file(s) queued` : 'Idle'}</td>
+                  <td>{t('sys.extraction')}</td>
+                  <td><StatusBadge on={systemStatus.extraction.enabled} onText={t('sys.running')} offText={t('sys.paused')} /></td>
+                  <td>{systemStatus.extraction.queued ? t('sys.queued', { count: systemStatus.extraction.queued }) : t('sys.idle')}</td>
                 </tr>
               )}
               <tr>
-                <td>Google Drive poller</td>
-                <td><StatusBadge on={systemStatus.gdrive.running && !(systemStatus.gdrive.last_poll && !systemStatus.gdrive.last_poll.ok)} onText="Running" offText={systemStatus.gdrive.enabled ? (systemStatus.gdrive.running ? 'Failing' : 'Stopped') : 'Disabled'} /></td>
-                <td>{driveHealth(systemStatus.gdrive)}</td>
+                <td>{t('sys.drivePoller')}</td>
+                <td><StatusBadge on={systemStatus.gdrive.running && !(systemStatus.gdrive.last_poll && !systemStatus.gdrive.last_poll.ok)} onText={t('sys.running')} offText={t(systemStatus.gdrive.enabled ? (systemStatus.gdrive.running ? 'sys.failing' : 'sys.stopped') : 'sys.disabled')} /></td>
+                <td>{pollerHealth(systemStatus.gdrive, 'health.driveNotConfigured', t, fmt)}</td>
               </tr>
               <tr>
-                <td>Scheduled digest</td>
-                <td><StatusBadge on={systemStatus.digest.enabled} onText="Enabled" offText="Disabled" /></td>
-                <td>{systemStatus.digest.enabled ? `${systemStatus.digest.frequency} at ${systemStatus.digest.time}` : '—'}</td>
+                <td>{t('sys.digest')}</td>
+                <td><StatusBadge on={systemStatus.digest.enabled} onText={t('sys.enabled')} offText={t('sys.disabled')} /></td>
+                <td>{systemStatus.digest.enabled ? t('sys.digestDetail', { frequency: systemStatus.digest.frequency, time: systemStatus.digest.time }) : '—'}</td>
               </tr>
               {(systemStatus.jobs || []).map((j) => (
                 <tr key={j.id}>
                   <td>{j.label}</td>
-                  <td><span className="badge VALIDATED">Scheduled</span></td>
-                  <td>Next run: {j.next_run ? new Date(j.next_run).toLocaleString() : '—'}</td>
+                  <td><span className="badge VALIDATED">{t('sys.scheduled')}</span></td>
+                  <td>{t('sys.nextRun', { when: j.next_run ? fmt.dateTime(j.next_run) : '—' })}</td>
                 </tr>
               ))}
             </tbody>
@@ -686,35 +664,32 @@ export default function SettingsPage() {
       )}
 
       <div className="card">
-        <h3>Folder monitoring</h3>
-        <label htmlFor="settings-watched-folders-one-per">Watched folders — one per line, each monitored recursively (new subfolders included)</label>
+        <h3>{t('folders.title')}</h3>
+        <label htmlFor="settings-watched-folders-one-per">{t('folders.watched')}</label>
         <textarea id="settings-watched-folders-one-per" rows={3} value={values.watch_roots} onChange={set('watch_roots')}
           placeholder={'/data/contracts\n/mnt/shared/legal-agreements'} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-watching-enabled">Watching enabled</label>
+            <label htmlFor="settings-watching-enabled">{t('folders.watchingEnabled')}</label>
             <select id="settings-watching-enabled" value={values.watch_enabled} onChange={set('watch_enabled')}>
-              <option value="true">Enabled</option><option value="false">Disabled</option>
+              <option value="true">{t('sys.enabled')}</option><option value="false">{t('sys.disabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-file-type-filters-extensions">File-type filters (extensions)</label>
+            <label htmlFor="settings-file-type-filters-extensions">{t('folders.extensions')}</label>
             <input id="settings-file-type-filters-extensions" value={values.supported_extensions} onChange={set('supported_extensions')} />
           </div>
           <div>
-            <label htmlFor="settings-file-stability-wait-seconds">File stability wait (seconds)</label>
+            <label htmlFor="settings-file-stability-wait-seconds">{t('folders.stability')}</label>
             <input id="settings-file-stability-wait-seconds" value={values.file_stability_seconds} onChange={set('file_stability_seconds')} />
           </div>
         </div>
         <div style={{ marginTop: 10 }}>
-          <label htmlFor="settings-ai-extraction">AI extraction</label>
+          <label htmlFor="settings-ai-extraction">{t('sys.extraction')}</label>
           <select id="settings-ai-extraction" value={values.extraction_enabled} onChange={set('extraction_enabled')} style={{ maxWidth: 220 }}>
-            <option value="true">Enabled</option><option value="false">Paused (stop extraction)</option>
+            <option value="true">{t('sys.enabled')}</option><option value="false">{t('folders.extractionPaused')}</option>
           </select>
-          <p className="hint">
-            Set <b>Watching</b> to Disabled to stop monitoring folders, and <b>AI extraction</b> to Paused to
-            stop processing. Paused files stay queued and are extracted when you re-enable — nothing is lost.
-          </p>
+          <p className="hint">{t('folders.hint')}</p>
         </div>
       </div>
 
@@ -1008,7 +983,7 @@ export default function SettingsPage() {
         </p>
         {systemStatus?.mailbox && (
           <p className="hint" style={{ marginTop: 6 }}>
-            <strong>Status:</strong> {mailboxHealth(systemStatus.mailbox)}
+            <strong>{t('sys.colState')}:</strong> {pollerHealth(systemStatus.mailbox, 'health.mailboxNotConfigured', t, fmt)}
           </p>
         )}
         <div className="toolbar" style={{ marginTop: 10 }}>
@@ -1072,7 +1047,7 @@ export default function SettingsPage() {
         </p>
         {systemStatus?.gdrive && (
           <p className="hint" style={{ marginTop: 6 }}>
-            <strong>Status:</strong> {driveHealth(systemStatus.gdrive)}
+            <strong>{t('sys.colState')}:</strong> {pollerHealth(systemStatus.gdrive, 'health.driveNotConfigured', t, fmt)}
           </p>
         )}
         <div className="toolbar" style={{ marginTop: 10 }}>
