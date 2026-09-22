@@ -107,7 +107,11 @@ _ADD_COLUMNS = [
     # Multi-factor authentication (R3). Off for every existing account, so an
     # upgrade never locks anybody out; enrolment is what turns it on.
     ("users", "mfa_secret", "VARCHAR(64)"),
-    ("users", "mfa_enabled", "BOOLEAN DEFAULT 0"),
+    # DEFAULT FALSE, not DEFAULT 0. Postgres will not coerce an integer to a
+    # boolean in a DEFAULT clause, and this one statement took a production
+    # deployment down: see the savepoint comment in _run_migrations for why a
+    # single bad DDL cost all 93 of the others.
+    ("users", "mfa_enabled", "BOOLEAN DEFAULT FALSE"),
     ("users", "mfa_confirmed_at", "TIMESTAMP"),
     ("users", "mfa_last_counter", "INTEGER"),
     # Audit hash chain (R12). Rows written before this stay unhashed and the
@@ -349,6 +353,12 @@ def _run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     is_postgres = engine.dialect.name == "postgresql"
+
+    # Columns the models require and the database could not be given. Collected
+    # rather than raised on the spot, so one broken statement does not hide the
+    # rest — an operator wants the whole list, once.
+    missing: list[str] = []
+
     with engine.begin() as conn:
         for table, column, ddl in _ADD_COLUMNS:
             if table not in tables:
@@ -356,19 +366,32 @@ def _run_migrations() -> None:
             existing = {c["name"] for c in inspector.get_columns(table)}
             if column in existing:
                 continue
+            # Every statement gets its own savepoint. These used to share the
+            # outer transaction, and on Postgres one failure aborts it: each
+            # later statement then fails too, and the commit rolls back
+            # everything that had succeeded. The `except` below made that look
+            # survivable while the database in fact gained no columns at all —
+            # a deployment came up with none of these and died on the first
+            # query for one. A savepoint confines a failure to its own
+            # statement, which is what this error handling always claimed.
             try:
-                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+                with conn.begin_nested():
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
                 log.info("Migration: added %s.%s", table, column)
             except Exception:
                 log.exception("Migration failed adding %s.%s", table, column)
+                missing.append(f"{table}.{column} ({ddl})")
 
         for name, table, columns in _ADD_INDEXES:
             if table not in tables:
                 continue  # create_all will build it from the model
             try:
-                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
+                with conn.begin_nested():
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
                 log.info("Migration: ensured index %s", name)
             except Exception:
+                # Not fatal: an index is how fast a query is, not whether it
+                # answers. The application is correct without it.
                 log.exception("Migration failed creating index %s", name)
 
         if is_postgres:
@@ -376,10 +399,25 @@ def _run_migrations() -> None:
                 if table not in tables:
                     continue
                 try:
-                    conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {pg_type}"))
+                    with conn.begin_nested():
+                        conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {pg_type}"))
                     log.info("Migration: widened %s.%s to %s", table, column, pg_type)
                 except Exception:
+                    # Also not fatal: the column is there, just narrower than
+                    # the model would like, so writes that fit still work.
                     log.exception("Migration failed widening %s.%s", table, column)
+
+    # A column the models select is not optional. Booting without it means
+    # crashing on the first query that names it, with an UndefinedColumn
+    # traceback a long way from the cause — which is exactly how this was found.
+    if missing:
+        raise RuntimeError(
+            "Refusing to start — the database is missing columns the "
+            "application requires and they could not be added:\n  "
+            + "\n  ".join(missing)
+            + "\n\nThe log above has the database's own error for each. "
+            "Fix the cause, or add the columns by hand, then restart."
+        )
 
     # Full-text / substring search indexes for scale (Postgres only). Trigram GIN
     # indexes make the clause-library `ILIKE '%q%'` search and the contract
