@@ -4,6 +4,7 @@ import { useAuth } from '../../auth'
 import { confirmDialog } from '../../confirm'
 import Modal from '../../components/Modal'
 import { useT } from '../../i18n'
+import { clauseTypeLabel } from '../../authoring/clauseTypes'
 
 const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
@@ -193,7 +194,7 @@ export default function ClauseLibrary() {
               {challenged.map((c) => (
                 <tr key={c.clause_type}>
                   <td><button type="button" className="as-button" style={{ color: '#14508a' }}
-              onClick={() => setType(c.clause_type)}>{c.clause_type}</button></td>
+              onClick={() => setType(c.clause_type)}>{clauseTypeLabel(c.clause_type, t)}</button></td>
                   <td>{c.challenged}</td><td>{c.accepted}</td><td>{c.rejected}</td>
                 </tr>
               ))}
@@ -209,13 +210,16 @@ export default function ClauseLibrary() {
             <div style={{ maxHeight: '60vh', overflow: 'auto' }}>
               <button type="button" className={`as-button clause-type${type === '' ? ' active' : ''}`}
                   aria-pressed={type === ''} onClick={() => setType('')}>{t('clauses.allTypes')}</button>
-              {/* Clause type names are the taxonomy's own values, not labels. */}
+              {/* The value filtered on is the taxonomy's own name, which is
+                  what setType sends and what the server matches; only the
+                  word on the button moves. A type an administrator added
+                  themselves shows as they typed it. */}
               {taxonomy.map((kind) => {
                 const s = stats.find((x) => x.clause_type === kind)
                 return (
                   <button key={kind} type="button" className={`as-button clause-type${type === kind ? ' active' : ''}`}
                   aria-pressed={type === kind} onClick={() => setType(kind)}>
-                    {kind} <span className="hint">{s ? `${s.versions}·${s.usage}` : '0'}</span>
+                    {clauseTypeLabel(kind, t)} <span className="hint">{s ? `${s.versions}·${s.usage}` : '0'}</span>
                   </button>
                 )
               })}
@@ -249,7 +253,7 @@ export default function ClauseLibrary() {
                 <tr key={v.id}>
                   {curatedMode && <td><span className="badge">{v.curated_rank}</span></td>}
                   <td>
-                    {v.clause_type}
+                    {clauseTypeLabel(v.clause_type, t)}
                     {v.is_curated && !curatedMode && <span className="badge VALIDATED" style={{ marginLeft: 4 }}
                       title={t('clauses.curatedRank', { rank: v.curated_rank })}>{t('clauses.curatedBadge')}</span>}
                     <TierBadge tier={v.playbook_tier} />
@@ -280,7 +284,7 @@ export default function ClauseLibrary() {
             )}
             {clusters.map((c, i) => (
               <div key={i} className="card" style={{ background: '#f7fafc' }}>
-                <strong>{c.clause_type}</strong> <span className="hint">{t('clauses.keepMostUsed')}</span>
+                <strong>{clauseTypeLabel(c.clause_type, t)}</strong> <span className="hint">{t('clauses.keepMostUsed')}</span>
                 <table className="grid" style={{ marginTop: 6 }}>
                   <tbody>
                     {c.members.map((m) => (
@@ -308,7 +312,7 @@ export default function ClauseLibrary() {
             )}
             {playbook.map((g) => (
               <div key={g.clause_type} className="card" style={{ background: 'var(--surface-2, #f7fafc)' }}>
-                <strong>{g.clause_type}</strong>
+                <strong>{clauseTypeLabel(g.clause_type, t)}</strong>
                 {TIERS.map((tier) => (
                   g.tiers[tier].length > 0 && (
                     <div key={tier} style={{ marginTop: 6 }}>
@@ -334,7 +338,7 @@ export default function ClauseLibrary() {
 
       {selected && (
         <Modal onClose={() => setSelected(null)}>
-            <h3>{selected.clause_type} · {selected.label}</h3>
+            <h3>{clauseTypeLabel(selected.clause_type, t)} · <span data-i18n="data">{selected.label}</span></h3>
             <div className="toolbar" style={{ margin: '0 0 8px' }}>
               <span className={`riskbadge ${selected.risk_posture}`}>{t(`riskPosture.${selected.risk_posture}`)}</span>
               <span className={`badge ${selected.status === 'APPROVED' ? 'VALIDATED' : 'PENDING_VALIDATION'}`}>{t(`clauseStatus.${selected.status}`)}</span>

@@ -19,6 +19,7 @@ import { confirmDialog, promptDialog } from '../../confirm'
 import { useAuth } from '../../auth'
 import Modal from '../../components/Modal'
 import { useI18n } from '../../i18n'
+import { clauseTypeLabel } from '../../authoring/clauseTypes'
 
 // Custom drag payload type for dragging a clause version onto the editor.
 const CLAUSE_DND = 'application/x-cms-clause'
@@ -951,7 +952,7 @@ export default function AuthoringWorkspace() {
         <button className="secondary" onClick={openVersions}>{t('ws.history')}</button>
         <button className="secondary" onClick={() => exportDoc('docx')} title={t('ws.docxTitle')}>DOCX</button>
         <button className="secondary" onClick={() => exportDoc('pdf')} title={t('ws.pdfTitle')}>PDF</button>
-        <button className="secondary" onClick={exportTracked} title={t('ws.trackedTitle')}>DOCX (tracked)</button>
+        <button className="secondary" onClick={exportTracked} title={t('ws.trackedTitle')}>{t('ws.trackedDocx')}</button>
         <label className="btn secondary" style={{ margin: 0, cursor: finalized ? 'not-allowed' : 'pointer' }}
           title={t('ws.importRedlineTitle')}>
           {t('ws.importRedline')}
@@ -1033,7 +1034,7 @@ export default function AuthoringWorkspace() {
                    title={v.text || t('ws.dragOrInsert')}>
                 <div className="clause-dock-head">
                   <span className="grip" aria-hidden>⠿</span>
-                  <strong>{v.clause_type}</strong> <span className="hint">{v.label}</span>
+                  <strong>{clauseTypeLabel(v.clause_type, t)}</strong> <span className="hint" data-i18n="data">{v.label}</span>
                   <span className="spacer" />
                   <button className="secondary" style={{ padding: '1px 8px' }} onClick={() => insertClause({ version_id: v.id, index: cursorInsertIndex() })}>{t('ws.insertAtCursor')}</button>
                 </div>
@@ -1076,7 +1077,7 @@ export default function AuthoringWorkspace() {
               {missing.map((m) => (
                 <button key={m.clause_type} className={`missing-chip sev-${(m.severity || '').toLowerCase()}`}
                         title={m.rationale || t('ws.clickToInsert')} onClick={() => insertMissing(m)}>
-                  + {m.clause_type}
+                  + {clauseTypeLabel(m.clause_type, t)}
                 </button>
               ))}
               <span className="spacer" />
@@ -1546,7 +1547,7 @@ export default function AuthoringWorkspace() {
               <tbody>
                 {review.missing.map((m) => (
                   <tr key={m.clause_type}>
-                    <td>{m.clause_type}</td>
+                    <td>{clauseTypeLabel(m.clause_type, t)}</td>
                     <td><span className={`badge ${m.severity === 'Critical' ? 'REJECTED' : m.severity === 'Recommended' ? 'warn' : 'ARCHIVED'}`}>{t(`severity.${m.severity}`)}</span></td>
                     <td className="hint">{m.rationale}</td>
                     <td><button className="secondary" onClick={() => insertMissing(m)}>{t('ws.insert')}</button></td>
@@ -1558,7 +1559,11 @@ export default function AuthoringWorkspace() {
             {review.weak.length > 0 && (
               <>
                 <h4>{t('ws.weak')}</h4>
-                <ul>{review.weak.map((w) => <li key={w.clause_type} className="hint">{w.clause_type}: {w.note}</li>)}</ul>
+                <ul>{review.weak.map((w) => (
+                  <li key={w.clause_type} className="hint">
+                    {clauseTypeLabel(w.clause_type, t)}: <span data-i18n="data">{w.note}</span>
+                  </li>
+                ))}</ul>
               </>
             )}
             {review.inconsistencies.length > 0 && (
@@ -1596,7 +1601,7 @@ export default function AuthoringWorkspace() {
                   <tbody>
                     {deviations.deviations.map((d) => (
                       <tr key={d.clause_type}>
-                        <td>{d.clause_type}</td>
+                        <td>{clauseTypeLabel(d.clause_type, t)}</td>
                         <td><span className={`badge ${d.level === 'high' ? 'REJECTED' : d.level === 'watch' ? 'warn' : 'VALIDATED'}`}>{d.label}</span></td>
                         <td className="hint">{d.similarity != null ? `${Math.round(d.similarity * 100)}%` : '—'}</td>
                         <td className="hint">{d.note || (d.position === 'standard' ? t('ws.onPreferred') : '')}</td>
@@ -1629,7 +1634,7 @@ export default function AuthoringWorkspace() {
                 {clauseMap.clauses.map((c) => (
                   <tr key={c.index} style={!c.clause_type ? { background: 'var(--warn-bg, #fff6e5)' } : undefined}>
                     <td>{c.index + 1}</td>
-                    <td>{c.clause_type || <span className="hint">{t('ws.unrecognised')}</span>}</td>
+                    <td>{c.clause_type ? clauseTypeLabel(c.clause_type, t) : <span className="hint">{t('ws.unrecognised')}</span>}</td>
                     <td className="hint">
                       {c.matched_version_id
                         ? <>{c.matched_label} · {c.risk_posture ? t(`riskPosture.${c.risk_posture}`) : ''}{c.legal_approved ? ' ✓' : ''} <span>({Math.round((c.library_similarity || 0) * 100)}%)</span></>

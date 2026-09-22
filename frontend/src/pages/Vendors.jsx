@@ -188,7 +188,7 @@ export default function Vendors() {
           </span>
           <span className="spacer" />
           <button className="secondary" disabled={offset === 0}
-                  onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}>← Prev</button>
+                  onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}>← {t('vendors.prev')}</button>
           <button className="secondary" disabled={offset + rows.length >= total}
                   onClick={() => setOffset((o) => o + PAGE_SIZE)}>{t('vendors.next')}</button>
         </div>

@@ -121,8 +121,9 @@ like one: the filter still reads correctly and simply returns nothing, and an
 empty register reads as "no contracts match" rather than as a bug.
 
 **A fixed vocabulary the server owns gets a catalogue on this side.** Authoring
-stages, risk bands, report columns, the register's own field names and the
-clause attributes in `backend/app/services/clause_attributes.py` all arrive as
+stages, risk bands, report columns, the register's own field names, the clause
+taxonomy in `backend/app/services/clauses.py` and the clause attributes in
+`backend/app/services/clause_attributes.py` all arrive as
 English labels beside their keys. The pages ignore the label and translate the
 key — `stage.DRAFT`, `risk.high`, `field.po_number`, `attr.notice_days` — with
 a list of the keys that are known:
@@ -132,7 +133,10 @@ const attrLabel = (key) => (ATTRIBUTE_KEYS.has(key) ? t(`attr.${key}`) : key.rep
 ```
 
 The list is what makes a key the server adds later degrade into a readable
-`notice days` rather than into `attr.notice_days` on somebody's screen. Free
+`notice days` rather than into `attr.notice_days` on somebody's screen. Where
+the vocabulary is one an administrator can extend, such as the clause taxonomy,
+the fallback is the words they typed — nobody else can know what "Schedule 7
+Rebates" is called in another language. Free
 text the server composed — an error message, a leakage finding's wording — is a
 different problem and is [not translated](#backend-messages-are-not-translated).
 
@@ -188,6 +192,7 @@ database. Exempting the page instead would hide every real regression on it.
 | Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
 | A translated page's headings, column headers, field labels and bold pane titles stay translated | same | A page drifting back as it is edited. |
 | …on every tab of a tabbed page, not just the one it opens on | same | Six of Admin Settings' seven tabs reverting with the suite green. |
+| …including its buttons, not only its headings and labels | same | A toolbar, which is buttons and nothing else — the editor's had forty in English on a page that had been listed as done for weeks. |
 | The three pages opened from an email stay translated, and each keeps its switcher | same | The screens an outsider reads, which no signed-in reader would ever notice had drifted. |
 | A translated filter still sends the server's enum, not the label | same | A filter that looks right and quietly returns nothing. |
 | No key names reach the screen | same | Anything that slipped past the above. |

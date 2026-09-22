@@ -145,15 +145,26 @@ test.describe('language', () => {
     // regression this has caught in practice ("Score", "Audit history", "Two
     // factor authentication") still fails on it.
     //
-    // `label` and `strong` are in the selector as well as the headings. The
-    // validation form is ninety per cent labels, and the authoring workspace
-    // titles its panes with `strong` rather than a heading — without those two
-    // either could revert to English entirely with this still green. Adding
-    // `strong` across all the listed pages cost exactly one data marker.
+    // `label`, `strong` and `button` are in the selector as well as the
+    // headings. The validation form is ninety per cent labels, and the
+    // authoring workspace titles its panes with `strong` rather than a
+    // heading — without those two either could revert to English entirely
+    // with this still green. Adding `strong` cost exactly one data marker.
+    //
+    // `button` was added last and was the most expensive omission. The
+    // editor's whole formatting bar — forty-odd buttons and their tooltips —
+    // sat in English on a page that had been on this list for weeks, because
+    // a toolbar is buttons and nothing else, and buttons were not looked at.
+    // So did the signing-certificate panel and the session-expiry banner. A
+    // control a reader clicks is furniture exactly as a heading is.
     const scan = () => page.evaluate((names) => {
       const out = []
       const DATA = '[data-i18n="data"]'
-      for (const el of document.querySelectorAll('.main h2, .main h3, .main th, .main label, .main strong')) {
+      const SELECTOR = [
+        '.main h2', '.main h3', '.main th', '.main label', '.main strong',
+        '.main button', '.main a.btn',
+      ].join(', ')
+      for (const el of document.querySelectorAll(SELECTOR)) {
         if (el.closest(DATA)) continue          // itself data, or inside some
         const copy = el.cloneNode(true)
         copy.querySelectorAll(DATA).forEach((n) => n.remove())

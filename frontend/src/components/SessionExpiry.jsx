@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth'
+import { useT } from '../i18n'
 
 // Warn this long before the token's exp so the user can save and re-auth.
 const WARN_BEFORE_MS = 5 * 60 * 1000
@@ -31,6 +32,7 @@ function fmt(ms) {
  * instead of an abrupt redirect.
  */
 export default function SessionExpiry() {
+  const t = useT()
   const { user, logout } = useAuth()
   const [msLeft, setMsLeft] = useState(null)  // non-null => banner is visible
   const [expired, setExpired] = useState(false)
@@ -70,8 +72,8 @@ export default function SessionExpiry() {
   if (expired) {
     return (
       <div className="session-banner expired" role="alert">
-        <span>Your session has expired. Please sign in again — any unsaved changes on this page won’t be kept.</span>
-        <button onClick={logout}>Sign in again</button>
+        <span>{t('session.expired')}</span>
+        <button onClick={logout}>{t('session.signInAgain')}</button>
       </div>
     )
   }
@@ -80,10 +82,11 @@ export default function SessionExpiry() {
 
   return (
     <div className="session-banner" role="alert" aria-live="assertive">
-      <span>
-        ⚠ Your session expires in <strong>{fmt(msLeft)}</strong>. Save your work, then sign in again to continue.
-      </span>
-      <button onClick={logout}>Sign in again now</button>
+      {/* One sentence with the countdown passed in, rather than English
+          either side of a <strong>: the clause order is not the same in
+          every language. */}
+      <span>⚠ {t('session.expiringIn', { time: fmt(msLeft) })}</span>
+      <button onClick={logout}>{t('session.signInNow')}</button>
     </div>
   )
 }

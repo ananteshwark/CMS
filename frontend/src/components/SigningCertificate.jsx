@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 
 /**
  * The organisation's Digital Signature Certificate: upload it, and see whether
@@ -10,6 +11,7 @@ import { api } from '../api'
  * shows up weeks later on a contract somebody believed was executed.
  */
 export default function SigningCertificate() {
+  const { t, fmt } = useI18n()
   const [state, setState] = useState(null)
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
@@ -46,7 +48,7 @@ export default function SigningCertificate() {
         throw new Error(detail)
       }
       const res = await posted.json()
-      setMessage(`Certificate stored for ${res.common_name}.`)
+      setMessage(t('dsc.stored', { name: res.common_name }))
       setPassword('')
       if (fileRef.current) fileRef.current.value = ''
       setState(await api.get('/settings/dsc/certificate'))
@@ -57,40 +59,36 @@ export default function SigningCertificate() {
 
   return (
     <div style={{ marginTop: 12 }}>
-      <h4 style={{ marginBottom: 4 }}>Signing certificate</h4>
+      <h4 style={{ marginBottom: 4 }}>{t('dsc.title')}</h4>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       {state?.configured === false && (
-        <p className="hint">
-          No certificate is configured. Upload the organisation’s <code>.pfx</code> or{' '}
-          <code>.p12</code> file below — contracts cannot be signed until you do.
-        </p>
+        <p className="hint">{t('dsc.none')}</p>
       )}
 
       {state?.configured && state.usable === false && (
-        <div className="error">
-          The stored certificate cannot be opened: {state.problem} Upload it again.
-        </div>
+        <div className="error">{t('dsc.unusable', { problem: state.problem })}</div>
       )}
 
       {state?.usable && (
         <table className="grid" style={{ marginBottom: 10 }}>
           <tbody>
-            <tr><th style={{ width: 160 }}>Signs as</th><td>{state.common_name}</td></tr>
-            <tr><th>Issued by</th><td>{state.issuer}</td></tr>
+            {/* The certificate's own subject and issuer, as the authority
+                that issued it wrote them. */}
+            <tr><th style={{ width: 160 }}>{t('dsc.signsAs')}</th>
+              <td data-i18n="data">{state.common_name}</td></tr>
+            <tr><th>{t('dsc.issuedBy')}</th><td data-i18n="data">{state.issuer}</td></tr>
             <tr>
-              <th>Valid until</th>
+              <th>{t('dsc.validUntil')}</th>
               <td>
-                {new Date(state.valid_to).toLocaleDateString()}{' '}
+                {fmt.date(state.valid_to)}{' '}
                 {state.expired ? (
-                  <span className="badge REJECTED">
-                    Expired — signatures made with it will not verify
-                  </span>
+                  <span className="badge REJECTED">{t('dsc.expired')}</span>
                 ) : expiringSoon ? (
-                  <span className="badge warn">Expires in {state.days_remaining} days</span>
+                  <span className="badge warn">{t('dsc.expiresIn', { count: state.days_remaining })}</span>
                 ) : (
-                  <span className="hint">{state.days_remaining} days remaining</span>
+                  <span className="hint">{t('dsc.daysRemaining', { count: state.days_remaining })}</span>
                 )}
               </td>
             </tr>
@@ -100,21 +98,17 @@ export default function SigningCertificate() {
 
       <form onSubmit={upload} className="toolbar" style={{ alignItems: 'flex-end' }}>
         <div>
-          <label htmlFor="dsc-file">Certificate file</label>
+          <label htmlFor="dsc-file">{t('dsc.file')}</label>
           <input id="dsc-file" type="file" ref={fileRef} accept=".pfx,.p12" />
         </div>
         <div>
-          <label htmlFor="dsc-password">Passphrase</label>
+          <label htmlFor="dsc-password">{t('dsc.passphrase')}</label>
           <input id="dsc-password" type="password" value={password}
                  onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
         </div>
-        <button disabled={busy}>Upload certificate</button>
+        <button disabled={busy}>{t('dsc.upload')}</button>
       </form>
-      <p className="hint">
-        Checked with the passphrase before it is stored, so a wrong password is caught
-        now rather than when somebody tries to execute a contract. Kept server-side and
-        never sent back to the browser.
-      </p>
+      <p className="hint">{t('dsc.hint')}</p>
     </div>
   )
 }
