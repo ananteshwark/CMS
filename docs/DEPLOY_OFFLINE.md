@@ -59,6 +59,43 @@ sudo rsync -a --delete cms-offline/frontend/dist/ /opt/cms/app/frontend/dist/
 sudo chown -R cms:cms /opt/cms/app
 ```
 
+## When a deploy fails
+
+`deploy.sh` checks what it can before it touches anything: it resolves the
+virtualenv, makes sure a `JWT_SECRET` exists, and then imports the **new
+release's** `app.config` against this box's `.env`. That runs the release's own
+validation, so the check cannot drift from the rules it is checking. A
+configuration the release will not accept stops the deploy with the app's own
+message and **nothing copied**:
+
+```
+!! this release will not start with the configuration on this box:
+
+   RuntimeError: Refusing to start — insecure configuration:
+     - APP_BASE_URL is still the development default (http://localhost:5173). …
+
+   Nothing has been changed. Fix /opt/cms/app/backend/.env and run this again.
+```
+
+If the backend does not answer `/api/health` after the restart, the script
+prints the journal itself rather than naming the command, then rolls back.
+
+**Migrations run on boot**, and on a large register a new index takes minutes —
+which looks exactly like a crash to a fixed timeout. The wait is 40 seconds by
+default; raise it for a big upgrade:
+
+```bash
+HEALTH_TIMEOUT=600 sudo -E bash deploy.sh cms-offline-<commit>.tar.gz
+```
+
+(`sudo -E` so the variable survives into the script.)
+
+**If the rollback also fails**, the script says so and says what it means: the
+previous release was running on this box until minutes ago, so if it will not
+start now the fault is very likely not in the code. Look at the database schema,
+the `.env`, or the installed dependencies — a rollback restores files, and it
+does not undo a migration.
+
 ## 2. Restart the backend (this runs the additive migrations on boot)
 
 ```bash

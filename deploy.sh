@@ -14,6 +14,12 @@ set -euo pipefail
 TARBALL="${1:?usage: sudo bash deploy.sh <cms-offline-*.tar.gz> [app_dir] [backend_port]}"
 APP="${2:-/opt/cms/app}"
 PORT="${3:-8000}"
+# How long to give the backend to answer /api/health after a restart. Migrations
+# run on boot, and on a large register a new index can take minutes — a slow
+# migration should not look identical to a crash and trigger a rollback of a
+# release that was going to come up fine. Raise it for a big upgrade:
+#   HEALTH_TIMEOUT=600 sudo -E bash deploy.sh <tarball>
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-40}"
 STAMP="$(date +%Y-%m-%d-%H%M)"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -36,10 +42,85 @@ if [ -n "$NEW_COMMIT" ] && [ "$NEW_COMMIT" = "$OLD_COMMIT" ]; then
   echo "   note: same commit as the running release — this is a redeploy, not an upgrade"
 fi
 
+# ---- Preconditions -------------------------------------------------------
+# Everything below this point modifies the running install. Everything above it
+# is reversible by walking away. So the checks that can be made without touching
+# anything are made here, first.
+VENV="$APP/backend/venv"
+[ -d "$VENV" ] || VENV="$APP/venv"
+ENV_FILE="$APP/backend/.env"
+
+# The app refuses to start without JWT_SECRET (see backend/app/config.py). A
+# first deploy onto a fresh box would otherwise fail the health check with no
+# obvious cause, so generate one here — and never touch an existing value,
+# because rewriting it would sign every user out. Done before the configuration
+# check below, so that check does not report a secret this script is about to
+# create.
+if [ -f "$ENV_FILE" ] && grep -qE '^JWT_SECRET=.+' "$ENV_FILE"; then
+  echo ">> JWT_SECRET already configured — leaving it alone"
+else
+  echo ">> generating a JWT_SECRET into $ENV_FILE"
+  SECRET="$(openssl rand -hex 32)"
+  touch "$ENV_FILE"
+  if grep -qE '^JWT_SECRET=' "$ENV_FILE"; then
+    sed -i "s|^JWT_SECRET=.*|JWT_SECRET=${SECRET}|" "$ENV_FILE"
+  else
+    printf '\nJWT_SECRET=%s\n' "$SECRET" >> "$ENV_FILE"
+  fi
+  chown cms:cms "$ENV_FILE" 2>/dev/null || true
+  chmod 600 "$ENV_FILE"
+fi
+
+# Will the new release accept this box's configuration? Asked by importing the
+# new app.config under the existing virtualenv, with the real .env: that runs
+# the release's own validate(), so this check cannot drift from the rules it is
+# checking, and it gains any new requirement the release introduces for free.
+#
+# The .env is copied into the staged tree because config.py calls load_dotenv(),
+# which reads from the working directory. $SRC is a mktemp directory the trap
+# removes, so the copy does not outlive the run.
+if [ -x "$VENV/bin/python" ] && [ -f "$ENV_FILE" ]; then
+  echo ">> checking the configuration this release will run under"
+  cp "$ENV_FILE" "$SRC/backend/.env"
+  if ( cd "$SRC/backend" && "$VENV/bin/python" -c "import app.config" ) 2>"$STAGE/config.err"; then
+    echo "   OK   $ENV_FILE satisfies this release"
+  elif grep -q "Refusing to start" "$STAGE/config.err"; then
+    # A configuration fault, stated by the app in its own words. Reported now,
+    # with nothing copied and the running service untouched — rather than after
+    # a backup, a full rsync, a dependency install, a restart that fails and a
+    # rollback, which is how this used to surface.
+    echo "!! this release will not start with the configuration on this box:"
+    echo
+    sed -n '/Refusing to start/,$p' "$STAGE/config.err" | sed 's/^/   /'
+    echo
+    echo "   Nothing has been changed. Fix $ENV_FILE and run this again."
+    exit 5
+  else
+    # Anything else — an import error under an older virtualenv, say — is not a
+    # verdict on the configuration. The dependency install below may well fix
+    # it, so this is a note rather than a refusal.
+    echo "   note: could not check the configuration (the dependency install below may resolve this)"
+    sed -n '$p' "$STAGE/config.err" | sed 's/^/   /'
+  fi
+fi
+
 echo ">> backing up current backend + dist to $APP.bak.$STAMP"
 mkdir -p "$APP.bak.$STAMP/frontend"
 [ -d "$APP/backend" ]        && cp -a "$APP/backend"        "$APP.bak.$STAMP/"          || true
 [ -d "$APP/frontend/dist" ]  && cp -a "$APP/frontend/dist"  "$APP.bak.$STAMP/frontend/" || true
+
+# What the service said as it died. The old script printed the journalctl
+# command instead of its output, which means the one thing needed to diagnose a
+# failed deploy was one more round trip away — and on a box being watched over
+# somebody\'s shoulder, it is the round trip that does not happen.
+show_journal() {
+  echo
+  echo "---- last ${1:-40} lines from cms-backend ----------------------------------"
+  journalctl -u cms-backend -n "${1:-40}" --no-pager 2>/dev/null \
+    || echo "   (journalctl unavailable — try: journalctl -u cms-backend -n 60)"
+  echo "---------------------------------------------------------------------------"
+  echo
+}
 
 # Put the previous release back and restart. Called on any failure after the
 # new code is in place — the old script left the box broken and printed where
@@ -67,7 +148,7 @@ rollback() {
     rsync -a --delete "$APP.bak.$STAMP/frontend/dist/" "$APP/frontend/dist/"
   chown -R cms:cms "$APP" 2>/dev/null || true
   systemctl restart cms-backend
-  for _i in $(seq 1 40); do
+  for _i in $(seq 1 "$HEALTH_TIMEOUT"); do
     if curl -fsS "http://localhost:${PORT}/api/health" >/dev/null 2>&1; then
       nginx -s reload 2>/dev/null || systemctl reload nginx || true
       echo "!! rolled back and healthy. The failed release is NOT deployed."
@@ -76,8 +157,17 @@ rollback() {
     sleep 1
   done
   echo "!!!! ROLLBACK FAILED — the service is down."
-  echo "     journalctl -u cms-backend -n 60"
-  echo "     the previous release is still at $APP.bak.$STAMP"
+  # Both releases refusing to start is itself the diagnosis, and it is worth
+  # saying out loud: the previous release ran on this box until minutes ago, so
+  # if it will not start now, what changed is not the code. A schema the new
+  # release migrated, a configuration edit, a dependency the install replaced —
+  # those are where to look, and a rollback cannot undo any of them.
+  echo "     The previous release will not start either. It was running until"
+  echo "     this deploy, so the fault is very likely NOT in the code: look at"
+  echo "     the database schema, $ENV_FILE, or the installed dependencies."
+  echo "     A rollback restores files; it does not undo a migration."
+  echo "     The previous release is still at $APP.bak.$STAMP"
+  show_journal 60
   return 1
 }
 
@@ -108,8 +198,6 @@ chown -R cms:cms "$APP" 2>/dev/null || true
 # runtime, and an optional provider that was never installed looked like a
 # broken API key. Install from the lockfile so the box runs the versions the
 # release was tested against.
-VENV="$APP/backend/venv"
-[ -d "$VENV" ] || VENV="$APP/venv"
 if [ -x "$VENV/bin/pip" ]; then
   REQ="$APP/backend/requirements.lock.txt"
   [ -f "$REQ" ] || REQ="$APP/backend/requirements.txt"
@@ -139,39 +227,21 @@ else
   echo "   the service may fail to start if this release added a dependency"
 fi
 
-# ---- Secrets -------------------------------------------------------------
-# The app refuses to start without JWT_SECRET (see backend/app/config.py). A
-# first deploy onto a fresh box would otherwise fail the health check with no
-# obvious cause, so generate one here — and never touch an existing value,
-# because rewriting it would sign every user out.
-ENV_FILE="$APP/backend/.env"
-if [ -f "$ENV_FILE" ] && grep -qE '^JWT_SECRET=.+' "$ENV_FILE"; then
-  echo ">> JWT_SECRET already configured — leaving it alone"
-else
-  echo ">> generating a JWT_SECRET into $ENV_FILE"
-  SECRET="$(openssl rand -hex 32)"
-  touch "$ENV_FILE"
-  if grep -qE '^JWT_SECRET=' "$ENV_FILE"; then
-    sed -i "s|^JWT_SECRET=.*|JWT_SECRET=${SECRET}|" "$ENV_FILE"
-  else
-    printf '\nJWT_SECRET=%s\n' "$SECRET" >> "$ENV_FILE"
-  fi
-  chown cms:cms "$ENV_FILE" 2>/dev/null || true
-  chmod 600 "$ENV_FILE"
-fi
-
 echo ">> restarting cms-backend (runs additive migrations on boot)"
 systemctl restart cms-backend
 
-echo ">> waiting for the backend to become healthy (migrations run on boot)…"
+echo ">> waiting up to ${HEALTH_TIMEOUT}s for the backend to become healthy (migrations run on boot)…"
 up=0
-for i in $(seq 1 40); do            # up to ~40s
+for i in $(seq 1 "$HEALTH_TIMEOUT"); do
   if curl -fsS "http://localhost:${PORT}/api/health" >/dev/null 2>&1; then up=1; break; fi
   sleep 1
 done
 if [ "$up" != 1 ]; then
-  echo "!! backend did not become healthy in time — check: journalctl -u cms-backend -n 40"
-  echo "   a 'Refusing to start — insecure configuration' line means $ENV_FILE is incomplete"
+  echo "!! backend did not become healthy within ${HEALTH_TIMEOUT}s."
+  echo "   'Refusing to start' names a configuration or schema problem in $ENV_FILE"
+  echo "   or the database. A long 'Migration:' run instead means it needs longer:"
+  echo "   re-run with  HEALTH_TIMEOUT=600 sudo -E bash deploy.sh $(basename "$TARBALL")"
+  show_journal 40
   rollback || exit 4
   exit 2
 fi
@@ -195,7 +265,9 @@ if [ "$fail" != 0 ]; then
 fi
 
 echo ">> checking the served frontend bundle"
-ASSET="$(curl -fsS http://localhost/ | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)"
+# stderr silenced: nginx not answering here is reported by the WARN below, and
+# a raw curl error above it reads as a failure in a deploy that succeeded.
+ASSET="$(curl -fsS http://localhost/ 2>/dev/null | grep -oE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)"
 if [ -n "$ASSET" ] && curl -fsS "http://localhost/$ASSET" | grep -q "Compact to 5"; then
   echo "   OK   served frontend is current"
 else
