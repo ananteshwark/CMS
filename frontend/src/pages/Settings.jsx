@@ -1484,115 +1484,118 @@ export default function SettingsPage() {
 
       {tab === 'workflow' && (<>
       <div className="card">
-        <h3>Validation &amp; renewals</h3>
+        <h3>{t('val.title')}</h3>
         <p className="hint" style={{ marginTop: 0 }}>
-          Expiry reminder delivery — when they run and which contracts they cover — is on the{' '}
-          <button className="linklike" onClick={() => setTab('notifications')}>Notifications</button> tab.
+          {t('val.remindersElsewhere')}{' '}
+          <button className="linklike" onClick={() => setTab('notifications')}>
+            {t('val.goToNotifications')}
+          </button>
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-low-confidence-highlight-threshold">Low-confidence highlight threshold (0–1)</label>
+            <label htmlFor="settings-low-confidence-highlight-threshold">{t('val.threshold')}</label>
             <input id="settings-low-confidence-highlight-threshold" value={values.confidence_threshold} onChange={set('confidence_threshold')} />
           </div>
           <div>
-            <label htmlFor="settings-rule-mapping-changes-apply">Rule mapping changes apply to</label>
+            <label htmlFor="settings-rule-mapping-changes-apply">{t('val.ruleScope')}</label>
+            {/* The scope sent is the server's own value. */}
             <select id="settings-rule-mapping-changes-apply" value={values.rule_change_scope} onChange={set('rule_change_scope')}>
-              <option value="existing_and_new">Existing and new contracts</option>
-              <option value="new_only">New contracts only</option>
+              <option value="existing_and_new">{t('val.existingAndNew')}</option>
+              <option value="new_only">{t('val.newOnly')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-auto-draft-renewals">Auto-draft renewals</label>
+            <label htmlFor="settings-auto-draft-renewals">{t('val.autoDraft')}</label>
             <select id="settings-auto-draft-renewals" value={values.auto_renewal_enabled} onChange={set('auto_renewal_enabled')}>
-              <option value="false">Off</option>
-              <option value="true">On</option>
+              <option value="false">{t('sso.off')}</option>
+              <option value="true">{t('sso.on')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-this-many-days-before">…this many days before expiry</label>
+            <label htmlFor="settings-this-many-days-before">{t('val.leadDays')}</label>
             <input id="settings-this-many-days-before" type="number" value={values.auto_renewal_lead_days} onChange={set('auto_renewal_lead_days')}
               disabled={values.auto_renewal_enabled !== 'true'} />
           </div>
         </div>
-        <p className="hint">When on, the daily job queues a renewal draft for each validated, active contract expiring within the lead window (deduped — no stacking).</p>
-        <div style={{ marginTop: 12 }}><button onClick={saveSettings}>Save settings</button></div>
+        <p className="hint">{t('val.autoDraftHint')}</p>
+        <div style={{ marginTop: 12 }}><button onClick={saveSettings}>{t('approval.saveSettings')}</button></div>
       </div>
 
       <div className="card">
-        <h3>Contract types &amp; tags</h3>
-        <label htmlFor="settings-contract-type-vocabulary-comma">Contract-type vocabulary (comma- or newline-separated) — suggested in the type dropdowns</label>
+        <h3>{t('types.title')}</h3>
+        <label htmlFor="settings-contract-type-vocabulary-comma">{t('types.vocabulary')}</label>
         <textarea id="settings-contract-type-vocabulary-comma" rows={2} value={values.contract_types} onChange={set('contract_types')}
           placeholder="NDA, MSA, SOW, Service Agreement, Purchase Order, Lease" />
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save contract types</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('types.save')}</button></div>
 
-        <h4 style={{ marginTop: 18, marginBottom: 6 }}>Tags</h4>
-        <p className="hint">Tags are free-form labels for organizing and filtering contracts. Deleting a tag removes it from all contracts.</p>
+        <h4 style={{ marginTop: 18, marginBottom: 6 }}>{t('types.tags')}</h4>
+        <p className="hint">{t('types.tagsHint')}</p>
         <table className="grid">
-          <thead><tr><th>Tag</th><th>Color</th><th>In use</th><th></th></tr></thead>
+          <thead><tr><th>{t('types.colTag')}</th><th>{t('types.colColor')}</th><th>{t('types.colInUse')}</th><th></th></tr></thead>
           <tbody>
-            {tags.map((t) => (
-              <tr key={t.id}>
-                <td><span className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span></td>
-                <td>{t.color || '—'}</td>
-                <td>{t.contract_count}</td>
-                <td><button className="danger" onClick={() => deleteTag(t)}>Delete</button></td>
+            {tags.map((tag) => (
+              <tr key={tag.id}>
+                <td><span className="tag-chip" style={tag.color ? { borderColor: tag.color, color: tag.color } : undefined}>{tag.name}</span></td>
+                <td>{tag.color || t('common.none')}</td>
+                <td>{tag.contract_count}</td>
+                <td><button className="danger" onClick={() => deleteTag(tag)}>{t('action.delete')}</button></td>
               </tr>
             ))}
-            {tags.length === 0 && <tr><td colSpan={4} className="hint">No tags yet.</td></tr>}
+            {tags.length === 0 && <tr><td colSpan={4} className="hint">{t('types.noTags')}</td></tr>}
           </tbody>
         </table>
         <div className="toolbar" style={{ marginTop: 10 }}>
-          <input placeholder="New tag name" value={newTag.name} onChange={(e) => setNewTag({ ...newTag, name: e.target.value })} />
-          <input placeholder="Color (optional, e.g. #c0392b)" value={newTag.color} onChange={(e) => setNewTag({ ...newTag, color: e.target.value })} />
-          <button disabled={!newTag.name.trim()} onClick={createTag}>Add tag</button>
+          <input placeholder={t('types.newTagName')} value={newTag.name} onChange={(e) => setNewTag({ ...newTag, name: e.target.value })} />
+          <input placeholder={t('types.newTagColor')} value={newTag.color} onChange={(e) => setNewTag({ ...newTag, color: e.target.value })} />
+          <button disabled={!newTag.name.trim()} onClick={createTag}>{t('types.addTag')}</button>
         </div>
       </div>
 
       <div className="card">
-        <h3>Master data — currencies &amp; business units</h3>
-        <p className="hint">These populate the Currency and Business Unit (BU) pickers on the validation and authoring forms.</p>
+        <h3>{t('master.title')}</h3>
+        <p className="hint">{t('master.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
           <div>
-            <span className="field-label" id="master-currencies-label">Currencies</span>
+            <span className="field-label" id="master-currencies-label">{t('master.currencies')}</span>
             <div role="group" aria-labelledby="master-currencies-label" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
               {masterLists.currencies.map((c) => (
                 <span key={c} className="tag-chip">
                   {c}
-                  <button className="secondary" title="Remove" style={{ padding: '0 6px', marginLeft: 6 }}
+                  <button className="secondary" title={t('access.remove')} style={{ padding: '0 6px', marginLeft: 6 }}
                     onClick={() => saveMasterLists({ ...masterLists, currencies: masterLists.currencies.filter((x) => x !== c) })}>×</button>
                 </span>
               ))}
-              {masterLists.currencies.length === 0 && <span className="hint">None yet.</span>}
+              {masterLists.currencies.length === 0 && <span className="hint">{t('master.noneYet')}</span>}
             </div>
             <div className="toolbar" style={{ margin: 0 }}>
-              <input placeholder="e.g. JPY" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)}
+              <input placeholder={t('master.currencyExample')} value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') addCurrency() }} style={{ maxWidth: 120 }} />
-              <button className="secondary" onClick={addCurrency}>Add currency</button>
+              <button className="secondary" onClick={addCurrency}>{t('master.addCurrency')}</button>
             </div>
           </div>
           <div>
-            <span className="field-label" id="master-bus-label">Business units (BU)</span>
+            <span className="field-label" id="master-bus-label">{t('master.businessUnits')}</span>
             <div role="group" aria-labelledby="master-bus-label" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '4px 0 8px' }}>
               {masterLists.business_units.map((b) => (
                 <span key={b} className="tag-chip">
                   {b}
-                  <button className="secondary" title="Remove" style={{ padding: '0 6px', marginLeft: 6 }}
+                  <button className="secondary" title={t('access.remove')} style={{ padding: '0 6px', marginLeft: 6 }}
                     onClick={() => saveMasterLists({ ...masterLists, business_units: masterLists.business_units.filter((x) => x !== b) })}>×</button>
                 </span>
               ))}
-              {masterLists.business_units.length === 0 && <span className="hint">None yet.</span>}
+              {masterLists.business_units.length === 0 && <span className="hint">{t('master.noneYet')}</span>}
             </div>
             <div className="toolbar" style={{ margin: 0 }}>
-              <input placeholder="e.g. North America" value={newBU} onChange={(e) => setNewBU(e.target.value)}
+              <input placeholder={t('master.buExample')} value={newBU} onChange={(e) => setNewBU(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') addBU() }} />
-              <button className="secondary" onClick={addBU}>Add business unit</button>
+              <button className="secondary" onClick={addBU}>{t('master.addBU')}</button>
             </div>
           </div>
         </div>
       </div>
 
       <div className="card">
-        <h3>Letterheads</h3>
+        <h3>{t('master.letterheads')}</h3>
         <LetterheadSettings businessUnits={masterLists.business_units}
           onSaved={setMessage} onError={setError} />
       </div>
