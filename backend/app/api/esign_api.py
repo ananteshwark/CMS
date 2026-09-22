@@ -368,20 +368,27 @@ def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = D
     if payload.status not in ("APPROVED", "REJECTED"):
         raise HTTPException(400, "status must be APPROVED or REJECTED")
     from ..models import UserRole
-    from ..auth import user_roles
     draft0 = db.get(ContractDraft, appr.draft_id)
     # Find this gate's stage in the (policy or legacy) approval workflow to get its
     # required approver role and whether it's active yet under sequential ordering.
     stage = next((s for s in _approvals_state(db, draft0)["required"] if s["gate"] == appr.gate), None) if draft0 else None
     role_name = (stage or {}).get("approver_role", "APPROVER")
     allowed = {UserRole.ADMIN, UserRole.SUPER_ADMIN, _stage_role(role_name)}
-    if user_roles(user).isdisjoint(allowed):
+    # Roles held outright, plus any lent by somebody away (services/delegation).
+    # `borrowed` says which of them are cover, so the decision can record on
+    # whose authority it was taken — an audit trail that cannot answer that is
+    # not an audit trail.
+    from ..services.delegation import effective_roles
+    held, borrowed = effective_roles(db, user)
+    if held.isdisjoint(allowed):
         raise HTTPException(403, f"The “{(stage or {}).get('name', appr.gate)}” approval must be "
                                  f"decided by {role_name.title()} (or an admin).")
+    on_behalf_of = next((borrowed[r] for r in allowed if r in borrowed), None)
     if payload.status == "APPROVED" and stage is not None and not stage.get("active", True):
         raise HTTPException(409, "An earlier approval stage is still pending — approve those first.")
     appr.status = ApprovalStatus(payload.status)
     appr.approver_id = user.id
+    appr.decided_on_behalf_of_id = on_behalf_of
     appr.reason = payload.reason
     appr.decided_at = utcnow()
     draft = db.get(ContractDraft, appr.draft_id)
@@ -393,7 +400,8 @@ def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = D
         if state["satisfied"] and draft.status in (DraftStatus.NEGOTIATION, DraftStatus.INTERNAL_REVIEW, DraftStatus.DRAFT):
             draft.status = DraftStatus.INTERNAL_APPROVED
     log_action(db, "contract_draft", appr.draft_id, "DECIDE_APPROVAL", user_id=user.id,
-               field=appr.gate, new_value=payload.status)
+               field=appr.gate,
+               new_value=payload.status + (f" (on behalf of #{on_behalf_of})" if on_behalf_of else ""))
     db.commit()
     return {"approval_id": appr.id, "status": appr.status.value}
 

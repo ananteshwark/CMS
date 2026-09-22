@@ -1600,6 +1600,35 @@ class AiRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class ApprovalDelegation(Base):
+    """Cover for one approver while they are away.
+
+    Approval gates are decided by *role*, so an organisation with two people in
+    Legal already has cover — either can answer. The gap this closes is the
+    common one of exactly one holder per role: that person goes on leave and
+    every draft stops at their gate until they come back.
+
+    Granting them a second role permanently would be the easy fix and the wrong
+    one — the cover outlives the absence, and nothing afterwards records that a
+    decision was taken by a stand-in. A delegation is dated, revocable, and
+    named in the audit trail of every decision made under it.
+    """
+    __tablename__ = "approval_delegations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Whose authority is being lent, and to whom.
+    delegator_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    delegate_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Ending it early is a revoke, not a delete: the decisions taken under it
+    # are still explained by it, and a deleted row leaves them unexplained.
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ApprovalToken(Base):
     """A single-use, no-login token letting a named approver decide an approval
     gate straight from the notification email (H4). Scoped to exactly one draft

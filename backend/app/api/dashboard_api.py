@@ -316,11 +316,13 @@ def approvals_mine(db: Session = Depends(get_db), user: User = Depends(get_curre
     nobody can action teaches its reader to ignore it.
     """
     from ..api.esign_api import _approvals_state, _stage_role
-    from ..auth import user_roles
     from ..models import Approval, ApprovalStatus, ContractDraft, UserRole
     from ..services.approval_sla import is_overdue
 
-    mine = user_roles(user)
+    # Including roles lent by somebody who is away: a stand-in who cannot see
+    # the queue has been given the authority and not the work.
+    from ..services.delegation import effective_roles
+    mine, _borrowed = effective_roles(db, user)
     is_admin = bool(mine & {UserRole.ADMIN, UserRole.SUPER_ADMIN})
 
     rows = []

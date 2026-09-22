@@ -30,6 +30,7 @@ from .api import (
     directory_api,
     rehearsal_api,
     fx_api,
+    delegations_api,
     esign_api,
     internal_entities_api,
     departments_api,
@@ -294,6 +295,9 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (contract_action_api.router, "contracts"),
     (vendor_api.router, "vendors"),
     (esign_api.router, "signatures"),
+    # No page guard: this is somebody arranging their own absence, and the
+    # person who most needs it is the one about to stop being here.
+    (delegations_api.router, None),
     (internal_entities_api.router, None),
     (requests_api.router, "requests"),
     (tasks_api.router, "tasks"),
