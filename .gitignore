@@ -17,9 +17,13 @@ frontend/dist/
 .vscode/
 .idea/
 
-# Offline deploy tarballs (build artifacts, never committed)
+# Offline deploy tarballs and anything written beside them (build artifacts,
+# never committed): the .sha256 package-offline.sh writes, and the .part-NN
+# pieces a `split` produces when the whole file is too big to move in one go.
+# A release is rebuilt from its commit — `bash package-offline.sh <commit>` —
+# and is never restored from git, which is why none of this belongs here.
 cms-offline-*.tar.gz
-cms-offline-*.tar.gz.sha256
+cms-offline-*.tar.gz.*
 # Office.js for the Word add-in: Microsoft's, fetched at build time by
 # backend/scripts/fetch_office_js.py. Not committed — it is released on their
 # schedule, and a vendored copy in git goes stale silently.
