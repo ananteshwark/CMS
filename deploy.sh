@@ -113,9 +113,25 @@ VENV="$APP/backend/venv"
 if [ -x "$VENV/bin/pip" ]; then
   REQ="$APP/backend/requirements.lock.txt"
   [ -f "$REQ" ] || REQ="$APP/backend/requirements.txt"
-  echo ">> installing Python dependencies from $(basename "$REQ")"
-  "$VENV/bin/pip" install --quiet --no-input --disable-pip-version-check -r "$REQ" || {
+  # An air-gapped box has no package index. Installing straight from the
+  # lockfile therefore only works while every pin is already satisfied — and
+  # fails the first time a release adds or bumps a dependency, which is the
+  # exact case this install step was added for. package-offline.sh ships the
+  # wheels alongside the code; when they are there, install from them and from
+  # nothing else, so the deploy can neither reach out nor silently resolve a
+  # version that was never tested.
+  WHEELHOUSE="$APP/backend/wheelhouse"
+  if [ -d "$WHEELHOUSE" ] && [ -n "$(ls -A "$WHEELHOUSE" 2>/dev/null)" ]; then
+    echo ">> installing Python dependencies from the bundled wheelhouse"
+    PIP_SOURCE=(--no-index --find-links "$WHEELHOUSE")
+  else
+    echo ">> installing Python dependencies from $(basename "$REQ") (no wheelhouse in this release)"
+    PIP_SOURCE=()
+  fi
+  "$VENV/bin/pip" install --quiet --no-input --disable-pip-version-check \
+      "${PIP_SOURCE[@]}" -r "$REQ" || {
     echo "!! dependency install failed — not restarting; the running service is untouched"
+    [ -d "$WHEELHOUSE" ] || echo "   this release carries no wheelhouse; on an air-gapped box, build it with package-offline.sh"
     exit 3
   }
 else

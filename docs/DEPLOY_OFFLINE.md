@@ -4,7 +4,33 @@ If new features aren't visible after a release, the running app is almost always
 a **stale deployment**: the old frontend bundle is still being served and/or the
 backend wasn't restarted (so its new columns/endpoints aren't live). Both halves
 must be updated. The tarball (`cms-offline-<commit>.tar.gz`) contains everything:
-`git archive` of the source + prebuilt `frontend/dist` + `frontend/node_modules`.
+`git archive` of the source, the prebuilt `frontend/dist`, and every Python
+dependency as a wheel under `backend/wheelhouse/`.
+
+## Building the tarball
+
+On a machine **with** network access, from a clean checkout:
+
+```bash
+bash package-offline.sh                       # HEAD
+bash package-offline.sh v1.4.0                # or any commit-ish
+bash package-offline.sh --with-node-modules   # only to rebuild on the box (+203 MB)
+```
+
+It writes `cms-offline-<short-commit>.tar.gz` and a `.sha256` beside it, then
+checks the archive has the shape `deploy.sh` expects before it tells you it
+worked. Copy **both** files to the box and verify with `sha256sum -c` before
+deploying — on an air-gapped transfer the USB stick is the weakest link.
+
+The build refuses a dirty working tree. A release is identified by its commit,
+and `git archive` stamps that commit into `backend/app/_build_stamp.py`; a
+tarball built from uncommitted work claims to be something it is not, and that
+claim is what `deploy.sh` prints and what the audit log records. `--dirty`
+overrides it if you know why you want that.
+
+The wheels are built for the packaging machine's platform — linux x86_64,
+CPython 3.11 at the time of writing, and the manifest records it. Package on
+the same platform the box runs, or the install will refuse them.
 
 ## 0. Which half is stale? (30-second check on the server)
 
