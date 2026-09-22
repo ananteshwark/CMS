@@ -66,13 +66,21 @@ test.describe('language', () => {
     await page.locator('#locale-switcher').selectOption('hi')
     const latin = await page.evaluate(() => {
       const out = []
+      const DATA = '[data-i18n="data"]'
       const parts = [
         ...document.querySelectorAll('.sidebar h1, .sidebar nav a, .userbox button, .userbox a'),
       ]
       for (const el of parts) {
+        if (el.closest(DATA)) continue
+        // A deployment that has set its own name puts it in the sidebar
+        // heading, and it is a name rather than untranslated English — "Acme
+        // Contracts" is Acme Contracts in Hindi. It carries the same marker
+        // the furniture check honours, and is cut out here the same way.
+        const copy = el.cloneNode(true)
+        copy.querySelectorAll(DATA).forEach((n) => n.remove())
         // Two or more Latin letters in a row is a word, not a glyph or a
         // digit. Emoji and arrows are the same in every language.
-        const words = (el.textContent || '').match(/[A-Za-z]{2,}/g)
+        const words = (copy.textContent || '').match(/[A-Za-z]{2,}/g)
         if (words) out.push(`${el.tagName.toLowerCase()}: ${words.join(' ')}`)
       }
       return out

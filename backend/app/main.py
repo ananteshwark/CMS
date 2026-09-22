@@ -4,14 +4,15 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
 from .auth import require_admin, require_page
 
 from . import runtime
 from .config import settings
-from .database import SessionLocal, engine
+from .database import SessionLocal, engine, get_db
 from .models import PromptTemplate
 from .api import (
     ai_governance_api,
@@ -340,6 +341,40 @@ def version():
     from .services.version import get_version
 
     return get_version()
+
+
+@app.get("/api/branding")
+def branding(db: Session = Depends(get_db)):
+    """The deployment's own name and whether it has a logo — public.
+
+    Public because the sign-in page is the first thing anybody sees, and a
+    brand that only appeared after authentication would be missing from the one
+    screen that most needs to say whose system this is. Nothing here is a
+    secret: it is the name and mark an organisation puts on its own front door.
+    """
+    from .services.branding import brand
+
+    return brand(db)
+
+
+@app.get("/api/branding/logo")
+def branding_logo(which: str = "logo", db: Session = Depends(get_db)):
+    """The logo, or its square favicon rendition — public, for the same reason.
+
+    Cached hard and busted by the ``v`` the caller appends from /api/branding:
+    the URL is otherwise identical across a replacement, and a logo that only
+    changes after a browser decides to re-check reads as the upload not having
+    worked.
+    """
+    from fastapi import Response
+
+    from .services.branding import image_bytes
+
+    data = image_bytes(db, "favicon" if which == "favicon" else "logo")
+    if not data:
+        raise HTTPException(404, "No logo is configured.")
+    return Response(content=data, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/api/metrics")

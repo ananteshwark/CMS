@@ -64,6 +64,9 @@ class Settings:
     # Per-business-unit letterhead artwork (printed on every generated document)
     LETTERHEAD_DIR = _env("LETTERHEAD_DIR", str(BASE_DIR / "letterheads"))
 
+    # The deployment's own logo, shown in the interface (see services/branding).
+    BRAND_DIR = _env("BRAND_DIR", str(BASE_DIR / "brand"))
+
     # Login brute-force protection
     LOGIN_MAX_ATTEMPTS = int(_env("LOGIN_MAX_ATTEMPTS", "5"))
     LOGIN_LOCKOUT_MINUTES = int(_env("LOGIN_LOCKOUT_MINUTES", "15"))

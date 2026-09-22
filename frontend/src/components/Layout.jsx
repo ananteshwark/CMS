@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useBrand } from '../branding'
 import { useI18n, useT } from '../i18n'
 import { cycleTheme, getTheme } from '../theme'
+import BrandMark from './BrandMark'
 import LocaleSwitcher from './LocaleSwitcher'
 import Modal from './Modal'
 import RouteAnnouncer from './RouteAnnouncer'
@@ -210,6 +212,9 @@ function AppVersion() {
 
 export default function Layout({ children }) {
   const t = useT()
+  // The short name if this deployment set one, else the application's own,
+  // which is translated. A brand is shown as it was typed in every language.
+  const { shortName: brandShort } = useBrand()
   const { user, logout, isAdmin, canAuthor, canSeePage } = useAuth()
   const [showPw, setShowPw] = useState(false)
   const [navOpen, setNavOpen] = useState(false)  // mobile off-canvas sidebar
@@ -227,11 +232,21 @@ export default function Layout({ children }) {
       <div className="mobile-topbar">
         <button className="hamburger" aria-label={t('nav.open')} aria-expanded={navOpen}
           onClick={() => setNavOpen(true)}>☰</button>
-        <span className="mobile-title">{t('app.shortName')}</span>
+        <BrandMark size={22} maxWidth={110} title={t('app.shortName')} />
+        {/* A configured name is the organisation's own, so it is shown as they
+            typed it in every language — see branding.jsx. */}
+        <span className="mobile-title" data-i18n={brandShort ? 'data' : undefined}>
+          {brandShort || t('app.shortName')}
+        </span>
       </div>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside className="sidebar">
-        <h1>{t('app.shortName')}</h1>
+        <h1 className="brand-heading">
+          <BrandMark size={26} maxWidth={140} title={t('app.shortName')} />
+          <span data-i18n={brandShort ? 'data' : undefined}>
+            {brandShort || t('app.shortName')}
+          </span>
+        </h1>
         <GlobalSearch />
         {/* Closing the drawer is delegated from the links inside rather than
             bound to each one. This is not an interaction on the <nav>: pressing

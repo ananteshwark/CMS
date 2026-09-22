@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useBrand } from '../branding'
+import BrandMark from '../components/BrandMark'
 import { useT } from '../i18n'
 import LocaleSwitcher from '../components/LocaleSwitcher'
 
@@ -27,6 +29,7 @@ function loadGsi() {
 
 export default function Login() {
   const t = useT()
+  const { name: brandName } = useBrand()
   const { login, completeMfa, loginWithGoogle, adoptServerSession } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -164,7 +167,12 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <h2>{t('app.name')}</h2>
+        <div className="login-brand">
+          <BrandMark size={52} maxWidth={220} title={t('app.name')} />
+        </div>
+        {/* The organisation's own name, shown as they typed it, in every
+            language — a brand is a name and not a translation. */}
+        <h2 data-i18n={brandName ? 'data' : undefined}>{brandName || t('app.name')}</h2>
         <label htmlFor="login-email">{t('login.email')}</label>
         <input id="login-email" value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
         <label htmlFor="login-password">{t('login.password')}</label>

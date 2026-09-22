@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { useBrand } from '../branding'
+import { useT } from '../i18n'
 import { pageName } from '../pageNames'
 
 /**
@@ -20,13 +22,17 @@ import { pageName } from '../pageNames'
  * started typing before the application finished mounting.
  */
 export default function RouteAnnouncer() {
+  const t = useT()
+  const { name: brandName } = useBrand()
   const { pathname } = useLocation()
   const [announcement, setAnnouncement] = useState('')
   const first = useRef(true)
 
   useEffect(() => {
     const name = pageName(pathname)
-    document.title = `${name} · Contract Management System`
+    // The tab says which page, then whose system. The brand overrides the
+    // application's own name when one is set, and is not translated.
+    document.title = `${name} · ${brandName || t('app.name')}`
     if (first.current) {
       first.current = false
       return
@@ -34,7 +40,10 @@ export default function RouteAnnouncer() {
     setAnnouncement(name)
     const main = document.getElementById('main')
     if (main) main.focus({ preventScroll: true })
-  }, [pathname])
+    // `t` and the brand are here so the title follows a language switch and a
+    // rebrand. Neither announces or moves focus on its own: that is what the
+    // first-render guard above is for, and a locale change is not navigation.
+  }, [pathname, brandName, t])
 
   return (
     <div

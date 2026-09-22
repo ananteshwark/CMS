@@ -73,6 +73,22 @@ p a, td a, li a, .hint a, .card > a { text-decoration: underline; }
   flex-shrink: 0; display: flex; flex-direction: column;
 }
 .sidebar h1 { font-size: 1.0625rem; color: #fff; padding: 0 18px 14px; margin: 0; border-bottom: 1px solid #24405f; }
+
+/* The deployment's own mark, and the placeholder that stands in for it.
+   The placeholder is drawn with `currentColor` so it takes the colour of the
+   text beside it — that is what keeps it legible on the dark sidebar and on a
+   white login card without a second asset. It is dimmed, because it is a
+   stand-in and should read as one rather than as somebody's actual logo. */
+.brand-heading { display: flex; align-items: center; gap: 10px; }
+.brand-heading > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-mark { display: block; flex: 0 0 auto; }
+.brand-mark-placeholder { opacity: 0.55; }
+.login-brand { display: flex; justify-content: center; margin-bottom: 14px; }
+/* The settings preview sits on the card, not on the dark sidebar, so it needs
+   its own plate to show what a light-on-dark logo will actually look like. */
+.brand-preview { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 72px; padding: 6px 10px; border: 1px solid var(--border-soft, #e6ebf0);
+  border-radius: 8px; background: var(--surface-2, #eef2f6); }
 .sidebar nav { display: flex; flex-direction: column; margin-top: 10px; flex: 1; }
 .sidebar nav a { color: #cfd9e4; padding: 9px 18px; }
 .sidebar nav a.active { background: #1e3a5c; color: #fff; border-left: 3px solid #4da3ff; }
@@ -107,7 +123,8 @@ p a, td a, li a, .hint a, .card > a { text-decoration: underline; }
     display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 60;
     background: #14263c; color: #fff; padding: 10px 14px;
   }
-  .mobile-topbar .mobile-title { font-weight: 700; font-size: 0.9375rem; }
+  .mobile-topbar .mobile-title { font-weight: 700; font-size: 0.9375rem;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hamburger { background: transparent; color: #fff; border: none; font-size: 1.375rem; padding: 2px 8px; line-height: 1; }
   .sidebar {
     position: fixed; top: 0; left: 0; bottom: 0; z-index: 80; width: 15.625rem; max-width: 84vw;

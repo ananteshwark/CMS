@@ -1,10 +1,12 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
 import LetterheadSettings from '../components/LetterheadSettings'
 import SigningCertificate from '../components/SigningCertificate'
+import BrandMark from '../components/BrandMark'
 import MultiSelect from '../components/MultiSelect'
 import Modal from '../components/Modal'
+import { useBrand } from '../branding'
 import { useI18n, useT } from '../i18n'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
@@ -648,6 +650,7 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'general' && (<>
+      <BrandingCard onSaved={setMessage} onError={setError} />
       {systemStatus && (
         <div className="card">
           <div className="toolbar" style={{ margin: 0 }}>
@@ -1925,6 +1928,121 @@ export default function SettingsPage() {
           </div>
         </Modal>
       )}
+    </div>
+  )
+}
+
+/**
+ * The deployment's own name and mark.
+ *
+ * The logo sits at the top because it is the part nobody knows is settable:
+ * the interface draws a placeholder when there is none, and this card is where
+ * that placeholder turns out to have been an invitation.
+ */
+function BrandingCard({ onSaved, onError }) {
+  const t = useT()
+  const brand = useBrand()
+  const input = useRef(null)
+  const [names, setNames] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/settings')
+      .then((v) => {
+        if (cancelled) return
+        setNames({ brand_name: v.brand_name || '', brand_short_name: v.brand_short_name || '' })
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  async function saveNames() {
+    setBusy(true)
+    try {
+      await api.put('/settings', { values: names })
+      // The sidebar and the tab title read the brand from its own context, not
+      // from this form, so they only change once that context is refetched.
+      brand.reload()
+      onSaved(t('brand.saved'))
+    } catch (e) { onError(e.message) } finally { setBusy(false) }
+  }
+
+  async function upload(file) {
+    setBusy(true)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      // Raw fetch rather than api.post: this is multipart, and the api layer
+      // JSON-encodes bodies. uploadHeaders() supplies the CSRF token.
+      const res = await fetch('/api/settings/brand-logo', {
+        method: 'POST', headers: api.uploadHeaders(), credentials: 'same-origin', body: form,
+      })
+      if (!res.ok) {
+        let detail = res.statusText
+        try { detail = (await res.json()).detail || detail } catch { /* not json */ }
+        throw new Error(detail)
+      }
+      brand.reload()
+      onSaved(t('brand.logoSaved'))
+    } catch (e) { onError(e.message) } finally { setBusy(false) }
+  }
+
+  async function removeLogo() {
+    if (!await confirmDialog(t('brand.confirmRemove'))) return
+    setBusy(true)
+    try {
+      await api.del('/settings/brand-logo')
+      brand.reload()
+      onSaved(t('brand.logoRemoved'))
+    } catch (e) { onError(e.message) } finally { setBusy(false) }
+  }
+
+  if (!names) return null
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>{t('brand.title')}</h3>
+      <p className="hint" style={{ marginTop: 0 }}>{t('brand.intro')}</p>
+
+      <span className="field-label" id="brand-logo-label">{t('brand.logo')}</span>
+      <div role="group" aria-labelledby="brand-logo-label"
+           className="toolbar" style={{ margin: '4px 0 0', alignItems: 'center' }}>
+        <span className="brand-preview" aria-label={t('brand.preview')}>
+          <BrandMark size={40} maxWidth={200} title={t('brand.preview')} />
+        </span>
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+               style={{ display: 'none' }}
+               onChange={(e) => {
+                 const f = e.target.files?.[0]
+                 e.target.value = ''
+                 if (f) upload(f)
+               }} />
+        <button className="secondary" disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? t('brand.uploading') : t(brand.hasLogo ? 'brand.replace' : 'brand.choose')}
+        </button>
+        {brand.hasLogo && (
+          <button className="danger" disabled={busy} onClick={removeLogo}>{t('brand.remove')}</button>
+        )}
+      </div>
+      {!brand.hasLogo && <p className="hint" style={{ margin: '6px 0 0' }}>{t('brand.noLogo')}</p>}
+      <p className="hint">{t('brand.logoHint')}</p>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div>
+          <label htmlFor="brand-name">{t('brand.name')}</label>
+          <input id="brand-name" value={names.brand_name}
+                 placeholder={t('brand.namePlaceholder')}
+                 onChange={(e) => setNames({ ...names, brand_name: e.target.value })} />
+        </div>
+        <div>
+          <label htmlFor="brand-short-name">{t('brand.shortName')}</label>
+          <input id="brand-short-name" value={names.brand_short_name}
+                 placeholder={t('brand.shortNamePlaceholder')}
+                 onChange={(e) => setNames({ ...names, brand_short_name: e.target.value })} />
+        </div>
+      </div>
+      <p className="hint">{t('brand.nameHint')}</p>
+      <div><button disabled={busy} onClick={saveNames}>{t('brand.save')}</button></div>
     </div>
   )
 }

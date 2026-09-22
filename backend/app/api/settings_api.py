@@ -471,6 +471,44 @@ def set_master_lists(payload: dict, db: Session = Depends(get_db), user: User = 
 
 
 # ---------------------------------------------------------------------------
+# The deployment's own name and mark
+
+
+@router.post("/brand-logo")
+async def upload_brand_logo(file: UploadFile = File(...),
+                            db: Session = Depends(get_db),
+                            user: User = Depends(require_admin)):
+    """Replace the logo shown in the sidebar, on the sign-in page and in the tab.
+
+    The image itself is read back from the public /api/branding/logo, because
+    the sign-in page has to show it before anybody has a session. Only setting
+    it is restricted.
+    """
+    from ..services import branding
+    from ..services.upload_guard import read_upload
+    data = read_upload(file, allowed_exts=branding.LOGO_EXTS,
+                       max_bytes=branding.MAX_LOGO_BYTES)
+    try:
+        result = branding.save_logo(db, data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    log_action(db, "settings", 0, "UPDATE", user_id=user.id, field="brand_logo")
+    db.commit()
+    return result
+
+
+@router.delete("/brand-logo")
+def delete_brand_logo(db: Session = Depends(get_db),
+                      user: User = Depends(require_admin)):
+    """Remove the logo. The interface falls back to its placeholder mark."""
+    from ..services import branding
+    if not branding.clear_logo(db):
+        raise HTTPException(404, "No logo is configured.")
+    log_action(db, "settings", 0, "DELETE", user_id=user.id, field="brand_logo")
+    db.commit()
+    return branding.brand(db)
+
+
 # Per-business-unit letterheads
 # ---------------------------------------------------------------------------
 

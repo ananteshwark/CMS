@@ -36,6 +36,10 @@ INTERNAL_KEYS = {
     "master_currencies", "master_business_units",
     # Snapshot of ingestion switches before a "pause all" (internal state).
     "ingestion_prepause",
+    # Where the brand logo and its favicon rendition are on disk, and a version
+    # bumped on every replacement. Written by the upload endpoint, never typed
+    # into the settings form.
+    "brand_logo_file", "brand_favicon_file", "brand_logo_version",
     # Result of the last directory sync (R9), written by the run itself.
     "directory_last_sync",
 }
@@ -281,6 +285,12 @@ DEFAULTS = {
     "directory_max_disable_percent": "20",
     "directory_sync_enabled": "false",    # nightly run
     "directory_sync_time": "02:30",
+    # What this deployment calls itself. Empty means "use the application's own
+    # name", which is translated; anything set here is a brand, so it is shown
+    # verbatim in every language. The short name is what the sidebar has room
+    # for, and falls back to the full one when it is left blank.
+    "brand_name": "",
+    "brand_short_name": "",
 }
 
 # Per-feature prompt/model override keys (I3). Registered here so the settings

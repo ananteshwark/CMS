@@ -446,6 +446,19 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Excel export honors the active filter), and audited on change. Tags are
   managed in Admin Settings (create/delete with in-use counts); deleting a tag
   detaches it from every contract.
+- **Branding**: a deployment can carry its own name and logo instead of ours.
+  Admin Settings → General takes a full name, a short name for the sidebar, and
+  a logo (PNG/JPEG/WebP/GIF up to 4 MB, transparency preserved); a square
+  favicon rendition is derived on upload. All three appear on the sign-in page,
+  in the sidebar and in the browser tab, and are served from a **public**
+  `/api/branding` — the sign-in page is read before anybody has a session.
+  Until a logo is set the interface draws a neutral placeholder mark, so the
+  slot is never empty and an administrator can see that a logo is something the
+  system accepts. A configured name is shown **verbatim in every language**: the
+  built-in name is translated, but an organisation's name is a name, not a
+  translation. Emails, calendar invites, the Word add-in manifest and the
+  authenticator-app issuer are deliberately **not** rebranded — the last two are
+  installed on people's machines and would need a redeploy or re-enrolment.
 - **Scheduled digest email**: an optional daily or weekly rollup emailed to
   admins/managers summarizing what needs attention — contracts awaiting
   validation, contracts expiring within 30 days, and documents that failed
