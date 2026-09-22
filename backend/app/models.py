@@ -1732,3 +1732,19 @@ class Approval(Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When this gate became decidable — every stage before it approved. The SLA
+    # clock starts here and not at created_at, because a stage in a later order
+    # band cannot be answered while an earlier one is open, and holding somebody
+    # to a deadline they were not yet able to meet makes the measure worthless.
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stamped from the stage's sla_days at activation rather than computed on
+    # read: editing the policy later must not move the deadline under approvals
+    # already in flight. The SLA somebody was given is the one they are held to.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when the decision was taken by a delegate rather than by somebody who
+    # holds the role themselves. The audit answer to "was this person allowed to
+    # approve it" is worth nothing if it cannot say on whose authority.
+    decided_on_behalf_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True)

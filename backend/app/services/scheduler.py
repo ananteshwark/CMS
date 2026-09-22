@@ -30,6 +30,15 @@ def _job():
         run_due_reports(db)
     except Exception:
         log.exception("Scheduled report delivery failed")
+    try:
+        # Start the clock on gates that opened since the last run, chase the
+        # ones past their deadline, escalate the ones nobody has answered.
+        from .approval_sla import sweep
+        sweep(db)
+        db.commit()
+    except Exception:
+        log.exception("Approval SLA sweep failed")
+        db.rollback()
     finally:
         db.close()
 

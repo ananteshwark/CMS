@@ -135,6 +135,15 @@ _ADD_COLUMNS = [
     ("users", "directory_dn", "VARCHAR(512)"),
     ("users", "directory_synced_at", "TIMESTAMP"),
     ("users", "last_login_at", "TIMESTAMP"),
+    # Approval SLA (see services/approval_sla.py). Every existing pending
+    # approval gets a NULL activation, which reads as "clock not started" —
+    # the daily job stamps it on the next run, so an upgrade never back-dates
+    # somebody into a breach they had no chance to avoid.
+    ("approvals", "activated_at", "TIMESTAMP"),
+    ("approvals", "due_at", "TIMESTAMP"),
+    ("approvals", "reminded_at", "TIMESTAMP"),
+    ("approvals", "escalated_at", "TIMESTAMP"),
+    ("approvals", "decided_on_behalf_of_id", "INTEGER"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.

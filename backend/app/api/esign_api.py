@@ -181,6 +181,29 @@ def required_gates(db, draft: ContractDraft) -> list[str]:
     return [s["key"] for s in required_stages(db, draft)]
 
 
+def _is_overdue(approval) -> bool:
+    from ..services.approval_sla import is_overdue
+    return bool(approval is not None and is_overdue(approval))
+
+
+def _start_clocks(db, draft: ContractDraft) -> None:
+    """Stamp the SLA clock on every gate that is decidable as of now.
+
+    Called after the two events that can open one — requesting the approvals,
+    and a decision that clears the band in front. The nightly sweep does the
+    same thing, so a gate opened by neither (a policy edit, say) is picked up
+    within a day; doing it here as well means the common case is exact rather
+    than up to twenty-four hours late.
+    """
+    from ..services.approval_sla import stamp_activation
+
+    rows = {a.gate: a for a in db.query(Approval).filter(Approval.draft_id == draft.id).all()}
+    for stage in _approvals_state(db, draft)["required"]:
+        appr = rows.get(stage["gate"])
+        if appr is not None and appr.status == ApprovalStatus.PENDING and stage.get("active"):
+            stamp_activation(db, appr, stage.get("sla_days"))
+
+
 def _approvals_state(db, draft: ContractDraft) -> dict:
     stages = required_stages(db, draft)
     rows = db.query(Approval).filter(Approval.draft_id == draft.id).all()
@@ -205,9 +228,27 @@ def _approvals_state(db, draft: ContractDraft) -> dict:
             "reason": a.reason if a else None,
             "requested": a is not None,
             "active": prior_all_approved,  # can be decided now (sequential)
+            # The deadline as stamped when this gate opened, so the screen shows
+            # the commitment that was actually made rather than one recomputed
+            # from a policy that may have been edited since.
+            "due_at": a.due_at.isoformat() if a and a.due_at else None,
+            "overdue": _is_overdue(a),
         })
     satisfied = all(x["status"] == "APPROVED" for x in out)
     return {"required": out, "satisfied": satisfied}
+
+
+@router.get("/approvals/overdue")
+def approvals_overdue(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Every approval past its deadline, worst first.
+
+    Read by the dashboard card and available on its own for a report. Not
+    restricted to the caller's own gates on purpose: an approval nobody has
+    answered is an organisational problem, and hiding it from everyone but the
+    person already not answering it is how it stays unanswered.
+    """
+    from ..services.approval_sla import overdue_report
+    return {"rows": overdue_report(db)}
 
 
 @router.get("/drafts/{draft_id}/approvals")
@@ -225,6 +266,7 @@ def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
     appr = Approval(draft_id=draft_id, gate=gate, status=ApprovalStatus.PENDING)
     db.add(appr)
     db.flush()
+    _start_clocks(db, draft)
     _notify_approvers(db, draft, gate, requested_by=user)
     log_action(db, "contract_draft", draft_id, "REQUEST_APPROVAL", user_id=user.id, new_value=gate)
     db.commit()
@@ -312,6 +354,7 @@ def request_all_approvals(draft_id: int, db: Session = Depends(get_db),
     if created:
         log_action(db, "contract_draft", draft_id, "REQUEST_APPROVALS", user_id=user.id,
                    new_value=f"{created} stage(s)")
+    _start_clocks(db, draft)
     db.commit()
     return _approvals_state(db, draft)
 
@@ -343,6 +386,9 @@ def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = D
     appr.decided_at = utcnow()
     draft = db.get(ContractDraft, appr.draft_id)
     if draft and payload.status == "APPROVED":
+        # This approval may have cleared the band in front of a later stage,
+        # which starts that stage's clock now rather than at the next sweep.
+        _start_clocks(db, draft)
         state = _approvals_state(db, draft)
         if state["satisfied"] and draft.status in (DraftStatus.NEGOTIATION, DraftStatus.INTERNAL_REVIEW, DraftStatus.DRAFT):
             draft.status = DraftStatus.INTERNAL_APPROVED
