@@ -92,7 +92,7 @@ export default function ServiceLevels({ srNo, canEdit }) {
     const ok = await confirmDialog({
       title: t('sl.removeTitle', { name: level.name }),
       message: t('sl.removeMessage'),
-      confirmText: t('access.remove'),
+      confirmText: t('action.remove'),
     })
     if (!ok) return
     setError(null)
@@ -155,7 +155,7 @@ export default function ServiceLevels({ srNo, canEdit }) {
               {level.claim_window_days && t('sl.claimWithin', { days: level.claim_window_days })}
             </span>
             <span className="spacer" />
-            {canEdit && <button className="danger" aria-label={t('access.remove')} onClick={() => removeLevel(level)}>×</button>}
+            {canEdit && <button className="danger" aria-label={t('action.remove')} onClick={() => removeLevel(level)}>×</button>}
           </div>
 
           {level.readings.length > 0 && (

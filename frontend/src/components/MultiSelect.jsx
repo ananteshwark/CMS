@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { useI18n } from '../i18n'
+
 /**
  * Lightweight multi-select dropdown (checkbox list in a popover).
  *
@@ -8,8 +10,13 @@ import { useEffect, useRef, useState } from 'react'
  *  - value:   array of selected values
  *  - onChange(nextArray)
  *  - allLabel: text shown when nothing is selected (e.g. "All statuses")
+ *  - noun:    what is being selected, for the "Statuses · 3 selected" form.
+ *             Defaults to allLabel. This used to be `allLabel` with a leading
+ *             "All " stripped by a regular expression, which is a fact about
+ *             English word order and produced "सभी स्थितियाँ · 3" in Hindi.
  */
-export default function MultiSelect({ options, value, onChange, allLabel = 'All' }) {
+export default function MultiSelect({ options, value, onChange, allLabel = null, noun = null }) {
+  const { t, fmt } = useI18n()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const opts = (options || []).map((o) => (typeof o === 'object' ? o : { value: o, label: o }))
@@ -29,16 +36,17 @@ export default function MultiSelect({ options, value, onChange, allLabel = 'All'
     onChange(selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v])
   }
 
+  const empty = allLabel ?? t('ms.all')
   const label = selected.length === 0
-    ? allLabel
+    ? empty
     : selected.length === 1
       ? (opts.find((o) => String(o.value) === String(selected[0]))?.label ?? selected[0])
-      : `${allLabel.replace(/^All\s*/i, '')} · ${selected.length} selected`
+      : `${noun ?? empty} · ${t('ms.nSelected', { count: selected.length })}`
 
   return (
     <div className="multiselect" ref={ref}>
       <button type="button" className="secondary multiselect-btn" onClick={() => setOpen((o) => !o)}
-              title={selected.length ? `${selected.length} selected` : allLabel}>
+              title={selected.length ? t('ms.nSelected', { count: selected.length }) : empty}>
         <span className="multiselect-label">{label}</span>
         <span aria-hidden style={{ marginLeft: 6, opacity: 0.7 }}>▾</span>
       </button>
@@ -46,8 +54,10 @@ export default function MultiSelect({ options, value, onChange, allLabel = 'All'
         <div className="multiselect-menu">
           <div className="multiselect-actions">
             <button type="button" className="secondary" style={{ padding: '2px 8px' }}
-                    onClick={() => onChange([])} disabled={selected.length === 0}>Clear</button>
-            <span className="hint">{selected.length} of {opts.length}</span>
+                    onClick={() => onChange([])} disabled={selected.length === 0}>{t('action.clear')}</button>
+            <span className="hint">
+              {t('common.of', { shown: fmt.number(selected.length), total: fmt.number(opts.length) })}
+            </span>
           </div>
           <div className="multiselect-list">
             {opts.map((o) => (
@@ -57,7 +67,7 @@ export default function MultiSelect({ options, value, onChange, allLabel = 'All'
                 <span>{o.label}</span>
               </label>
             ))}
-            {opts.length === 0 && <p className="hint" style={{ padding: 6 }}>No options.</p>}
+            {opts.length === 0 && <p className="hint" style={{ padding: 6 }}>{t('ms.noOptions')}</p>}
           </div>
         </div>
       )}

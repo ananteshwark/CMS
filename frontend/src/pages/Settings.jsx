@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
 import LetterheadSettings from '../components/LetterheadSettings'
@@ -315,6 +315,15 @@ function ApprovalWorkflowEditor({ value, onChange }) {
 
 export default function SettingsPage() {
   const { t, fmt } = useI18n()
+  // A role name is an identifier the API checks against, so it is what gets
+  // stored and sent; only the label beside it is in the reader's language. The
+  // page-access table's role columns come from the server and may name a role
+  // this build has never heard of, which falls back to the name itself.
+  const roleLabel = useCallback((r) => (ROLE_OPTIONS.includes(r) ? t(`role.${r}`) : r), [t])
+  const roleOptions = useMemo(
+    () => ROLE_OPTIONS.map((value) => ({ value, label: roleLabel(value) })),
+    [roleLabel],
+  )
   const [values, setValues] = useState(null)
   const [prompts, setPrompts] = useState([])
   const [newPrompt, setNewPrompt] = useState('')
@@ -1561,7 +1570,7 @@ export default function SettingsPage() {
               {masterLists.currencies.map((c) => (
                 <span key={c} className="tag-chip">
                   {c}
-                  <button className="secondary" title={t('access.remove')} style={{ padding: '0 6px', marginLeft: 6 }}
+                  <button className="secondary" title={t('action.remove')} style={{ padding: '0 6px', marginLeft: 6 }}
                     onClick={() => saveMasterLists({ ...masterLists, currencies: masterLists.currencies.filter((x) => x !== c) })}>×</button>
                 </span>
               ))}
@@ -1579,7 +1588,7 @@ export default function SettingsPage() {
               {masterLists.business_units.map((b) => (
                 <span key={b} className="tag-chip">
                   {b}
-                  <button className="secondary" title={t('access.remove')} style={{ padding: '0 6px', marginLeft: 6 }}
+                  <button className="secondary" title={t('action.remove')} style={{ padding: '0 6px', marginLeft: 6 }}
                     onClick={() => saveMasterLists({ ...masterLists, business_units: masterLists.business_units.filter((x) => x !== b) })}>×</button>
                 </span>
               ))}
@@ -1604,34 +1613,38 @@ export default function SettingsPage() {
 
       {tab === 'prompts' && (<>
       <div className="card">
-        <h3>Claude extraction prompt (versioned)</h3>
+        <h3>{t('prompt.extractionTitle')}</h3>
         <p className="hint">
-          Current versions: {prompts.map((p) => `v${p.version}${p.is_active ? ' (active)' : ''}`).join(', ') || 'none'}.
-          Saving creates a new version and activates it. Use {'{document_text}'} as the placeholder.
+          {t('prompt.versions', {
+            versions: prompts
+              .map((v) => `v${v.version}${v.is_active ? ` (${t('prompt.active')})` : ''}`)
+              .join(', ') || t('prompt.noVersions'),
+            placeholder: '{document_text}',
+          })}
         </p>
         <textarea rows={12} value={newPrompt} onChange={(e) => setNewPrompt(e.target.value)} style={{ fontFamily: 'monospace' }} />
-        <div style={{ marginTop: 10 }}><button onClick={savePromptVersion}>Save as new version</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={savePromptVersion}>{t('prompt.saveVersion')}</button></div>
       </div>
 
       <div className="card">
-        <h3>Authoring AI prompts (versioned)</h3>
-        <p className="hint">Prompts the authoring module uses for clause polishing and difference summaries. Saving creates a new version and activates it; each falls back to a built-in default.</p>
-        <AuthoringPromptEditor onSaved={() => setMessage('Prompt version saved')} onError={setError} />
+        <h3>{t('prompt.authoringTitle')}</h3>
+        <p className="hint">{t('prompt.authoringIntro')}</p>
+        <AuthoringPromptEditor onSaved={() => setMessage(t('prompt.saved'))} onError={setError} />
       </div>
 
       <div className="card">
-        <h3>Notification templates</h3>
-        <p className="hint">Subjects and bodies for the emails the system sends — expiry reminders, approval requests, vendor decisions and access codes. Each falls back to a built-in default until you customize it.</p>
-        <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage('Template saved'); load() }} onError={setError} />
+        <h3>{t('prompt.templatesTitle')}</h3>
+        <p className="hint">{t('prompt.templatesIntro')}</p>
+        <EmailTemplateEditor templates={emailTemplates} onSaved={() => { setMessage(t('prompt.templateSaved')); load() }} onError={setError} />
       </div>
 
       </>)}
 
       {tab === 'accounts' && (<>
         <div className="pane card">
-          <h3>Departments (master list)</h3>
+          <h3>{t('dept.title')}</h3>
           <table className="grid">
-            <thead><tr><th>Name</th><th>Default recipient</th><th>Approval gates</th><th>Actions</th></tr></thead>
+            <thead><tr><th>{t('dept.colName')}</th><th>{t('dept.colRecipient')}</th><th>{t('dept.colGates')}</th><th>{t('dept.colActions')}</th></tr></thead>
             <tbody>
               {departments.map((d) => (
                 editDept && editDept.id === d.id ? (
@@ -1641,40 +1654,52 @@ export default function SettingsPage() {
                         onChange={(e) => setEditDept({ ...editDept, name: e.target.value })} />
                     </td>
                     <td>
-                      <input placeholder="email1@x.com, email2@x.com" value={editDept.default_recipient_email}
+                      <input placeholder={t('dept.emailsPlaceholder')} value={editDept.default_recipient_email}
                         onChange={(e) => setEditDept({ ...editDept, default_recipient_email: e.target.value })} />
                     </td>
                     <td>
-                      <label style={{ margin: 0 }} htmlFor="settings-legal-sign-off">Legal sign-off</label>
+                      <label style={{ margin: 0 }} htmlFor="settings-legal-sign-off">{t('dept.legalSignoff')}</label>
                       <select id="settings-legal-sign-off" value={editDept.approval_require_legal}
                         onChange={(e) => setEditDept({ ...editDept, approval_require_legal: e.target.value })}>
-                        <option value="">Inherit global</option>
-                        <option value="true">Required</option>
-                        <option value="false">Not required</option>
+                        <option value="">{t('dept.inheritGlobal')}</option>
+                        <option value="true">{t('dept.required')}</option>
+                        <option value="false">{t('dept.notRequired')}</option>
                       </select>
-                      <label style={{ margin: '6px 0 0' }} htmlFor="settings-finance-threshold-blank-inherit">Finance threshold (blank = inherit, 0 = none)</label>
-                      <input id="settings-finance-threshold-blank-inherit" type="number" placeholder="e.g. 1000000" value={editDept.approval_value_threshold}
+                      <label style={{ margin: '6px 0 0' }} htmlFor="settings-finance-threshold-blank-inherit">{t('dept.financeThreshold')}</label>
+                      <input id="settings-finance-threshold-blank-inherit" type="number" placeholder={t('dept.thresholdExample')} value={editDept.approval_value_threshold}
                         onChange={(e) => setEditDept({ ...editDept, approval_value_threshold: e.target.value })} />
-                      <label style={{ margin: '6px 0 0' }} htmlFor="settings-default-signers-one-name">Default signers — one “Name | email | Role” per line</label>
+                      <label style={{ margin: '6px 0 0' }} htmlFor="settings-default-signers-one-name">{t('dept.defaultSigners')}</label>
                       <textarea id="settings-default-signers-one-name" rows={2} placeholder={'Jane Doe | jane@iks.com | Signer\nVendor Rep | rep@vendor.com | Signer'}
                         value={editDept.default_signers_text}
                         onChange={(e) => setEditDept({ ...editDept, default_signers_text: e.target.value })} />
                     </td>
                     <td>
                       <div className="toolbar" style={{ margin: 0 }}>
-                        <button disabled={!editDept.name} onClick={saveDept}>Save</button>
-                        <button className="secondary" onClick={() => setEditDept(null)}>Cancel</button>
+                        <button disabled={!editDept.name} onClick={saveDept}>{t('action.save')}</button>
+                        <button className="secondary" onClick={() => setEditDept(null)}>{t('action.cancel')}</button>
                       </div>
                     </td>
                   </tr>
                 ) : (
                   <tr key={d.id}>
                     <td>{d.name}</td>
-                    <td>{d.default_recipient_email || '—'}</td>
+                    <td>{d.default_recipient_email || t('common.none')}</td>
                     <td className="hint">
-                      Legal: {d.approval_require_legal == null ? 'inherit' : d.approval_require_legal ? 'required' : 'off'}
-                      {' · '}Finance ≥ {d.approval_value_threshold == null ? 'inherit' : (d.approval_value_threshold === 0 ? 'off' : d.approval_value_threshold.toLocaleString('en-IN'))}
-                      {d.default_signers && d.default_signers.length > 0 && <> · {d.default_signers.length} default signer(s)</>}
+                      {t('dept.gateLegal', {
+                        value: t(d.approval_require_legal == null
+                          ? 'dept.gateInherit'
+                          : d.approval_require_legal ? 'dept.gateRequired' : 'dept.gateOff'),
+                      })}
+                      {' · '}
+                      {t('dept.gateFinance', {
+                        value: d.approval_value_threshold == null
+                          ? t('dept.gateInherit')
+                          : (d.approval_value_threshold === 0
+                            ? t('dept.gateOff')
+                            : fmt.number(d.approval_value_threshold)),
+                      })}
+                      {d.default_signers && d.default_signers.length > 0
+                        && <> · {t('dept.signerCount', { count: d.default_signers.length })}</>}
                     </td>
                     <td>
                       <div className="toolbar" style={{ margin: 0 }}>
@@ -1686,8 +1711,8 @@ export default function SettingsPage() {
                           approval_require_legal: d.approval_require_legal == null ? '' : String(d.approval_require_legal),
                           approval_value_threshold: d.approval_value_threshold == null ? '' : String(d.approval_value_threshold),
                           default_signers_text: formatSigners(d.default_signers),
-                        })}>Edit</button>
-                        <button className="danger" onClick={() => deleteDept(d)}>Remove</button>
+                        })}>{t('action.edit')}</button>
+                        <button className="danger" onClick={() => deleteDept(d)}>{t('action.remove')}</button>
                       </div>
                     </td>
                   </tr>
@@ -1696,24 +1721,25 @@ export default function SettingsPage() {
             </tbody>
           </table>
           <div className="toolbar" style={{ marginTop: 10 }}>
-            <input placeholder="Department name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} />
-            <input placeholder="email1@x.com, email2@x.com" value={newDept.default_recipient_email} onChange={(e) => setNewDept({ ...newDept, default_recipient_email: e.target.value })} />
-            <button disabled={!newDept.name} onClick={createDept}>Add</button>
+            <input placeholder={t('dept.namePlaceholder')} value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} />
+            <input placeholder={t('dept.emailsPlaceholder')} value={newDept.default_recipient_email} onChange={(e) => setNewDept({ ...newDept, default_recipient_email: e.target.value })} />
+            <button disabled={!newDept.name} onClick={createDept}>{t('action.add')}</button>
           </div>
-          <p className="hint">Default recipient email accepts multiple addresses, comma-separated — reminders CC all of them.</p>
+          <p className="hint">{t('dept.recipientHint')}</p>
         </div>
 
         <div className="pane card">
-          <h3>Users &amp; roles</h3>
+          <h3>{t('users.title')}</h3>
           <table className="grid">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>{t('users.colName')}</th><th>{t('users.colEmail')}</th><th>{t('users.colRole')}</th>
+              <th>{t('users.colDepartment')}</th><th>{t('users.colStatus')}</th><th>{t('users.colActions')}</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
                   <td>{u.name}</td>
                   <td>{u.email}</td>
                   <td>
-                    <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+                    <MultiSelect allLabel={t('users.roles')} options={roleOptions}
                       value={u.roles && u.roles.length ? u.roles : [u.role]}
                       onChange={(next) => { if (next.length) updateUser(u.id, { roles: next }) }} />
                   </td>
@@ -1722,29 +1748,29 @@ export default function SettingsPage() {
                         contracts they can read, so it is set here beside the
                         role rather than hidden in a profile screen. */}
                     <select
-                      aria-label={`Department for ${u.name || u.email}`}
+                      aria-label={t('users.departmentFor', { who: u.name || u.email })}
                       value={u.department_id ?? ''}
                       onChange={(e) => updateUser(u.id, {
                         department_id: e.target.value === '' ? null : Number(e.target.value),
                       })}>
-                      <option value="">No department</option>
+                      <option value="">{t('users.noDepartment')}</option>
                       {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                   </td>
                   <td>
                     <span className={`badge ${u.is_active ? 'VALIDATED' : 'REJECTED'}`}>
-                      {u.is_active ? 'Active' : 'Inactive'}
+                      {t(u.is_active ? 'users.active' : 'users.inactive')}
                     </span>
                   </td>
                   <td>
                     <div className="toolbar" style={{ margin: 0 }}>
                       <button className="secondary" onClick={() => updateUser(u.id, { is_active: !u.is_active })}>
-                        {u.is_active ? 'Deactivate' : 'Activate'}
+                        {t(u.is_active ? 'users.deactivate' : 'users.activate')}
                       </button>
-                      <button className="secondary" onClick={() => { setResetFor(u); setResetPw('') }}>Reset password</button>
-                      <button className="secondary" title="Clear this person's second factor — for a lost phone"
-                        onClick={() => resetMfa(u)}>Reset 2FA</button>
-                      <button className="danger" onClick={() => deleteUser(u)}>Remove</button>
+                      <button className="secondary" onClick={() => { setResetFor(u); setResetPw('') }}>{t('users.resetPassword')}</button>
+                      <button className="secondary" title={t('users.reset2faTitle')}
+                        onClick={() => resetMfa(u)}>{t('users.reset2fa')}</button>
+                      <button className="danger" onClick={() => deleteUser(u)}>{t('action.remove')}</button>
                     </div>
                   </td>
                 </tr>
@@ -1753,80 +1779,74 @@ export default function SettingsPage() {
           </table>
           <div style={{ marginTop: 10 }}>
             <div className="toolbar">
-              <input placeholder="Name" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} />
-              <input placeholder="Email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
+              <input placeholder={t('users.namePlaceholder')} value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} />
+              <input placeholder={t('users.emailPlaceholder')} value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
             </div>
             <div className="toolbar">
-              <input placeholder="Password (min 8 chars)" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
-              <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+              <input placeholder={t('users.passwordPlaceholder')} type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+              <MultiSelect allLabel={t('users.roles')} options={roleOptions}
                 value={newUser.roles} onChange={(next) => setNewUser({ ...newUser, roles: next })} />
-              <select aria-label="Department for the new user" value={newUser.department_id ?? ''}
+              <select aria-label={t('users.departmentForNew')} value={newUser.department_id ?? ''}
                 onChange={(e) => setNewUser({
                   ...newUser,
                   department_id: e.target.value === '' ? null : Number(e.target.value),
                 })}>
-                <option value="">No department</option>
+                <option value="">{t('users.noDepartment')}</option>
                 {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
-              <button disabled={!newUser.email || newUser.password.length < 8 || newUser.roles.length === 0} onClick={createUser}>Add user</button>
+              <button disabled={!newUser.email || newUser.password.length < 8 || newUser.roles.length === 0} onClick={createUser}>{t('users.add')}</button>
             </div>
           </div>
         </div>
 
         <div className="pane card">
-          <h3>Security policy</h3>
-          <p className="hint">
-            Who can read classified contracts, and who must sign in with a second factor.
-          </p>
-          <span className="field-label" id="bypass-roles-label">Roles that can read every contract, whatever its confidentiality</span>
+          <h3>{t('sec.title')}</h3>
+          <p className="hint">{t('sec.intro')}</p>
+          <span className="field-label" id="bypass-roles-label">{t('sec.bypassRoles')}</span>
           <div role="group" aria-labelledby="bypass-roles-label">
-          <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+          <MultiSelect allLabel={t('users.roles')} options={roleOptions}
             value={(values.confidentiality_bypass_roles || '').split(',').map((r) => r.trim()).filter(Boolean)}
             onChange={(next) => setValues({ ...values, confidentiality_bypass_roles: next.join(',') })} />
           </div>
-          <p className="hint">
-            Administrators always can. Legal is included by default — a legal team that
-            cannot read the sensitive contracts cannot advise on them.
-          </p>
-          <span className="field-label" id="mfa-roles-label" style={{ marginTop: 12 }}>Roles that must use two-factor authentication</span>
+          <p className="hint">{t('sec.bypassHint')}</p>
+          <span className="field-label" id="mfa-roles-label" style={{ marginTop: 12 }}>{t('sec.mfaRoles')}</span>
           <div role="group" aria-labelledby="mfa-roles-label">
-          <MultiSelect allLabel="Roles" options={ROLE_OPTIONS}
+          <MultiSelect allLabel={t('users.roles')} options={roleOptions}
             value={(values.mfa_required_roles || '').split(',').map((r) => r.trim()).filter(Boolean)}
             onChange={(next) => setValues({ ...values, mfa_required_roles: next.join(',') })} />
           </div>
-          <p className="hint">
-            People in these roles are prompted to set it up and cannot turn it off again.
-            They are not locked out before they enrol, so turning this on is safe.
-          </p>
+          <p className="hint">{t('sec.mfaHint')}</p>
           <div className="toolbar" style={{ marginTop: 10 }}>
-            <button onClick={saveSettings}>Save security policy</button>
+            <button onClick={saveSettings}>{t('sec.save')}</button>
           </div>
         </div>
 
         <div className="pane card">
-          <h3>Page access by role</h3>
-          <p className="hint">
-            Tick which roles may see each page in the navigation. SUPER_ADMIN always has
-            full access. This controls the menu; each API still enforces its own role checks.
-          </p>
+          <h3>{t('pageAccess.title')}</h3>
+          <p className="hint">{t('pageAccess.intro')}</p>
           {pageAccess ? (
             <>
               <div style={{ overflowX: 'auto' }}>
                 <table className="grid">
                   <thead>
                     <tr>
-                      <th>Page</th>
-                      {pageAccess.roles.map((r) => <th key={r} style={{ textAlign: 'center' }}>{r}</th>)}
+                      <th>{t('pageAccess.colPage')}</th>
+                      {/* A role name is an identifier the API checks, so the
+                          column heading shows the name people know it by. */}
+                      {pageAccess.roles.map((r) => (
+                        <th key={r} style={{ textAlign: 'center' }}>{roleLabel(r)}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {pageAccess.pages.map((p) => (
                       <tr key={p.key}>
-                        <td>{p.label}</td>
+                        <td data-i18n="data">{p.label}</td>
                         {pageAccess.roles.map((r) => (
                           <td key={r} style={{ textAlign: 'center' }}>
                             <input
                               type="checkbox"
+                              aria-label={t('pageAccess.roleOnPage', { role: roleLabel(r), page: p.label })}
                               checked={(pageAccess.access[p.key] || []).includes(r)}
                               onChange={() => togglePageRole(p.key, r)}
                             />
@@ -1838,43 +1858,38 @@ export default function SettingsPage() {
                 </table>
               </div>
               <div className="toolbar" style={{ marginTop: 10 }}>
-                <button onClick={savePageAccess}>Save page access</button>
+                <button onClick={savePageAccess}>{t('pageAccess.save')}</button>
               </div>
             </>
-          ) : <p className="hint">Loading…</p>}
+          ) : <p className="hint">{t('common.loading')}</p>}
         </div>
       </>)}
 
       <div className="card">
-        <h3>Search &amp; retrieval</h3>
-        <p className="hint">
-          How contract text is turned into a searchable vector. <strong>Concept</strong> maps
-          contract wording onto shared legal concepts so paraphrases match — the offline default.
-          <strong> Legacy</strong> is character-matching only and cannot match a paraphrase.
-          <strong> Neural</strong> uses a real encoder where the host has it installed.
-          Changing this makes existing vectors stale — re-index from Repository AI afterwards.
-        </p>
+        <h3>{t('retr.title')}</h3>
+        <p className="hint">{t('retr.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-embedding-provider">Embedding provider</label>
+            <label htmlFor="settings-embedding-provider">{t('retr.provider')}</label>
+            {/* The provider sent is the server's own value. */}
             <select id="settings-embedding-provider" value={values.embedding_provider} onChange={set('embedding_provider')}>
-              <option value="concept">Concept (recommended, offline)</option>
-              <option value="hashing">Legacy character matching</option>
-              <option value="sentence_transformers">Neural encoder (requires install)</option>
+              <option value="concept">{t('retr.concept')}</option>
+              <option value="hashing">{t('retr.hashing')}</option>
+              <option value="sentence_transformers">{t('retr.neural')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-neural-model-name">Neural model name</label>
+            <label htmlFor="settings-neural-model-name">{t('retr.modelName')}</label>
             <input id="settings-neural-model-name" value={values.embedding_model || ''} onChange={set('embedding_model')}
               placeholder="all-MiniLM-L6-v2" />
           </div>
           <div>
-            <label htmlFor="settings-vector-weight-in-hybrid">Vector weight in hybrid search <span className="hint">(0–1)</span></label>
+            <label htmlFor="settings-vector-weight-in-hybrid">{t('retr.vectorWeight')} <span className="hint">{t('retr.zeroToOne')}</span></label>
             <input id="settings-vector-weight-in-hybrid" type="number" step="0.05" min="0" max="1"
               value={values.hybrid_vector_weight || ''} onChange={set('hybrid_vector_weight')} />
           </div>
         </div>
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save retrieval settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('retr.save')}</button></div>
       </div>
 
       <CustomFieldsAdmin />
@@ -1882,13 +1897,13 @@ export default function SettingsPage() {
       <ApiTokensAdmin />
 
       {resetFor && (
-        <Modal onClose={() => setResetFor(null)} label={`Reset password for ${resetFor.email}`} style={{ maxWidth: 420 }}>
-          <h3>Reset password — {resetFor.email}</h3>
-          <label htmlFor="settings-new-password-min-8">New password (min 8 characters)</label>
+        <Modal onClose={() => setResetFor(null)} label={t('reset.label', { email: resetFor.email })} style={{ maxWidth: 420 }}>
+          <h3 data-i18n="data">{t('reset.title', { email: resetFor.email })}</h3>
+          <label htmlFor="settings-new-password-min-8">{t('reset.newPassword')}</label>
           <input id="settings-new-password-min-8" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
           <div className="toolbar" style={{ marginTop: 12 }}>
-            <button disabled={resetPw.length < 8} onClick={submitReset}>Set password</button>
-            <button className="secondary" onClick={() => setResetFor(null)}>Cancel</button>
+            <button disabled={resetPw.length < 8} onClick={submitReset}>{t('reset.submit')}</button>
+            <button className="secondary" onClick={() => setResetFor(null)}>{t('action.cancel')}</button>
           </div>
         </Modal>
       )}

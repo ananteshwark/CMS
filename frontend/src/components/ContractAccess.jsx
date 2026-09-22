@@ -125,7 +125,7 @@ export default function ContractAccess({ srNo, onChange }) {
                     <td>{g.granted_by || '—'}</td>
                     <td>
                       <button className="secondary" disabled={busy} onClick={() => revoke(g)}>
-                        {t('access.remove')}
+                        {t('action.remove')}
                       </button>
                     </td>
                   </tr>

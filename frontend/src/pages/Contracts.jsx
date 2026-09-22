@@ -257,24 +257,24 @@ export default function Contracts() {
         {/* The status and lifecycle values are the server's own enum names.
             The option a person reads is translated; the value sent back is
             not, because the filter has to keep meaning the same thing. */}
-        <MultiSelect allLabel={t('contracts.allStatuses')} value={status} onChange={setStatus}
+        <MultiSelect allLabel={t('contracts.allStatuses')} noun={t('contracts.statuses')} value={status} onChange={setStatus}
           options={['PENDING_VALIDATION', 'VALIDATED', 'REJECTED', 'ARCHIVED']
             .map((v) => ({ value: v, label: t(`status.${v}`) }))} />
-        <MultiSelect allLabel={t('contracts.allLifecycles')} value={lifecycle} onChange={setLifecycle}
+        <MultiSelect allLabel={t('contracts.allLifecycles')} noun={t('contracts.lifecycles')} value={lifecycle} onChange={setLifecycle}
           options={['ACTIVE', 'EXPIRED', 'RENEWED', 'TERMINATED']
             .map((v) => ({ value: v, label: t(`lifecycle.${v}`) }))} />
-        <MultiSelect allLabel={t('contracts.allDepartments')} value={deptId} onChange={setDeptId}
+        <MultiSelect allLabel={t('contracts.allDepartments')} noun={t('contracts.departments')} value={deptId} onChange={setDeptId}
           options={departments.map((d) => ({ value: String(d.id), label: d.name }))} />
-        <MultiSelect allLabel={t('contracts.allTypes')} value={ctype} onChange={setCtype} options={types} />
-        <MultiSelect allLabel={t('contracts.allEntities')} value={entity} onChange={setEntity} options={entities} />
-        <MultiSelect allLabel={t('contracts.allTags')} value={tagId} onChange={setTagId}
+        <MultiSelect allLabel={t('contracts.allTypes')} noun={t('contracts.types')} value={ctype} onChange={setCtype} options={types} />
+        <MultiSelect allLabel={t('contracts.allEntities')} noun={t('contracts.entities')} value={entity} onChange={setEntity} options={entities} />
+        <MultiSelect allLabel={t('contracts.allTags')} noun={t('contracts.tags')} value={tagId} onChange={setTagId}
           options={tags.map((tag) => ({ value: String(tag.id), label: tag.name }))} />
         <select aria-label={t('contracts.phiAny')} value={phi} onChange={(e) => setPhi(e.target.value)} title={t('contracts.phiTitle')}>
           <option value="">{t('contracts.phiAny')}</option>
           <option value="true">{t('contracts.phiYes')}</option>
           <option value="false">{t('contracts.phiNo')}</option>
         </select>
-        <MultiSelect allLabel={t('contracts.anyRisk')} value={riskLevel} onChange={setRiskLevel}
+        <MultiSelect allLabel={t('contracts.anyRisk')} noun={t('contracts.risks')} value={riskLevel} onChange={setRiskLevel}
           options={[{ value: 'high', label: t('contracts.riskHigh') }, { value: 'medium', label: t('contracts.riskMedium') }, { value: 'low', label: t('contracts.riskLow') }]} />
         <select aria-label={t('contracts.holdAny')} value={hold} onChange={(e) => setHold(e.target.value)} title={t('contracts.holdTitle')}>
           <option value="">{t('contracts.holdAny')}</option>
