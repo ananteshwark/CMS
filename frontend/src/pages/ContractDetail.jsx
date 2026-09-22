@@ -26,6 +26,14 @@ const KNOWN_FIELDS = new Set([
 ])
 
 const ATTACH_KINDS = ['amendment', 'annexure', 'signed', 'other']
+
+// One amendment may change several terms, so the form collects rows. The
+// server says which fields are amendable; the first row starts on whichever it
+// names first rather than on a guess this file would have to keep in step.
+const BLANK_AMENDMENT = {
+  title: '', reason: '', effective_date: '',
+  rows: [{ field: '', value: '' }],
+}
 const PAY_STATUSES = ['SCHEDULED', 'INVOICED', 'PAID']
 
 // Split the document text into plain + highlighted segments for each flagged
@@ -358,6 +366,8 @@ export default function ContractDetail() {
   const [newPay, setNewPay] = useState({ description: '', amount: '', due_date: '', po_reference: '' })
   const [group, setGroup] = useState(null)
   const [linkSr, setLinkSr] = useState('')
+  const [amendments, setAmendments] = useState(null)
+  const [newAmend, setNewAmend] = useState(BLANK_AMENDMENT)
 
   const load = useCallback(() => {
     api.get(`/contracts/${srNo}`).then((data) => {
@@ -375,6 +385,7 @@ export default function ContractDetail() {
     api.get(`/contracts/${srNo}/audit`).then(setAudit).catch(() => {})
     api.get(`/contracts/${srNo}/attachments`).then(setAttachments).catch(() => {})
     api.get(`/contracts/${srNo}/notes`).then(setNotes).catch(() => {})
+    api.get(`/contracts/${srNo}/amendments`).then(setAmendments).catch(() => {})
     api.get(`/contracts/${srNo}/reminder-schedule`).then(setSchedule).catch(() => {})
     api.get(`/rules/reminder-log?contract_id=${srNo}`).then(setReminderLog).catch(() => {})
     api.get('/rules').then(setRules).catch(() => {})
@@ -540,6 +551,53 @@ export default function ContractDetail() {
   async function deleteAttachment(id) {
     try {
       await api.del(`/contracts/${srNo}/attachments/${id}`)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function createAmendment() {
+    const changes = {}
+    for (const r of newAmend.rows) {
+      if (!r.field || r.value === '') continue
+      changes[r.field] = r.value
+    }
+    if (!Object.keys(changes).length) { setError(t('amend.needsATerm')); return }
+    setError(null)
+    try {
+      await api.post(`/contracts/${srNo}/amendments`, {
+        title: newAmend.title || null,
+        reason: newAmend.reason || null,
+        effective_date: newAmend.effective_date || null,
+        changes,
+      })
+      setNewAmend(BLANK_AMENDMENT)
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function executeAmendment(id) {
+    setError(null)
+    try {
+      const row = await api.post(`/contracts/${srNo}/amendments/${id}/execute`, {})
+      // A future-dated amendment is signed and waiting, which is not obvious
+      // from the screen going quiet.
+      setMessage(row.pending_effective
+        ? t('amend.willApplyOn', { date: row.effective_date })
+        : t('amend.nowInForce'))
+      load()
+    } catch (e) { setError(e.message) }
+  }
+
+  async function voidAmendment(id) {
+    if (!await confirmDialog(t('amend.voidConfirm'))) return
+    setError(null)
+    try {
+      const out = await api.post(`/contracts/${srNo}/amendments/${id}/void`, {})
+      // Naming what could not be undone is the point: those terms still hold a
+      // value this amendment set, and somebody has to decide what they should be.
+      setMessage((out.changed_since || []).length
+        ? t('amend.voidedPartly', { fields: out.changed_since.join(', ') })
+        : t('amend.voided'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -905,6 +963,115 @@ export default function ContractDetail() {
                   accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tif,.tiff"
                   onChange={(e) => setAttachFile(e.target.files[0] || null)} />
                 <button disabled={!attachFile} onClick={uploadAttachment}>{t('detail.attach')}</button>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h3>{t('amend.title')}</h3>
+            <p className="hint">{t('amend.intro')}</p>
+            <table className="grid">
+              <thead><tr><th>{t('amend.colNumber')}</th><th>{t('amend.colChange')}</th>
+                <th>{t('amend.colEffective')}</th><th>{t('amend.colStatus')}</th><th></th></tr></thead>
+              <tbody>
+                {(amendments?.amendments || []).map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      {t('amend.number', { n: a.number })}
+                      {a.title && <div className="hint" data-i18n="data">{a.title}</div>}
+                    </td>
+                    <td>
+                      {Object.entries(a.changes || {}).map(([field, ch]) => (
+                        <div key={field} className="hint">
+                          {t(`field.${field}`)}: {ch.from == null ? t('amend.unset') : String(ch.from)}
+                          {' → '}{ch.to == null ? t('amend.unset') : String(ch.to)}
+                        </div>
+                      ))}
+                    </td>
+                    <td>{a.effective_date ? fmt.date(a.effective_date) : t('amend.onSignature')}</td>
+                    <td>
+                      <span className={`badge ${a.status === 'EXECUTED' ? 'VALIDATED' : a.status === 'VOID' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>
+                        {t(`amend.status.${a.status}`)}
+                      </span>
+                      {/* Signed but not yet in force is a state people ask
+                          about, and the status alone does not show it. */}
+                      {a.pending_effective && <div className="hint">{t('amend.waitingForDate')}</div>}
+                    </td>
+                    <td>
+                      {canValidate && (
+                        <div className="toolbar" style={{ margin: 0 }}>
+                          {a.status === 'DRAFT' && (
+                            <button className="secondary" onClick={() => executeAmendment(a.id)}>{t('amend.execute')}</button>
+                          )}
+                          {a.status !== 'VOID' && (
+                            <button className="danger" onClick={() => voidAmendment(a.id)}>{t('amend.void')}</button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {amendments && amendments.amendments.length === 0 && (
+                  <tr><td colSpan={5} className="hint">{t('amend.none')}</td></tr>
+                )}
+              </tbody>
+            </table>
+
+            {canValidate && amendments && (
+              <div style={{ marginTop: 10, borderTop: '1px solid #e6ebf0', paddingTop: 10 }}>
+                <strong>{t('amend.newHeading')}</strong>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 6 }}>
+                  <div>
+                    <label htmlFor="amend-title">{t('amend.fieldTitle')}</label>
+                    <input id="amend-title" value={newAmend.title}
+                      onChange={(e) => setNewAmend({ ...newAmend, title: e.target.value })} />
+                  </div>
+                  <div>
+                    <label htmlFor="amend-effective">{t('amend.fieldEffective')}</label>
+                    <input id="amend-effective" type="date" value={newAmend.effective_date}
+                      onChange={(e) => setNewAmend({ ...newAmend, effective_date: e.target.value })} />
+                    <p className="hint">{t('amend.effectiveHint')}</p>
+                  </div>
+                </div>
+                <label htmlFor="amend-reason" style={{ marginTop: 8 }}>{t('amend.fieldReason')}</label>
+                <input id="amend-reason" value={newAmend.reason}
+                  onChange={(e) => setNewAmend({ ...newAmend, reason: e.target.value })} />
+
+                <span className="field-label" style={{ marginTop: 8 }}>{t('amend.termsChanged')}</span>
+                {newAmend.rows.map((row, i) => (
+                  <div className="toolbar" key={i} style={{ margin: '4px 0' }}>
+                    <select aria-label={t('amend.fieldTerm')} value={row.field}
+                      onChange={(e) => setNewAmend({
+                        ...newAmend,
+                        rows: newAmend.rows.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)),
+                      })}>
+                      <option value="">{t('amend.pickTerm')}</option>
+                      {(amendments.amendable_fields || []).map((f) => (
+                        <option key={f} value={f}>{t(`field.${f}`)}</option>
+                      ))}
+                    </select>
+                    <input aria-label={t('amend.fieldNewValue')} placeholder={t('amend.newValuePlaceholder')}
+                      value={row.value}
+                      onChange={(e) => setNewAmend({
+                        ...newAmend,
+                        rows: newAmend.rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)),
+                      })} />
+                    {newAmend.rows.length > 1 && (
+                      <button className="danger" aria-label={t('action.delete')}
+                        onClick={() => setNewAmend({
+                          ...newAmend, rows: newAmend.rows.filter((_, j) => j !== i),
+                        })}>×</button>
+                    )}
+                  </div>
+                ))}
+                <div className="toolbar" style={{ marginTop: 6 }}>
+                  <button className="secondary" onClick={() => setNewAmend({
+                    ...newAmend, rows: [...newAmend.rows, { field: '', value: '' }],
+                  })}>{t('amend.addTerm')}</button>
+                  <span className="spacer" />
+                  <button onClick={createAmendment}>{t('amend.draft')}</button>
+                </div>
+                <p className="hint">{t('amend.draftHint')}</p>
               </div>
             )}
           </div>

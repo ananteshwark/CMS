@@ -39,6 +39,16 @@ def _job():
     except Exception:
         log.exception("Approval SLA sweep failed")
         db.rollback()
+    try:
+        # Put into force the amendments whose effective date has arrived. One
+        # signed in March to take effect in April is not true in March, so it
+        # waits here rather than being applied when it was signed.
+        from .amendments import sweep as amendment_sweep
+        amendment_sweep(db)
+        db.commit()
+    except Exception:
+        log.exception("Amendment sweep failed")
+        db.rollback()
     finally:
         db.close()
 

@@ -528,6 +528,58 @@ class ContractAttachment(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ContractAmendment(Base):
+    """A signed change to a contract that is already in the register.
+
+    Amendments used to be one of two things, and neither answered the question
+    anybody actually asks. Uploaded as an attachment they changed nothing: the
+    register went on showing the original value and the original end date, and
+    "what is this contract worth after three amendments" had no answer short of
+    opening the PDFs. Authored in the drafting module they became a *second
+    contract* in the same renewal thread, which double-counts the money in every
+    portfolio total and leaves two rows where the organisation has one agreement.
+
+    An amendment is neither of those. It is a dated record of which terms it
+    changed, belonging to the contract it amends.
+
+    See services/amendments.py for the three judgements that shape this table:
+    why the change is applied to the contract rather than resolved on every
+    read, why the effective date rather than the signature date decides when
+    that happens, and what voiding one may and may not undo.
+    """
+    __tablename__ = "contract_amendments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    # "Amendment No. 2" — per contract, assigned on creation and never reused,
+    # so a void leaves a gap rather than renumbering the ones after it. People
+    # cite these numbers in correspondence; renumbering would invalidate the
+    # citation.
+    number: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the change takes effect, which is not when it was signed: an
+    # amendment agreed in March to take effect in April is not true in March.
+    effective_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
+    signed_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    # {field: {"from": <as it was when applied>, "to": <new>}}. `from` is
+    # captured at apply time rather than at drafting time, because the contract
+    # may have moved in between and a stale `from` would misreport the history.
+    changes: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    # DRAFT | EXECUTED | VOID. A plain string rather than an Enum: a Postgres
+    # enum type is painful to add a value to later, and this list will grow.
+    status: Mapped[str] = mapped_column(String(20), default="DRAFT", index=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The signed amendment document, kept as an ordinary contract attachment so
+    # it shows up everywhere attachments already do.
+    attachment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("contract_attachments.id"), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ContractNote(Base):
     """Free-text collaboration notes on a contract (validators/admins)."""
     __tablename__ = "contract_notes"

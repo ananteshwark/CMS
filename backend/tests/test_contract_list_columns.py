@@ -102,14 +102,27 @@ class TestNoExtraQueries:
         from app.database import SessionLocal, engine
         from app.models import utcnow
 
+        from app.auth import hash_password
+        from app.models import User, UserRole
+
         session = SessionLocal()
         try:
+            # A *different* validator on every row. With one validator shared by
+            # all twelve, a lazy load fires once and the identity map serves the
+            # rest, so the count does not grow and the test passes with the
+            # eager load deleted — it was measuring nothing. Distinct users are
+            # what make an N+1 an N+1.
             for i in range(12):
+                who = User(email=f"npo-{uuid.uuid4().hex[:8]}@example.com",
+                           name=f"Validator {i}", role=UserRole.VALIDATOR,
+                           hashed_password=hash_password("validatorpass123"))
+                session.add(who)
+                session.flush()
                 session.add(Contract(
                     vendor_name_raw=f"NPlusOne-{uuid.uuid4().hex[:6]}", contract_service="svc",
                     status=ContractStatus.VALIDATED, lifecycle_status=LifecycleStatus.ACTIVE,
                     contract_link=f"/opt/cms/watched/file-{i}.pdf",
-                    validated_by_id=validator["id"], validated_at=utcnow(),
+                    validated_by_id=who.id, validated_at=utcnow(),
                     raw_extracted={}, confidence={}))
             session.commit()
         finally:
@@ -126,6 +139,14 @@ class TestNoExtraQueries:
             finally:
                 event.remove(engine, "before_cursor_execute", before)
             return len(statements)
+
+        # Discarded. The first call to this endpoint after the fixtures are
+        # built does work the later ones do not — it settles any contract whose
+        # end date has passed, and reads a setting that is then in the session's
+        # identity map. Measuring a cold call against a warm one made the count
+        # *fall* as the page grew, which is not an N+1 in either direction: it
+        # was the warm-up being counted as signal.
+        count_for(3)
 
         few, many = count_for(3), count_for(12)
         assert few == many, (

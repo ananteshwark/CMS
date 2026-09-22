@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from ..services import integrity, record_access
 from ..services.file_serving import safe_file_response
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from ..models import (
     AuditLog,
     Contract,
     ContractAccessGrant,
+    ContractAmendment,
     ContractAttachment,
     ContractNote,
     ContractRecipient,
@@ -1118,6 +1120,166 @@ def delete_attachment(
     log_action(db, "contract", sr_no, "REMOVE_ATTACHMENT", user_id=user.id, old_value=attachment.filename)
     db.commit()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Amendments (see services/amendments.py)
+# ---------------------------------------------------------------------------
+
+class AmendmentIn(BaseModel):
+    title: str | None = None
+    reason: str | None = None
+    effective_date: date | None = None
+    signed_date: date | None = None
+    # {field: new_value}. The service says which fields an amendment may touch
+    # and why the rest are a different document.
+    changes: dict = {}
+    attachment_id: int | None = None
+
+
+class AmendmentPatch(BaseModel):
+    title: str | None = None
+    reason: str | None = None
+    effective_date: date | None = None
+    signed_date: date | None = None
+    changes: dict | None = None
+    attachment_id: int | None = None
+
+
+@router.get("/{sr_no}/amendments")
+def list_amendments(sr_no: int, db: Session = Depends(get_db),
+                    user: User = Depends(require_viewer)):
+    from ..services.amendments import AMENDABLE_FIELDS, history
+
+    contract = _get_contract(db, sr_no, user)
+    return {"amendments": history(db, contract),
+            "amendable_fields": list(AMENDABLE_FIELDS)}
+
+
+@router.post("/{sr_no}/amendments")
+def create_amendment(sr_no: int, payload: AmendmentIn, db: Session = Depends(get_db),
+                     user: User = Depends(require_validator)):
+    """Draft an amendment. Nothing changes on the contract until it is executed."""
+    from ..services import amendments as AM
+
+    contract = _get_contract_for_write(db, sr_no, user)
+    try:
+        changes = AM.validate_changes(payload.changes)
+    except AM.AmendmentError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    row = ContractAmendment(
+        contract_id=contract.sr_no, number=AM.next_number(db, contract.sr_no),
+        title=(payload.title or "").strip() or None,
+        reason=(payload.reason or "").strip() or None,
+        effective_date=payload.effective_date, signed_date=payload.signed_date,
+        changes=changes, status=AM.DRAFT, attachment_id=payload.attachment_id,
+        created_by_id=user.id)
+    db.add(row)
+    db.flush()
+    log_action(db, "contract", contract.sr_no, "AMENDMENT_DRAFTED", user_id=user.id,
+               field=f"amendment {row.number}", new_value=", ".join(changes))
+    db.commit()
+    return AM.as_dict(row)
+
+
+def _get_amendment(db: Session, sr_no: int, amendment_id: int) -> ContractAmendment:
+    row = db.get(ContractAmendment, amendment_id)
+    if row is None or row.contract_id != sr_no:
+        raise HTTPException(404, "Amendment not found")
+    return row
+
+
+@router.put("/{sr_no}/amendments/{amendment_id}")
+def update_amendment(sr_no: int, amendment_id: int, payload: AmendmentPatch,
+                     db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Edit a draft amendment. An executed one is a signed document, not a form."""
+    from ..services import amendments as AM
+
+    _get_contract_for_write(db, sr_no, user)
+    row = _get_amendment(db, sr_no, amendment_id)
+    if row.status != AM.DRAFT:
+        raise HTTPException(409, "This amendment has been executed. Void it and "
+                                 "raise another rather than editing what was signed.")
+    if payload.changes is not None:
+        try:
+            row.changes = AM.validate_changes(payload.changes)
+        except AM.AmendmentError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    for field in ("title", "reason", "effective_date", "signed_date", "attachment_id"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(row, field, value)
+    log_action(db, "contract", sr_no, "AMENDMENT_EDITED", user_id=user.id,
+               field=f"amendment {row.number}")
+    db.commit()
+    return AM.as_dict(row)
+
+
+@router.post("/{sr_no}/amendments/{amendment_id}/execute")
+def execute_amendment(sr_no: int, amendment_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(require_validator)):
+    """Mark an amendment signed, and put it in force if its date has arrived.
+
+    An amendment dated in the future is executed and waits — the nightly sweep
+    applies it on the day. Applying it now would move an end date or a value
+    before the parties agreed it moves.
+    """
+    from ..services import amendments as AM
+
+    _get_contract_for_write(db, sr_no, user)
+    row = _get_amendment(db, sr_no, amendment_id)
+    if row.status == AM.VOID:
+        raise HTTPException(409, "This amendment was voided.")
+    if row.status == AM.EXECUTED:
+        return AM.as_dict(row)
+
+    row.status = AM.EXECUTED
+    applied = {}
+    if AM.is_due(row):
+        try:
+            applied = AM.apply(db, row)
+        except AM.AmendmentError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    log_action(db, "contract", sr_no, "AMENDMENT_EXECUTED", user_id=user.id,
+               field=f"amendment {row.number}",
+               new_value=(", ".join(f"{f}: {c.get('from')} → {c.get('to')}"
+                                    for f, c in applied.items())
+                          if applied else f"in force from {row.effective_date}"))
+    db.commit()
+    return AM.as_dict(row)
+
+
+@router.post("/{sr_no}/amendments/{amendment_id}/void")
+def void_amendment(sr_no: int, amendment_id: int, reason: str = Query(""),
+                   db: Session = Depends(get_db), user: User = Depends(require_validator)):
+    """Withdraw an amendment and undo what it did, where nothing has changed it since.
+
+    The row is kept, not deleted: an amendment that was signed and then
+    withdrawn is part of what happened to this contract.
+    """
+    from ..services import amendments as AM
+
+    _get_contract_for_write(db, sr_no, user)
+    row = _get_amendment(db, sr_no, amendment_id)
+    if row.status == AM.VOID:
+        return AM.as_dict(row)
+
+    restored, left = AM.revert(db, row)
+    row.status = AM.VOID
+    row.voided_at = utcnow()
+    row.void_reason = (reason or "").strip() or None
+    log_action(db, "contract", sr_no, "AMENDMENT_VOIDED", user_id=user.id,
+               field=f"amendment {row.number}",
+               new_value=f"restored: {', '.join(restored) or 'nothing'}"
+                         + (f"; changed since, left as they are: {', '.join(left)}" if left else ""))
+    db.commit()
+    out = AM.as_dict(row)
+    # Naming what was *not* undone is the point: those fields now hold a value
+    # this amendment set and somebody has to decide what they should be.
+    out["restored"] = restored
+    out["changed_since"] = left
+    return out
 
 
 @router.get("/{sr_no}/notes")
