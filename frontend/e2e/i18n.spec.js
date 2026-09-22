@@ -91,7 +91,7 @@ test.describe('language', () => {
     '/authoring/new', '/authoring/drafts', '/authoring/templates', '/authoring/inbox',
     '/authoring/signatures', '/authoring/drafts/1/review-edit', '/validation/2',
     '/authoring/clauses', '/authoring/drafts/1/redline',
-    '/contracts/1', '/contracts/new', '/authoring/drafts/1',
+    '/contracts/1', '/contracts/new', '/authoring/drafts/1', '/settings',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
@@ -125,26 +125,62 @@ test.describe('language', () => {
     // titles its panes with `strong` rather than a heading — without those two
     // either could revert to English entirely with this still green. Adding
     // `strong` across all the listed pages cost exactly one data marker.
+    // Names of other people's products. "Google Drive" and "Microsoft Teams"
+    // are what the panels that configure them are called in Hindi too, and a
+    // translation that rendered them otherwise would be describing a different
+    // product. Longest first, because "Google Drive" has to go before
+    // "Google" leaves "Drive" behind. They are struck out as whole phrases on
+    // purpose: "Active Directory" is exempt, a stray "Active" is not.
+    const PRODUCT_NAMES = [
+      'Microsoft Teams', 'Active Directory', 'Google Drive', 'Google Workspace',
+      'Google', 'Slack', 'Teams', 'Anthropic', 'Claude', 'OpenAI', 'Gemini',
+      'DocuSign', 'OAuth', 'Word', 'Drive',
+    ]
+
+    const scan = () => page.evaluate((names) => {
+      const out = []
+      const DATA = '[data-i18n="data"]'
+      for (const el of document.querySelectorAll('.main h2, .main h3, .main th, .main label, .main strong')) {
+        if (el.closest(DATA)) continue          // itself data, or inside some
+        const copy = el.cloneNode(true)
+        copy.querySelectorAll(DATA).forEach((n) => n.remove())
+        let text = copy.textContent || ''
+        for (const name of names) text = text.split(name).join(' ')
+        // Not English: a run inside snake_case is an identifier, so the
+        // "contract" in a hint's "e.g. contract_value, payment_term" is the
+        // field key the admin has to type, not a word anybody can translate.
+        // Both edges are anchored against letters as well: a bare trailing
+        // (?!_) would just backtrack a character and match "contrac".
+        const hit = (text.match(/(?<![._A-Za-z])[A-Za-z]{2,}(?![_A-Za-z])/g) || [])
+          .filter((w) => w !== w.toUpperCase())
+        if (hit.length) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
+      }
+      return out
+    }, PRODUCT_NAMES)
+
     await login(page)
     await page.locator('#locale-switcher').selectOption('hi')
     const found = []
     for (const path of TRANSLATED) {
       await page.goto(path)
       await page.waitForLoadState('networkidle')
-      const words = await page.evaluate(() => {
-        const out = []
-        const DATA = '[data-i18n="data"]'
-        for (const el of document.querySelectorAll('.main h2, .main h3, .main th, .main label, .main strong')) {
-          if (el.closest(DATA)) continue          // itself data, or inside some
-          const copy = el.cloneNode(true)
-          copy.querySelectorAll(DATA).forEach((n) => n.remove())
-          const hit = ((copy.textContent || '').match(/(?<!\.)\b[A-Za-z]{2,}/g) || [])
-            .filter((w) => w !== w.toUpperCase())
-          if (hit.length) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
-        }
-        return out
-      })
+      const words = await scan()
       if (words.length) found.push(`${path}: ${words.join(', ')}`)
+
+      // A tabbed page shows one tab at a time, so landing on it and reading
+      // the DOM covers the first tab and nothing else. Admin Settings has
+      // seven, six of which would have been invisible to this check — which is
+      // to say six of which could revert to English with the suite green.
+      // Clicking through is generic rather than a special case for /settings,
+      // so the next tabbed page is covered the day it is listed above.
+      const tabs = page.locator('.settings-tabs button')
+      for (let i = 1; i < await tabs.count(); i += 1) {
+        await tabs.nth(i).click()
+        await page.waitForLoadState('networkidle')
+        const name = (await tabs.nth(i).textContent() || '').trim()
+        const onTab = await scan()
+        if (onTab.length) found.push(`${path} (${name}): ${onTab.join(', ')}`)
+      }
     }
     expect(found, found.join(' | ')).toEqual([])
   })

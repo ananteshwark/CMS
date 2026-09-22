@@ -9,6 +9,24 @@ import { useI18n, useT } from '../i18n'
 
 const ROLE_OPTIONS = ['SUPER_ADMIN', 'ADMIN', 'VALIDATOR', 'VIEWER', 'AUTHOR', 'LEGAL', 'APPROVER', 'REQUESTER']
 
+// The shapes a custom field can take, mirroring FIELD_TYPES in
+// backend/app/models.py. The value is the server's; the key beside it is what
+// the reader sees, in the picker and in the table that lists existing fields.
+const FIELD_TYPE_KEYS = {
+  text: 'customFields.typeText',
+  number: 'customFields.typeNumber',
+  date: 'customFields.typeDate',
+  select: 'customFields.typeSelect',
+  bool: 'customFields.typeBool',
+}
+const FIELD_TYPES = Object.keys(FIELD_TYPE_KEYS)
+
+/** The reader's name for a field type, falling back to the server's own word
+ *  for a type this build does not know about. */
+function fieldTypeLabel(kind, t) {
+  return FIELD_TYPE_KEYS[kind] ? t(FIELD_TYPE_KEYS[kind]) : kind
+}
+
 // The roles a newly provisioned account may be given, in the order they are
 // offered. Super Admin is deliberately absent: an account created by a sign-in
 // must never arrive at the top of the application.
@@ -1301,14 +1319,14 @@ export default function SettingsPage() {
           </div>
           <ApprovalWorkflowEditor value={values.approval_policy || ''}
             onChange={(v) => setValues({ ...values, approval_policy: v })} />
-          <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save settings</button></div>
+          <div style={{ marginTop: 8 }}><button onClick={saveSettings}>{t('approval.saveSettings')}</button></div>
           <div style={{ marginTop: 10 }}>
             <label htmlFor="settings-restricted-authoring-fields-span">{t('approval.restrictedAuthoring')} <span className="hint">{t('approval.restrictedAuthoringHint')}</span></label>
-            <input id="settings-restricted-authoring-fields-span" value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />
+            <input id="settings-restricted-authoring-fields-span" value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder={t('approval.restrictedAuthoringExample')} />
           </div>
           <div style={{ marginTop: 10 }}>
             <label htmlFor="settings-restricted-contract-register-fields">{t('approval.restrictedRegister')} <span className="hint">{t('approval.restrictedRegisterHint')}</span></label>
-            <input id="settings-restricted-contract-register-fields" value={values.restricted_contract_fields || ''} onChange={set('restricted_contract_fields')} placeholder="e.g. contract_value, savings_amount" />
+            <input id="settings-restricted-contract-register-fields" value={values.restricted_contract_fields || ''} onChange={set('restricted_contract_fields')} placeholder={t('approval.restrictedRegisterExample')} />
           </div>
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>{t('approval.saveApproval')}</button></div>
         </div>
@@ -1912,6 +1930,7 @@ export default function SettingsPage() {
 }
 
 function CustomFieldsAdmin() {
+  const t = useT()
   const [fields, setFields] = useState([])
   const [form, setForm] = useState({ label: '', field_type: 'text', options: '', applies_to_type: '', required: false })
   const [types, setTypes] = useState([])
@@ -1942,49 +1961,54 @@ function CustomFieldsAdmin() {
 
   return (
     <div className="card">
-      <h3>Custom fields <span className="hint">— admin-defined, per contract type</span></h3>
+      <h3>{t('customFields.title')} <span className="hint">{t('customFields.subtitle')}</span></h3>
       {error && <div className="error">{error}</div>}
       {fields.length > 0 && (
         <table className="grid">
-          <thead><tr><th>Label</th><th>Key</th><th>Type</th><th>Applies to</th><th>Required</th><th>Active</th><th></th></tr></thead>
+          <thead><tr><th>{t('customFields.colLabel')}</th><th>{t('customFields.colKey')}</th>
+            <th>{t('customFields.colType')}</th><th>{t('customFields.colAppliesTo')}</th>
+            <th>{t('customFields.colRequired')}</th><th>{t('customFields.colActive')}</th><th></th></tr></thead>
           <tbody>
             {fields.map((f) => (
               <tr key={f.id}>
-                <td>{f.label}</td>
+                <td data-i18n="data">{f.label}</td>
                 <td className="hint">{f.key}</td>
-                <td>{f.field_type}{f.field_type === 'select' && f.options.length ? ` (${f.options.join(', ')})` : ''}</td>
-                <td>{f.applies_to_type || <span className="hint">all types</span>}</td>
+                <td>{fieldTypeLabel(f.field_type, t)}{f.field_type === 'select' && f.options.length ? ` (${f.options.join(', ')})` : ''}</td>
+                <td>{f.applies_to_type || <span className="hint">{t('customFields.allTypesCell')}</span>}</td>
                 <td>{f.required ? '✓' : ''}</td>
-                <td><button className="secondary" onClick={() => toggleActive(f)}>{f.active ? 'Active' : 'Inactive'}</button></td>
-                <td><button className="danger" onClick={() => remove(f.id)}>×</button></td>
+                <td><button className="secondary" onClick={() => toggleActive(f)}>{t(f.active ? 'customFields.active' : 'customFields.inactive')}</button></td>
+                <td><button className="danger" aria-label={t('action.remove')} onClick={() => remove(f.id)}>×</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-        <input placeholder="Field label…" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-        <select aria-label="text" value={form.field_type} onChange={(e) => setForm({ ...form, field_type: e.target.value })}>
-          <option value="text">text</option><option value="number">number</option>
-          <option value="date">date</option><option value="select">select</option><option value="bool">yes/no</option>
+        <input placeholder={t('customFields.labelPlaceholder')} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+        {/* The field type sent is the server's own value. */}
+        <select aria-label={t('customFields.fieldType')} value={form.field_type} onChange={(e) => setForm({ ...form, field_type: e.target.value })}>
+          {FIELD_TYPES.map((kind) => (
+            <option key={kind} value={kind}>{t(FIELD_TYPE_KEYS[kind])}</option>
+          ))}
         </select>
         {form.field_type === 'select' && (
-          <input placeholder="Options, comma-separated" value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} style={{ minWidth: 180 }} />
+          <input placeholder={t('customFields.optionsPlaceholder')} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} style={{ minWidth: 180 }} />
         )}
-        <select aria-label="Types filter" value={form.applies_to_type} onChange={(e) => setForm({ ...form, applies_to_type: e.target.value })}>
-          <option value="">All types</option>
-          {types.map((t) => <option key={t} value={t}>{t}</option>)}
+        <select aria-label={t('customFields.typesFilter')} value={form.applies_to_type} onChange={(e) => setForm({ ...form, applies_to_type: e.target.value })}>
+          <option value="">{t('customFields.allTypes')}</option>
+          {types.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
         </select>
         <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
-          <input type="checkbox" style={{ width: 'auto' }} checked={form.required} onChange={(e) => setForm({ ...form, required: e.target.checked })} /> required
+          <input type="checkbox" style={{ width: 'auto' }} checked={form.required} onChange={(e) => setForm({ ...form, required: e.target.checked })} /> {t('customFields.required')}
         </label>
-        <button disabled={!form.label.trim()} onClick={create}>Add field</button>
+        <button disabled={!form.label.trim()} onClick={create}>{t('customFields.add')}</button>
       </div>
     </div>
   )
 }
 
 function FxRatesAdmin() {
+  const { t, fmt } = useI18n()
   const [base, setBase] = useState('INR')
   const [rates, setRates] = useState([])
   const [form, setForm] = useState({ currency: '', rate_to_base: '' })
@@ -2008,32 +2032,33 @@ function FxRatesAdmin() {
 
   return (
     <div className="card">
-      <h3>Currencies &amp; FX rates <span className="hint">— normalize portfolio value (G15)</span></h3>
+      <h3>{t('fx.title')} <span className="hint">{t('fx.subtitle')}</span></h3>
       {error && <div className="error">{error}</div>}
       <div className="toolbar" style={{ margin: '0 0 10px' }}>
-        <label style={{ margin: 0 }} htmlFor="settings-base-currency">Base currency:</label>
+        <label style={{ margin: 0 }} htmlFor="settings-base-currency">{t('fx.baseCurrency')}</label>
         <input id="settings-base-currency" value={base} onChange={(e) => setBase(e.target.value.toUpperCase())} style={{ maxWidth: 100 }} />
-        <button className="secondary" onClick={saveBase}>Save base</button>
-        <span className="hint">Each rate = how many {base} one unit is worth. The base currency is always 1.</span>
+        <button className="secondary" onClick={saveBase}>{t('fx.saveBase')}</button>
+        <span className="hint">{t('fx.baseHint', { base })}</span>
       </div>
       {rates.length > 0 && (
         <table className="grid">
-          <thead><tr><th>Currency</th><th>Rate → {base}</th><th>Updated</th><th></th></tr></thead>
+          <thead><tr><th>{t('fx.colCurrency')}</th><th>{t('fx.colRate', { base })}</th>
+            <th>{t('fx.colUpdated')}</th><th></th></tr></thead>
           <tbody>
             {rates.map((r) => (
               <tr key={r.currency}>
                 <td>{r.currency}</td><td>{r.rate_to_base}</td>
-                <td className="hint">{r.updated_at ? new Date(r.updated_at).toLocaleDateString() : '—'}</td>
-                <td><button className="danger" onClick={() => remove(r.currency)}>×</button></td>
+                <td className="hint">{fmt.date(r.updated_at)}</td>
+                <td><button className="danger" aria-label={t('action.remove')} onClick={() => remove(r.currency)}>×</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       <div className="toolbar" style={{ marginTop: 8 }}>
-        <input placeholder="Currency (e.g. USD)" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} style={{ maxWidth: 140 }} />
-        <input type="number" step="0.0001" placeholder={`Rate → ${base}`} value={form.rate_to_base} onChange={(e) => setForm({ ...form, rate_to_base: e.target.value })} style={{ maxWidth: 140 }} />
-        <button disabled={!form.currency.trim() || !form.rate_to_base} onClick={upsert}>Set rate</button>
+        <input placeholder={t('fx.currencyPlaceholder')} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} style={{ maxWidth: 140 }} />
+        <input type="number" step="0.0001" placeholder={t('fx.colRate', { base })} value={form.rate_to_base} onChange={(e) => setForm({ ...form, rate_to_base: e.target.value })} style={{ maxWidth: 140 }} />
+        <button disabled={!form.currency.trim() || !form.rate_to_base} onClick={upsert}>{t('fx.setRate')}</button>
       </div>
     </div>
   )
@@ -2049,6 +2074,7 @@ function FxRatesAdmin() {
  * so what the browser is showing can only ever be out of date, never wrong.
  */
 function DirectorySync() {
+  const { t, fmt } = useI18n()
   const [status, setStatus] = useState(null)
   const [tested, setTested] = useState(null)
   const [plan, setPlan] = useState(null)
@@ -2075,13 +2101,11 @@ function DirectorySync() {
   const preview = () => run('plan', async () => { setPlan(await api.get('/directory/plan')) })
   const sync = () => run('sync', async () => {
     const ok = await confirmDialog({
-      title: 'Run the directory sync?',
+      title: t('sync.confirmTitle'),
       message: plan
-        ? `${plan.create.length} accounts will be created and `
-          + `${plan.disable.length} closed. Accounts are closed, never deleted.`
-        : 'This will create, update and close accounts to match the directory. '
-          + 'Preview it first if you have not already.',
-      confirmText: 'Run sync',
+        ? t('sync.confirmPlan', { create: plan.create.length, disable: plan.disable.length })
+        : t('sync.confirmBlind'),
+      confirmText: t('sync.confirmRun'),
     })
     if (!ok) return
     await api.post('/directory/sync')
@@ -2094,20 +2118,20 @@ function DirectorySync() {
 
   return (
     <div className="card">
-      <h3>Run the directory sync</h3>
+      <h3>{t('sync.title')}</h3>
       {error && <div className="error">{error}</div>}
       {!status.configured && (
-        <p className="hint">No directory server is configured yet — fill in the panel above first.</p>
+        <p className="hint">{t('sync.notConfigured')}</p>
       )}
       <div className="toolbar" style={{ margin: '6px 0' }}>
         <button className="secondary" disabled={busy !== null} onClick={test}>
-          {busy === 'test' ? 'Checking…' : 'Test connection'}
+          {t(busy === 'test' ? 'sync.checking' : 'sync.testConnection')}
         </button>
         <button className="secondary" disabled={busy !== null} onClick={preview}>
-          {busy === 'plan' ? 'Working out…' : 'Preview changes'}
+          {t(busy === 'plan' ? 'sync.workingOut' : 'sync.preview')}
         </button>
         <button disabled={busy !== null || !status.enabled} onClick={sync}>
-          {busy === 'sync' ? 'Running…' : 'Run sync now'}
+          {t(busy === 'sync' ? 'sync.running' : 'sync.runNow')}
         </button>
       </div>
 
@@ -2119,28 +2143,35 @@ function DirectorySync() {
         <div style={{ marginTop: 10 }}>
           {plan.blocked && <div className="error">{plan.blocked}</div>}
           <p className="hint">
-            The directory returned {plan.directory_count} people; {plan.governed_count} accounts
-            here are governed by it.
+            {t('sync.counts', {
+              directory: fmt.number(plan.directory_count),
+              governed: fmt.number(plan.governed_count),
+            })}
           </p>
-          <PlanList title="Would be created" rows={plan.create}
+          <PlanList title={t('sync.wouldCreate')} rows={plan.create}
                     render={(r) => `${r.email} — ${r.name} (${r.role})`} />
-          <PlanList title="Would be updated" rows={plan.update}
+          <PlanList title={t('sync.wouldUpdate')} rows={plan.update}
                     render={(r) => `${r.email} — ${Object.keys(r.changes).join(', ')}`} />
           <PlanList
-            title={plan.deprovision === 'disable' ? 'Would be closed' : 'Leavers (reported only)'}
+            title={t(plan.deprovision === 'disable' ? 'sync.wouldClose' : 'sync.leaversOnly')}
             rows={plan.disable} render={(r) => `${r.email} — ${r.why}`} />
-          <PlanList title="Protected from closure" rows={plan.protected}
+          <PlanList title={t('sync.protected')} rows={plan.protected}
                     render={(r) => `${r.email} — ${r.reason}`} />
-          <PlanList title="In the directory but closed here (left closed)"
+          <PlanList title={t('sync.closedLocally')}
                     rows={plan.closed_locally} render={(r) => r.email} />
-          <PlanList title="No directory governs these — never closed by a sync"
+          <PlanList title={t('sync.unmanaged')}
                     rows={plan.unmanaged} render={(r) => `${r.email} (${r.role})`} />
         </div>
       )}
 
       {last && (
         <p className="hint" style={{ marginTop: 10 }}>
-          Last run {new Date(last.at).toLocaleString()}: {last.ok ? last.message : `did not run — ${last.message}`}
+          {/* The outcome sentence is the server's own words either way; only
+              the frame around it and the "did not run" prefix are translated. */}
+          {t('sync.lastRun', {
+            when: fmt.dateTime(last.at),
+            outcome: last.ok ? last.message : t('sync.didNotRun', { message: last.message }),
+          })}
         </p>
       )}
     </div>
@@ -2148,10 +2179,11 @@ function DirectorySync() {
 }
 
 function PlanList({ title, rows, render }) {
+  const t = useT()
   if (!rows || rows.length === 0) return null
   return (
     <div style={{ marginTop: 8 }}>
-      <strong>{title} ({rows.length})</strong>
+      <strong>{t('sync.planCount', { title, count: rows.length })}</strong>
       <ul style={{ margin: '4px 0 0 18px' }}>
         {rows.map((r, i) => <li key={r.email || i}>{render(r)}</li>)}
       </ul>
@@ -2168,6 +2200,7 @@ function PlanList({ title, rows, render }) {
  * asked for.
  */
 function AccessReview() {
+  const { t, fmt } = useI18n()
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState(null)
 
@@ -2183,28 +2216,29 @@ function AccessReview() {
 
   return (
     <div className="card">
-      <h3>Access review</h3>
-      <p className="hint">
-        Everyone and everything that can reach this system, in one list — people
-        and API tokens together, because a token that can write is a way in
-        exactly as a dormant administrator account is.
-      </p>
+      <h3>{t('review.title')}</h3>
+      <p className="hint">{t('review.intro')}</p>
       <table className="grid">
         <tbody>
-          <tr><th style={{ width: 280 }}>Accounts</th><td>{summary.active_users} open of {summary.users}</td></tr>
-          <tr><th>Administrators</th><td>{summary.privileged}</td></tr>
+          <tr><th style={{ width: 280 }}>{t('review.accounts')}</th>
+            <td>{t('review.openOf', {
+              open: fmt.number(summary.active_users), total: fmt.number(summary.users),
+            })}</td></tr>
+          <tr><th>{t('review.administrators')}</th><td>{fmt.number(summary.privileged)}</td></tr>
           <tr>
-            <th>Unused for {summary.dormant_days} days or never</th>
-            <td>{summary.dormant}</td>
+            <th>{t('review.dormant', { days: fmt.number(summary.dormant_days) })}</th>
+            <td>{fmt.number(summary.dormant)}</td>
           </tr>
-          <tr><th>Without a second factor</th><td>{summary.without_second_factor}</td></tr>
+          <tr><th>{t('review.noSecondFactor')}</th><td>{fmt.number(summary.without_second_factor)}</td></tr>
           <tr>
-            <th>Governed by no directory</th>
-            <td>{summary.unmanaged} <span className="hint">— nobody&rsquo;s leaving process will close these</span></td>
+            <th>{t('review.unmanaged')}</th>
+            <td>{fmt.number(summary.unmanaged)} <span className="hint">{t('review.unmanagedHint')}</span></td>
           </tr>
           <tr>
-            <th>API tokens</th>
-            <td>{summary.api_tokens}, of which {summary.writing_tokens} can write</td>
+            <th>{t('review.apiTokens')}</th>
+            <td>{t('review.tokensWriting', {
+              total: fmt.number(summary.api_tokens), writing: fmt.number(summary.writing_tokens),
+            })}</td>
           </tr>
         </tbody>
       </table>
@@ -2212,10 +2246,10 @@ function AccessReview() {
         <button onClick={() => api
           .download('/directory/access-review.csv', 'access-review.csv')
           .catch((e) => setError(e.message))}>
-          Export the full list (CSV)
+          {t('review.export')}
         </button>
       </div>
-      <p className="hint">The export is recorded in the audit log.</p>
+      <p className="hint">{t('review.auditNote')}</p>
     </div>
   )
 }
@@ -2231,7 +2265,14 @@ function ScopePicker({ options, selected, onToggle }) {
   return (
     <div style={{ display: 'grid', gap: 4 }}>
       {options.map((s) => (
-        <label key={s.scope} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        // Both the scope's name and the sentence beside it come from
+        // /api-tokens/scopes. The name is what the caller must send, and the
+        // description is the server's own copy: this list is deliberately not
+        // written out in the browser, so that a scope added to the server
+        // cannot go missing from the form that grants it — which also means
+        // there is no client catalogue to translate it against.
+        <label key={s.scope} data-i18n="data"
+               style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
           <input type="checkbox" checked={selected.includes(s.scope)}
                  onChange={() => onToggle(s.scope)} />
           <span>
@@ -2244,6 +2285,7 @@ function ScopePicker({ options, selected, onToggle }) {
 }
 
 function ApiTokensAdmin() {
+  const { t, fmt } = useI18n()
   const [tokens, setTokens] = useState([])
   const [name, setName] = useState('')
   const [expires, setExpires] = useState('')
@@ -2278,10 +2320,10 @@ function ApiTokensAdmin() {
     if (!name.trim()) return
     setError(null)
     try {
-      const t = await api.post('/api-tokens', {
+      const created = await api.post('/api-tokens', {
         name: name.trim(), expires_on: expires || null, scopes: newScopes,
       })
-      setNewToken(t.token); setName(''); setExpires(''); setNewScopes([]); load()
+      setNewToken(created.token); setName(''); setExpires(''); setNewScopes([]); load()
     } catch (e) { setError(e.message) }
   }
   async function saveScopes(id) {
@@ -2300,65 +2342,61 @@ function ApiTokensAdmin() {
   async function showCatalog() {
     // Catalog requires an API token; if the admin has none, explain.
     if (tokens.length === 0) { setCatalog('need-token'); return }
-    setCatalog('The event catalog is available at GET /api/v1/events/catalog using an X-API-Key header.')
+    setCatalog(t('tokens.catalogAt'))
   }
 
   return (
     <div className="card">
-      <h3>API tokens <span className="hint">— documented REST API (G17)</span></h3>
+      <h3>{t('tokens.title')} <span className="hint">{t('tokens.subtitle')}</span></h3>
       {error && <div className="error">{error}</div>}
-      <p className="hint">
-        Tokens authenticate the documented API under <code>/api/v1</code> (contracts, obligations, event catalog).
-        Send the token in an <code>X-API-Key</code> header. The token is shown once at creation.
-      </p>
-      <p className="hint">
-        Every token can read. A token can only write what you tick below, and a
-        token created before scopes existed can read only — adding an endpoint
-        never widens a token that is already in use. Writes accept an
-        <code> Idempotency-Key</code> header so a caller that retries a timed-out
-        request does not create the same record twice.
-      </p>
+      <p className="hint">{t('tokens.intro')}</p>
+      <p className="hint">{t('tokens.scopesIntro')}</p>
       {newToken && (
         <div className="success" style={{ wordBreak: 'break-all' }}>
-          New token (copy it now — it won’t be shown again): <code>{newToken}</code>
-          <div><button className="secondary" style={{ marginTop: 6 }} onClick={() => setNewToken(null)}>Dismiss</button></div>
+          {t('tokens.newToken')} <code>{newToken}</code>
+          <div><button className="secondary" style={{ marginTop: 6 }} onClick={() => setNewToken(null)}>{t('tokens.dismiss')}</button></div>
         </div>
       )}
       {tokens.length > 0 && (
         <table className="grid">
-          <thead><tr><th>Name</th><th>Prefix</th><th>Can do</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>{t('tokens.colName')}</th><th>{t('tokens.colPrefix')}</th><th>{t('tokens.colCanDo')}</th>
+            <th>{t('tokens.colLastUsed')}</th><th>{t('tokens.colExpires')}</th><th>{t('tokens.colStatus')}</th><th></th></tr></thead>
           <tbody>
-            {tokens.map((t) => (
-              <Fragment key={t.id}>
+            {tokens.map((tok) => (
+              <Fragment key={tok.id}>
                 <tr>
-                  <td>{t.name}</td>
-                  <td className="hint">{t.prefix}…</td>
+                  <td data-i18n="data">{tok.name}</td>
+                  <td className="hint">{tok.prefix}…</td>
                   <td className="hint">
-                    {(t.scopes || ['read']).filter((s) => s !== 'read').length === 0
-                      ? 'read only'
-                      : (t.scopes || []).filter((s) => s !== 'read').join(', ')}
+                    {/* A scope name is what the API checks, so it is shown as
+                        the caller must send it. */}
+                    {(tok.scopes || ['read']).filter((s) => s !== 'read').length === 0
+                      ? t('tokens.readOnly')
+                      : (tok.scopes || []).filter((s) => s !== 'read').join(', ')}
                   </td>
-                  <td className="hint">{t.last_used_at ? new Date(t.last_used_at).toLocaleString() : 'never'}</td>
-                  <td className="hint">{t.expires_at ? new Date(t.expires_at).toLocaleDateString() : '—'}</td>
-                  <td>{t.active ? <span className="badge VALIDATED">active</span> : <span className="badge REJECTED">revoked</span>}</td>
+                  <td className="hint">{tok.last_used_at ? fmt.dateTime(tok.last_used_at) : t('tokens.never')}</td>
+                  <td className="hint">{fmt.date(tok.expires_at)}</td>
+                  <td>{tok.active
+                    ? <span className="badge VALIDATED">{t('tokens.active')}</span>
+                    : <span className="badge REJECTED">{t('tokens.revoked')}</span>}</td>
                   <td>
                     <div className="toolbar" style={{ margin: 0 }}>
                       <button className="secondary" onClick={() => {
-                        setEditing(editing === t.id ? null : t.id)
-                        setDraftScopes((t.scopes || []).filter((s) => s !== 'read'))
-                      }}>{editing === t.id ? 'Cancel' : 'Scopes'}</button>
-                      {t.active && <button className="secondary" onClick={() => revoke(t.id)}>Revoke</button>}
-                      <button className="danger" onClick={() => remove(t.id)}>×</button>
+                        setEditing(editing === tok.id ? null : tok.id)
+                        setDraftScopes((tok.scopes || []).filter((s) => s !== 'read'))
+                      }}>{t(editing === tok.id ? 'action.cancel' : 'tokens.scopes')}</button>
+                      {tok.active && <button className="secondary" onClick={() => revoke(tok.id)}>{t('tokens.revoke')}</button>}
+                      <button className="danger" aria-label={t('action.remove')} onClick={() => remove(tok.id)}>×</button>
                     </div>
                   </td>
                 </tr>
-                {editing === t.id && (
+                {editing === tok.id && (
                   <tr>
                     <td colSpan={7}>
                       <ScopePicker options={grantable} selected={draftScopes}
                                    onToggle={(s) => setDraftScopes(toggle(draftScopes, s))} />
-                      <button style={{ marginTop: 6 }} onClick={() => saveScopes(t.id)}>
-                        Save scopes for {t.name}
+                      <button style={{ marginTop: 6 }} onClick={() => saveScopes(tok.id)}>
+                        {t('tokens.saveScopes', { name: tok.name })}
                       </button>
                     </td>
                   </tr>
@@ -2369,22 +2407,22 @@ function ApiTokensAdmin() {
         </table>
       )}
       <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-        <input placeholder="Token name (e.g. BI tool)" value={name} onChange={(e) => setName(e.target.value)} />
-        <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} title="Optional expiry" />
-        <button disabled={!name.trim()} onClick={create}>Create token</button>
+        <input placeholder={t('tokens.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
+        <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} title={t('tokens.expiryTitle')} />
+        <button disabled={!name.trim()} onClick={create}>{t('tokens.create')}</button>
         <span className="spacer" />
-        <button className="secondary" onClick={showCatalog}>Event catalog</button>
+        <button className="secondary" onClick={showCatalog}>{t('tokens.catalog')}</button>
       </div>
       {grantable.length > 0 && (
         <div style={{ marginTop: 8 }}>
-          <div className="hint">What the new token may write (it can always read):</div>
+          <div className="hint">{t('tokens.newScopesHint')}</div>
           <ScopePicker options={grantable} selected={newScopes}
                        onToggle={(s) => setNewScopes(toggle(newScopes, s))} />
         </div>
       )}
       {catalog && (
         <p className="hint" style={{ marginTop: 6 }}>
-          {catalog === 'need-token' ? 'Create a token first, then call GET /api/v1/events/catalog with the X-API-Key header.' : catalog}
+          {catalog === 'need-token' ? t('tokens.catalogNeedToken') : catalog}
         </p>
       )}
     </div>
@@ -2396,6 +2434,7 @@ function StatusBadge({ on, onText, offText }) {
 }
 
 function AuthoringPromptEditor({ onSaved, onError }) {
+  const t = useT()
   const [catalog, setCatalog] = useState([])
   const [name, setName] = useState('clause_polish')
   const [content, setContent] = useState('')
@@ -2418,36 +2457,41 @@ function AuthoringPromptEditor({ onSaved, onError }) {
   const shown = content || current?.content || current?.default || ''
   const dirty = current && content !== '' && content !== current.content
   if (catalog.length === 0) {
-    return (
-      <p className="hint">
-        Couldn't load the prompt list. Reload the page; if it stays blank the backend may be an
-        older build without <code>/api/settings/prompt-catalog</code> — redeploy the backend.
-      </p>
-    )
+    return <p className="hint">{t('authorPrompt.loadFailed')}</p>
   }
   return (
     <div>
       <div className="toolbar" style={{ margin: '0 0 8px' }}>
-        <label style={{ margin: 0 }} htmlFor="settings-prompt">Prompt</label>
+        <label style={{ margin: 0 }} htmlFor="settings-prompt">{t('authorPrompt.prompt')}</label>
+        {/* The prompt's own name and description are the server's copy. */}
         <select id="settings-prompt" value={name} onChange={(e) => { setName(e.target.value); setContent('') }}>
-          {catalog.map((c) => <option key={c.name} value={c.name}>{c.label}{c.customized ? ' — customized' : ''}</option>)}
+          {catalog.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.customized ? t('authorPrompt.customizedOption', { label: c.label }) : c.label}
+            </option>
+          ))}
         </select>
       </div>
       {current?.description && <p className="hint">{current.description}</p>}
-      {placeholders.length > 0 && <p className="hint">Placeholders: {placeholders.map((p) => `{${p}}`).join(' ')}</p>}
+      {placeholders.length > 0 && (
+        <p className="hint">
+          {t('authorPrompt.placeholders', { list: placeholders.map((ph) => `{${ph}}`).join(' ') })}
+        </p>
+      )}
       <textarea rows={8} value={shown} onChange={(e) => setContent(e.target.value)} style={{ fontFamily: 'monospace' }} />
       <div className="toolbar" style={{ marginTop: 10 }}>
-        <button onClick={() => save(shown)} disabled={!dirty}>Save as new version</button>
-        <button className="secondary" onClick={() => current && setContent(current.default || '')}>Load default</button>
-        {current?.customized && <span className="badge">customized</span>}
+        <button onClick={() => save(shown)} disabled={!dirty}>{t('prompt.saveVersion')}</button>
+        <button className="secondary" onClick={() => current && setContent(current.default || '')}>{t('authorPrompt.loadDefault')}</button>
+        {current?.customized && <span className="badge">{t('authorPrompt.customized')}</span>}
       </div>
     </div>
   )
 }
 
 function EmailTemplateEditor({ templates, onSaved, onError }) {
+  const t = useT()
   const [name, setName] = useState('expiry_reminder')
-  const current = templates.find((t) => t.name === name) || templates[0]
+  const current = templates.find((tpl) => tpl.name === name) || templates[0]
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
 
@@ -2462,7 +2506,7 @@ function EmailTemplateEditor({ templates, onSaved, onError }) {
     catch (e) { onError(e.message) }
   }
   async function reset() {
-    if (!await confirmDialog('Reset this template to its built-in default?')) return
+    if (!await confirmDialog(t('tpl.resetConfirm'))) return
     try { await api.del(`/settings/email-templates/${name}`); onSaved() }
     catch (e) { onError(e.message) }
   }
@@ -2476,26 +2520,33 @@ function EmailTemplateEditor({ templates, onSaved, onError }) {
   return (
     <div>
       <div className="toolbar" style={{ margin: '0 0 8px' }}>
-        <label style={{ margin: 0 }} htmlFor="settings-template">Template</label>
+        <label style={{ margin: 0 }} htmlFor="settings-template">{t('tpl.template')}</label>
+        {/* The template's own name and description are the server's copy. */}
         <select id="settings-template" value={name} onChange={(e) => setName(e.target.value)}>
-          {templates.map((t) => (
-            <option key={t.name} value={t.name}>{t.label || t.name}{t.customized ? ' — customized' : ''}</option>
+          {templates.map((tpl) => (
+            <option key={tpl.name} value={tpl.name}>
+              {tpl.customized
+                ? t('authorPrompt.customizedOption', { label: tpl.label || tpl.name })
+                : (tpl.label || tpl.name)}
+            </option>
           ))}
         </select>
       </div>
       {current?.description && <p className="hint">{current.description}</p>}
       {placeholders.length > 0 && (
-        <p className="hint">Placeholders: {placeholders.map((p) => `{${p}}`).join(' ')}</p>
+        <p className="hint">
+          {t('authorPrompt.placeholders', { list: placeholders.map((ph) => `{${ph}}`).join(' ') })}
+        </p>
       )}
-      <label htmlFor="settings-subject">Subject</label>
+      <label htmlFor="settings-subject">{t('tpl.subject')}</label>
       <input id="settings-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
-      <label htmlFor="settings-body-html">Body (HTML)</label>
+      <label htmlFor="settings-body-html">{t('tpl.body')}</label>
       <textarea id="settings-body-html" rows={8} value={body} onChange={(e) => setBody(e.target.value)} style={{ fontFamily: 'monospace' }} />
       <div className="toolbar" style={{ marginTop: 10 }}>
-        <button onClick={save} disabled={!dirty}>Save template</button>
-        <button className="secondary" onClick={resetToDefaultLocal}>Load default text</button>
-        {current?.customized && <button className="danger" onClick={reset}>Reset to default</button>}
-        {current?.customized && <span className="badge">customized</span>}
+        <button onClick={save} disabled={!dirty}>{t('tpl.save')}</button>
+        <button className="secondary" onClick={resetToDefaultLocal}>{t('tpl.loadDefault')}</button>
+        {current?.customized && <button className="danger" onClick={reset}>{t('tpl.resetToDefault')}</button>}
+        {current?.customized && <span className="badge">{t('authorPrompt.customized')}</span>}
       </div>
     </div>
   )

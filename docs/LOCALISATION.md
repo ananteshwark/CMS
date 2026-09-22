@@ -4,8 +4,7 @@ The interface can be read in more than one language. English is the source;
 Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
-**Status: the everyday screens, the reporting screens and most of the
-administration ones are translated** — the shell (navigation, sign-in, search,
+**Status: every screen is translated.** The shell (navigation, sign-in, search,
 notifications and the account box, which is what every reader meets first), the
 dashboard, the contract register, the validation queue, obligations, tasks,
 contract requests, duplicate review, the audit log, data retention, the vendor
@@ -18,12 +17,16 @@ template library, the redline inbox, signature tracking and the reviewer's
 suggest-edits screen, the clause library and the redline review, the contract
 record with its master-agreement, service-level, redaction and access panels,
 and the validation and manual-entry screens around the contract form that four
-screens share, and the authoring workspace.
+screens share, the authoring workspace, and Admin Settings across all seven of
+its tabs.
 
-**Not yet:** Admin Settings. It still holds its English inline, and
-[Translating a page](#translating-a-page) is how they get done — a page at a
-time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list is both
-the coverage record and the thing that stops a finished page drifting back.
+That leaves no page holding its English inline. The things still in English are
+named below and each is there for a reason: the words the server owns (a
+scope's description, a prompt's name), the messages the server composes, and
+other people's product names. A new page is translated the way these were —
+[Translating a page](#translating-a-page) — and added to `TRANSLATED` in
+`e2e/i18n.spec.js`, which is both the coverage record and the thing that stops
+a finished page drifting back.
 
 ## How it works
 
@@ -132,6 +135,25 @@ reads correctly and finds nothing, which is the failure described above. The
 page says so in a line under the box rather than leaving a reader to work it
 out.
 
+Admin Settings has two more. The API token scopes come from
+`/api-tokens/scopes` rather than being written out in the browser, deliberately
+— so that a scope added to the server cannot go missing from the form that
+grants it — and that same decision means there is no list of known keys to
+translate them against, so the scope and the sentence beside it are marked
+`data-i18n="data"`. The prompt and email-template pickers are the same: the
+server names and describes each one, and a new prompt has to appear in the
+picker the day it is added. Example values stay as they are too — a placeholder
+of `contract_value, payment_term` is the field keys an administrator has to
+type, and the suggested contract-type vocabulary (`NDA, MSA, SOW, …`) becomes
+the values stored in the register, so translating it would have a Hindi
+administrator creating Hindi contract types.
+
+**Other people's product names are not English.** "Google Drive", "Microsoft
+Teams" and "Active Directory" are what those panels are called in Hindi too.
+The browser check keeps an explicit list of them (`PRODUCT_NAMES` in
+`e2e/i18n.spec.js`) and strikes them out as whole phrases, so "Active
+Directory" is exempt while a stray "Active" still fails.
+
 **A heading that is really data says so.** Three shapes of it, all marked
 `data-i18n="data"` so the browser check below skips them:
 
@@ -157,6 +179,7 @@ database. Exempting the page instead would hide every real regression on it.
 | `<html lang>` follows the switcher | same | A screen reader pronouncing Devanagari as though it were English. |
 | Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
 | A translated page's headings, column headers, field labels and bold pane titles stay translated | same | A page drifting back as it is edited. |
+| …on every tab of a tabbed page, not just the one it opens on | same | Six of Admin Settings' seven tabs reverting with the suite green. |
 | A translated filter still sends the server's enum, not the label | same | A filter that looks right and quietly returns nothing. |
 | No key names reach the screen | same | Anything that slipped past the above. |
 
