@@ -636,7 +636,7 @@ export default function SettingsPage() {
             <tbody>
               <tr>
                 <td>{t('sys.watcher')}</td>
-                <td><StatusBadge on={systemStatus.watcher.running} onText={t('sys.running')} offText={t(systemStatus.watcher.enabled ? 'sys.stopped' : 'sys.disabled')} /></td>
+                <td><StatusBadge on={systemStatus.watcher.running} onText={t('sys.running')} offText={t(systemStatus.watcher.enabled ? 'sys.stopped' : 'common.disabled')} /></td>
                 <td>{(systemStatus.watcher.roots || '—').split('\n').join(', ')}</td>
               </tr>
               {systemStatus.extraction && (
@@ -648,12 +648,12 @@ export default function SettingsPage() {
               )}
               <tr>
                 <td>{t('sys.drivePoller')}</td>
-                <td><StatusBadge on={systemStatus.gdrive.running && !(systemStatus.gdrive.last_poll && !systemStatus.gdrive.last_poll.ok)} onText={t('sys.running')} offText={t(systemStatus.gdrive.enabled ? (systemStatus.gdrive.running ? 'sys.failing' : 'sys.stopped') : 'sys.disabled')} /></td>
+                <td><StatusBadge on={systemStatus.gdrive.running && !(systemStatus.gdrive.last_poll && !systemStatus.gdrive.last_poll.ok)} onText={t('sys.running')} offText={t(systemStatus.gdrive.enabled ? (systemStatus.gdrive.running ? 'sys.failing' : 'sys.stopped') : 'common.disabled')} /></td>
                 <td>{pollerHealth(systemStatus.gdrive, 'health.driveNotConfigured', t, fmt)}</td>
               </tr>
               <tr>
                 <td>{t('sys.digest')}</td>
-                <td><StatusBadge on={systemStatus.digest.enabled} onText={t('sys.enabled')} offText={t('sys.disabled')} /></td>
+                <td><StatusBadge on={systemStatus.digest.enabled} onText={t('common.enabled')} offText={t('common.disabled')} /></td>
                 <td>{systemStatus.digest.enabled ? t('sys.digestDetail', { frequency: systemStatus.digest.frequency, time: systemStatus.digest.time }) : '—'}</td>
               </tr>
               {(systemStatus.jobs || []).map((j) => (
@@ -677,7 +677,7 @@ export default function SettingsPage() {
           <div>
             <label htmlFor="settings-watching-enabled">{t('folders.watchingEnabled')}</label>
             <select id="settings-watching-enabled" value={values.watch_enabled} onChange={set('watch_enabled')}>
-              <option value="true">{t('sys.enabled')}</option><option value="false">{t('sys.disabled')}</option>
+              <option value="true">{t('common.enabled')}</option><option value="false">{t('common.disabled')}</option>
             </select>
           </div>
           <div>
@@ -692,7 +692,7 @@ export default function SettingsPage() {
         <div style={{ marginTop: 10 }}>
           <label htmlFor="settings-ai-extraction">{t('sys.extraction')}</label>
           <select id="settings-ai-extraction" value={values.extraction_enabled} onChange={set('extraction_enabled')} style={{ maxWidth: 220 }}>
-            <option value="true">{t('sys.enabled')}</option><option value="false">{t('folders.extractionPaused')}</option>
+            <option value="true">{t('common.enabled')}</option><option value="false">{t('folders.extractionPaused')}</option>
           </select>
           <p className="hint">{t('folders.hint')}</p>
         </div>
@@ -708,7 +708,7 @@ export default function SettingsPage() {
           <div>
             <label htmlFor="settings-google-sign-in">{t('sso.googleSignIn')}</label>
             <select id="settings-google-sign-in" value={values.google_auth_enabled} onChange={set('google_auth_enabled')}>
-              <option value="false">{t('sys.disabled')}</option><option value="true">{t('sys.enabled')}</option>
+              <option value="false">{t('common.disabled')}</option><option value="true">{t('common.enabled')}</option>
             </select>
           </div>
           <div>
@@ -904,7 +904,7 @@ export default function SettingsPage() {
           <div>
             <label htmlFor="mb-enabled">{t('mb.monitoring')}</label>
             <select id="mb-enabled" value={values.mailbox_enabled} onChange={set('mailbox_enabled')}>
-              <option value="false">{t('sys.disabled')}</option><option value="true">{t('sys.enabled')}</option>
+              <option value="false">{t('common.disabled')}</option><option value="true">{t('common.enabled')}</option>
             </select>
           </div>
           <div>
@@ -992,7 +992,7 @@ export default function SettingsPage() {
           <div>
             <label htmlFor="settings-drive-monitoring">{t('gd.monitoring')}</label>
             <select id="settings-drive-monitoring" value={values.gdrive_enabled} onChange={set('gdrive_enabled')}>
-              <option value="false">{t('sys.disabled')}</option><option value="true">{t('sys.enabled')}</option>
+              <option value="false">{t('common.disabled')}</option><option value="true">{t('common.enabled')}</option>
             </select>
           </div>
           <div>
@@ -1008,7 +1008,7 @@ export default function SettingsPage() {
         <label htmlFor="settings-drive-folder-ids-one">{t('gd.folderIds')}</label>
         <textarea id="settings-drive-folder-ids-one" rows={2} value={values.gdrive_folder_ids} onChange={set('gdrive_folder_ids')}
           placeholder={'1AbCdEfGhIjKlMnOpQrStUvWxYz'} />
-        <label htmlFor="settings-service-account-credentials-json">{t('gd.credentials')} {values.gdrive_credentials_json ? t('gd.configured') : ''}</label>
+        <label htmlFor="settings-service-account-credentials-json">{t('gd.credentials')} {values.gdrive_credentials_json ? t('common.configuredMasked') : ''}</label>
         <textarea id="settings-service-account-credentials-json" rows={4} value={values.gdrive_credentials_json} onChange={set('gdrive_credentials_json')}
           placeholder='{"type":"service_account", ...}' style={{ fontFamily: 'monospace' }} autoComplete="off" />
         <p className="hint">{t('gd.credentialsHint')}</p>
@@ -1082,7 +1082,7 @@ export default function SettingsPage() {
         {values.extraction_provider === 'claude' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-anthropic-api-key">{t('ai.anthropicKey')} {t(values.anthropic_api_key ? 'gd.configured' : 'ai.usingEnv')}</label>
+              <label htmlFor="settings-anthropic-api-key">{t('ai.anthropicKey')} {t(values.anthropic_api_key ? 'common.configuredMasked' : 'ai.usingEnv')}</label>
               <input id="settings-anthropic-api-key" type="password" value={values.anthropic_api_key} onChange={set('anthropic_api_key')}
                 placeholder="sk-ant-…" autoComplete="new-password" />
             </div>
@@ -1096,7 +1096,7 @@ export default function SettingsPage() {
         {values.extraction_provider === 'openai' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-openai-api-key">{t('ai.openaiKey')} {values.openai_api_key ? t('gd.configured') : ''}</label>
+              <label htmlFor="settings-openai-api-key">{t('ai.openaiKey')} {values.openai_api_key ? t('common.configuredMasked') : ''}</label>
               <input id="settings-openai-api-key" type="password" value={values.openai_api_key} onChange={set('openai_api_key')}
                 placeholder="sk-…" autoComplete="new-password" />
             </div>
@@ -1110,7 +1110,7 @@ export default function SettingsPage() {
         {values.extraction_provider === 'gemini' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="settings-gemini-api-key">{t('ai.geminiKey')} {values.gemini_api_key ? t('gd.configured') : ''}</label>
+              <label htmlFor="settings-gemini-api-key">{t('ai.geminiKey')} {values.gemini_api_key ? t('common.configuredMasked') : ''}</label>
               <input id="settings-gemini-api-key" type="password" value={values.gemini_api_key} onChange={set('gemini_api_key')}
                 placeholder="AIza…" autoComplete="new-password" />
             </div>
@@ -1137,7 +1137,7 @@ export default function SettingsPage() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label htmlFor="settings-api-key">{t('ai.apiKey')} {t(values.custom_api_key ? 'gd.configured' : 'ai.optional')}</label>
+                <label htmlFor="settings-api-key">{t('ai.apiKey')} {t(values.custom_api_key ? 'common.configuredMasked' : 'ai.optional')}</label>
                 <input id="settings-api-key" type="password" value={values.custom_api_key} onChange={set('custom_api_key')}
                   placeholder={t('ai.noKeyPlaceholder')} autoComplete="new-password" />
               </div>
@@ -1259,10 +1259,10 @@ export default function SettingsPage() {
               <div><label htmlFor="settings-integration-key-client-id">{t('esign.integrationKey')}</label><input id="settings-integration-key-client-id" value={values.docusign_integration_key} onChange={set('docusign_integration_key')} /></div>
               <div><label htmlFor="settings-impersonated-user-id">{t('esign.userId')}</label><input id="settings-impersonated-user-id" value={values.docusign_user_id} onChange={set('docusign_user_id')} /></div>
             </div>
-            <label htmlFor="settings-rsa-private-key-jwt">{t('esign.privateKey')} {values.docusign_private_key ? t('gd.configured') : ''}</label>
+            <label htmlFor="settings-rsa-private-key-jwt">{t('esign.privateKey')} {values.docusign_private_key ? t('common.configuredMasked') : ''}</label>
             <textarea id="settings-rsa-private-key-jwt" rows={3} value={values.docusign_private_key} onChange={set('docusign_private_key')}
               placeholder="-----BEGIN RSA PRIVATE KEY-----" style={{ fontFamily: 'monospace' }} autoComplete="off" />
-            <label htmlFor="settings-connect-webhook-hmac-secret">{t('esign.webhookSecret')} {values.docusign_webhook_secret ? t('gd.configured') : ''}</label>
+            <label htmlFor="settings-connect-webhook-hmac-secret">{t('esign.webhookSecret')} {values.docusign_webhook_secret ? t('common.configuredMasked') : ''}</label>
             <input id="settings-connect-webhook-hmac-secret" value={values.docusign_webhook_secret} onChange={set('docusign_webhook_secret')} placeholder={t('esign.webhookSecretPlaceholder')} autoComplete="off" />
             <p className="hint">{t('esign.webhookHint', { url: `${window.location.origin}/api/esign/webhook` })}</p>
           </>
@@ -1294,14 +1294,14 @@ export default function SettingsPage() {
             onChange={(v) => setValues({ ...values, approval_policy: v })} />
           <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save settings</button></div>
           <div style={{ marginTop: 10 }}>
-            <label htmlFor="settings-restricted-authoring-fields-span">Restricted authoring fields <span className="hint">(only Legal/Admin may edit — comma-separated field keys, e.g. contract_value,payment_term)</span></label>
+            <label htmlFor="settings-restricted-authoring-fields-span">{t('approval.restrictedAuthoring')} <span className="hint">{t('approval.restrictedAuthoringHint')}</span></label>
             <input id="settings-restricted-authoring-fields-span" value={values.restricted_authoring_fields || ''} onChange={set('restricted_authoring_fields')} placeholder="e.g. contract_value, iks_signing_authority" />
           </div>
           <div style={{ marginTop: 10 }}>
-            <label htmlFor="settings-restricted-contract-register-fields">Restricted contract register fields <span className="hint">(only Legal/Admin may edit on the contract/validation screen — comma-separated, e.g. contract_value,savings_amount)</span></label>
+            <label htmlFor="settings-restricted-contract-register-fields">{t('approval.restrictedRegister')} <span className="hint">{t('approval.restrictedRegisterHint')}</span></label>
             <input id="settings-restricted-contract-register-fields" value={values.restricted_contract_fields || ''} onChange={set('restricted_contract_fields')} placeholder="e.g. contract_value, savings_amount" />
           </div>
-          <div style={{ marginTop: 8 }}><button onClick={saveSettings}>Save approval settings</button></div>
+          <div style={{ marginTop: 8 }}><button onClick={saveSettings}>{t('approval.saveApproval')}</button></div>
         </div>
       </div>
 
@@ -1309,193 +1309,174 @@ export default function SettingsPage() {
 
       {tab === 'notifications' && (<>
       <div className="card">
-        <h3>Email (SMTP)</h3>
+        <h3>{t('smtp.title')}</h3>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-          <div><label htmlFor="settings-smtp-host">SMTP host</label><input id="settings-smtp-host" value={values.smtp_host} onChange={set('smtp_host')} /></div>
-          <div><label htmlFor="settings-smtp-port">SMTP port</label><input id="settings-smtp-port" value={values.smtp_port} onChange={set('smtp_port')} /></div>
-          <div><label htmlFor="settings-from-address">From address</label><input id="settings-from-address" value={values.smtp_from} onChange={set('smtp_from')} /></div>
-          <div><label htmlFor="settings-smtp-user">SMTP user</label><input id="settings-smtp-user" value={values.smtp_user} onChange={set('smtp_user')} /></div>
+          <div><label htmlFor="settings-smtp-host">{t('smtp.host')}</label><input id="settings-smtp-host" value={values.smtp_host} onChange={set('smtp_host')} /></div>
+          <div><label htmlFor="settings-smtp-port">{t('smtp.port')}</label><input id="settings-smtp-port" value={values.smtp_port} onChange={set('smtp_port')} /></div>
+          <div><label htmlFor="settings-from-address">{t('smtp.from')}</label><input id="settings-from-address" value={values.smtp_from} onChange={set('smtp_from')} /></div>
+          <div><label htmlFor="settings-smtp-user">{t('smtp.user')}</label><input id="settings-smtp-user" value={values.smtp_user} onChange={set('smtp_user')} /></div>
           <div>
-            <label htmlFor="settings-smtp-password">SMTP password {values.smtp_password ? '(configured)' : ''}</label>
+            <label htmlFor="settings-smtp-password">{t('smtp.password')} {values.smtp_password ? t('smtp.configured') : ''}</label>
             <input id="settings-smtp-password" type="password" value={values.smtp_password} onChange={set('smtp_password')} autoComplete="new-password" />
           </div>
           <div>
-            <label htmlFor="settings-tls">TLS</label>
+            <label htmlFor="settings-tls">{t('smtp.tls')}</label>
             <select id="settings-tls" value={values.smtp_tls} onChange={set('smtp_tls')}>
-              <option value="false">Off</option><option value="true">STARTTLS</option>
+              <option value="false">{t('smtp.tlsOff')}</option><option value="true">{t('smtp.starttls')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-delivery-mode">Delivery mode</label>
+            <label htmlFor="settings-delivery-mode">{t('smtp.deliveryMode')}</label>
             <select id="settings-delivery-mode" value={values.email_dry_run} onChange={set('email_dry_run')}>
-              <option value="true">Dry run (log only)</option>
-              <option value="false">Send emails</option>
+              <option value="true">{t('smtp.dryRun')}</option>
+              <option value="false">{t('smtp.send')}</option>
             </select>
           </div>
         </div>
         <div className="toolbar" style={{ marginTop: 10 }}>
-          <button onClick={saveSettings}>Save email settings</button>
+          <button onClick={saveSettings}>{t('smtp.save')}</button>
           <span className="spacer" />
-          <input placeholder="test@recipient.com" value={emailTestTo} onChange={(e) => setEmailTestTo(e.target.value)} style={{ minWidth: 220 }} />
-          <button className="secondary" disabled={!emailTestTo} onClick={sendTestEmail}>Send test email</button>
+          <input placeholder={t('smtp.testTo')} value={emailTestTo} onChange={(e) => setEmailTestTo(e.target.value)} style={{ minWidth: 220 }} />
+          <button className="secondary" disabled={!emailTestTo} onClick={sendTestEmail}>{t('smtp.sendTest')}</button>
         </div>
       </div>
 
       <div className="card">
-        <h3>Outbound event webhooks</h3>
-        <p className="hint">
-          POST a JSON event to an external system when a contract is validated,
-          rejected, renewed or terminated. If a signing secret is set, each
-          request carries an <code>X-CMS-Signature</code> (HMAC-SHA256) header so
-          the receiver can verify it. URL and secret are stored write-only.
-        </p>
+        <h3>{t('hook.title')}</h3>
+        <p className="hint">{t('hook.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-event-webhooks">Event webhooks</label>
+            <label htmlFor="settings-event-webhooks">{t('hook.webhooks')}</label>
             <select id="settings-event-webhooks" value={values.event_webhook_enabled} onChange={set('event_webhook_enabled')}>
-              <option value="false">Disabled</option><option value="true">Enabled</option>
+              <option value="false">{t('common.disabled')}</option><option value="true">{t('common.enabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-webhook-url">Webhook URL {values.event_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <label htmlFor="settings-webhook-url">{t('hook.url')} {values.event_webhook_url ? t('common.configuredMasked') : ''}</label>
             <input id="settings-webhook-url" type="password" value={values.event_webhook_url} onChange={set('event_webhook_url')}
               placeholder="https://api.example.com/cms-events" autoComplete="new-password" />
           </div>
           <div>
-            <label htmlFor="settings-signing-secret-optional">Signing secret (optional) {values.event_webhook_secret ? '(configured)' : ''}</label>
+            <label htmlFor="settings-signing-secret-optional">{t('hook.secret')} {values.event_webhook_secret ? t('smtp.configured') : ''}</label>
             <input id="settings-signing-secret-optional" type="password" value={values.event_webhook_secret} onChange={set('event_webhook_secret')} autoComplete="new-password" />
           </div>
           <div>
-            <label htmlFor="settings-events-comma-separated-blank">Events (comma-separated; blank = all)</label>
+            <label htmlFor="settings-events-comma-separated-blank">{t('hook.events')}</label>
             <input id="settings-events-comma-separated-blank" value={values.event_webhook_events} onChange={set('event_webhook_events')}
               placeholder="contract.validated, contract.terminated" />
           </div>
         </div>
         <div className="toolbar" style={{ marginTop: 10 }}>
-          <button onClick={saveSettings}>Save webhook settings</button>
-          <button className="secondary" onClick={sendEventWebhookTest}>Send test event</button>
+          <button onClick={saveSettings}>{t('hook.save')}</button>
+          <button className="secondary" onClick={sendEventWebhookTest}>{t('hook.sendTest')}</button>
         </div>
       </div>
 
       <div className="card">
-        <h3>Chat notifications (Slack / Teams)</h3>
-        <p className="hint">
-          Paste an incoming-webhook URL to deliver reminders (add the channel to a
-          reminder rule) and, optionally, the scheduled digest. URLs are stored
-          write-only and never returned to the browser.
-        </p>
+        <h3>{t('chat.title')}</h3>
+        <p className="hint">{t('chat.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
           <div>
-            <label htmlFor="settings-slack-webhook-url">Slack webhook URL {values.slack_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <label htmlFor="settings-slack-webhook-url">{t('chat.slackUrl')} {values.slack_webhook_url ? t('common.configuredMasked') : ''}</label>
             <input id="settings-slack-webhook-url" type="password" value={values.slack_webhook_url} onChange={set('slack_webhook_url')}
               placeholder="https://hooks.slack.com/services/…" autoComplete="new-password" />
           </div>
-          <button className="secondary" onClick={() => sendChatTest('slack')}>Test Slack</button>
+          <button className="secondary" onClick={() => sendChatTest('slack')}>{t('chat.testSlack')}</button>
           <div>
-            <label htmlFor="settings-microsoft-teams-webhook-url">Microsoft Teams webhook URL {values.teams_webhook_url ? '(configured — leave masked to keep)' : ''}</label>
+            <label htmlFor="settings-microsoft-teams-webhook-url">{t('chat.teamsUrl')} {values.teams_webhook_url ? t('common.configuredMasked') : ''}</label>
             <input id="settings-microsoft-teams-webhook-url" type="password" value={values.teams_webhook_url} onChange={set('teams_webhook_url')}
               placeholder="https://outlook.office.com/webhook/…" autoComplete="new-password" />
           </div>
-          <button className="secondary" onClick={() => sendChatTest('teams')}>Test Teams</button>
+          <button className="secondary" onClick={() => sendChatTest('teams')}>{t('chat.testTeams')}</button>
         </div>
-        <label style={{ marginTop: 10 }} htmlFor="settings-also-post-the-scheduled">Also post the scheduled digest to chat</label>
+        <label style={{ marginTop: 10 }} htmlFor="settings-also-post-the-scheduled">{t('chat.digestToChat')}</label>
         <select id="settings-also-post-the-scheduled" value={values.digest_chat_enabled} onChange={set('digest_chat_enabled')}>
-          <option value="false">Email only</option>
-          <option value="true">Email + chat</option>
+          <option value="false">{t('chat.emailOnly')}</option>
+          <option value="true">{t('chat.emailAndChat')}</option>
         </select>
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save chat settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('chat.save')}</button></div>
       </div>
 
       <div className="card">
-        <h3>Extraction failure alerts</h3>
-        <p className="hint">Notify admins by email (and optionally a webhook) when a document fails extraction.</p>
+        <h3>{t('alerts.title')}</h3>
+        <p className="hint">{t('alerts.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-failure-alerts">Failure alerts</label>
+            <label htmlFor="settings-failure-alerts">{t('alerts.failureAlerts')}</label>
             <select id="settings-failure-alerts" value={values.failure_alerts_enabled} onChange={set('failure_alerts_enabled')}>
-              <option value="true">Enabled</option><option value="false">Disabled</option>
+              <option value="true">{t('common.enabled')}</option><option value="false">{t('common.disabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-alert-recipients-comma-separated">Alert recipients (comma-separated; blank = all admins)</label>
+            <label htmlFor="settings-alert-recipients-comma-separated">{t('alerts.recipients')}</label>
             <input id="settings-alert-recipients-comma-separated" value={values.failure_alert_emails} onChange={set('failure_alert_emails')} placeholder="ops@example.com, lead@example.com" />
           </div>
         </div>
-        <label htmlFor="settings-webhook-url-optional-receives">Webhook URL (optional — receives a JSON POST per failure)</label>
+        <label htmlFor="settings-webhook-url-optional-receives">{t('alerts.webhookUrl')}</label>
         <input id="settings-webhook-url-optional-receives" value={values.failure_alert_webhook} onChange={set('failure_alert_webhook')} placeholder="https://hooks.example.com/cms-failures" />
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save alert settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('alerts.save')}</button></div>
       </div>
 
       <div className="card">
-        <h3>Expiry reminders</h3>
-        <p className="hint" style={{ marginTop: 0 }}>
-          The daily run that emails contract owners before a contract expires. Which contracts get
-          reminders, and how far ahead, is set per rule on the Rules page.
-        </p>
+        <h3>{t('rem.title')}</h3>
+        <p className="hint" style={{ marginTop: 0 }}>{t('rem.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-daily-reminder-run-time">Daily reminder run time (HH:MM, Asia/Kolkata)</label>
+            <label htmlFor="settings-daily-reminder-run-time">{t('rem.runTime')}</label>
             <input id="settings-daily-reminder-run-time" value={values.reminder_run_time} onChange={set('reminder_run_time')} />
           </div>
           <div>
-            <label htmlFor="settings-remind-for">Remind for</label>
+            <label htmlFor="settings-remind-for">{t('rem.remindFor')}</label>
             <select id="settings-remind-for" value={values.reminders_include_unvalidated}
                     onChange={set('reminders_include_unvalidated')}>
-              <option value="false">Validated contracts only</option>
-              <option value="true">Validated and not-yet-validated contracts</option>
+              <option value="false">{t('rem.validatedOnly')}</option>
+              <option value="true">{t('rem.validatedAndNot')}</option>
             </select>
           </div>
         </div>
         <p className="hint">
-          {values.reminders_include_unvalidated === 'true'
-            ? 'Contracts still awaiting validation will also be reminded about. Their end dates come '
-              + 'from automatic extraction and nobody has confirmed them, so those emails carry a notice '
-              + 'saying so. Rejected and archived contracts are never reminded about.'
-            : 'Only validated contracts are reminded about, so a contract sitting in the validation '
-              + 'queue can pass its end date unnoticed. Switch to the second option to cover those too.'}
+          {t(values.reminders_include_unvalidated === 'true'
+            ? 'rem.includingUnvalidated'
+            : 'rem.validatedOnlyHint')}
         </p>
-        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>Save reminder settings</button></div>
+        <div style={{ marginTop: 10 }}><button onClick={saveSettings}>{t('rem.save')}</button></div>
       </div>
 
       <div className="card">
-        <h3>Scheduled digest email</h3>
-        <p className="hint">
-          A recurring summary of what needs attention — contracts awaiting
-          validation, contracts expiring within 30 days, and documents that
-          failed extraction — emailed to the recipients below (blank = all
-          admins). Uses the SMTP settings above.
-        </p>
+        <h3>{t('digest.title')}</h3>
+        <p className="hint">{t('digest.intro')}</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10 }}>
           <div>
-            <label htmlFor="settings-digest">Digest</label>
+            <label htmlFor="settings-digest">{t('digest.digest')}</label>
             <select id="settings-digest" value={values.digest_enabled} onChange={set('digest_enabled')}>
-              <option value="false">Disabled</option><option value="true">Enabled</option>
+              <option value="false">{t('common.disabled')}</option><option value="true">{t('common.enabled')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-frequency">Frequency</label>
+            <label htmlFor="settings-frequency">{t('digest.frequency')}</label>
+            {/* The frequency sent is the server's own value. */}
             <select id="settings-frequency" value={values.digest_frequency} onChange={set('digest_frequency')}>
-              <option value="daily">Daily</option><option value="weekly">Weekly</option>
+              <option value="daily">{t('digest.daily')}</option><option value="weekly">{t('digest.weekly')}</option>
             </select>
           </div>
           <div>
-            <label htmlFor="settings-day-weekly-only">Day (weekly only)</label>
+            <label htmlFor="settings-day-weekly-only">{t('digest.day')}</label>
+            {/* The value is the server's day number; only the name is translated. */}
             <select id="settings-day-weekly-only" value={values.digest_day_of_week} onChange={set('digest_day_of_week')}
               disabled={values.digest_frequency !== 'weekly'}>
-              {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-                .map((d, i) => <option key={i} value={i}>{d}</option>)}
+              {[0, 1, 2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{t(`weekday.${d}`)}</option>)}
             </select>
           </div>
           <div>
-            <label htmlFor="settings-send-time-hh-mm">Send time (HH:MM, Asia/Kolkata)</label>
+            <label htmlFor="settings-send-time-hh-mm">{t('digest.sendTime')}</label>
             <input id="settings-send-time-hh-mm" value={values.digest_time} onChange={set('digest_time')} placeholder="08:00" />
           </div>
         </div>
-        <label htmlFor="settings-recipients-comma-separated-blank">Recipients (comma-separated; blank = all admins)</label>
+        <label htmlFor="settings-recipients-comma-separated-blank">{t('digest.recipients')}</label>
         <input id="settings-recipients-comma-separated-blank" value={values.digest_recipients} onChange={set('digest_recipients')} placeholder="manager@example.com, ops@example.com" />
         <div className="toolbar" style={{ marginTop: 10 }}>
-          <button onClick={saveSettings}>Save digest settings</button>
-          <button className="secondary" onClick={sendDigestNow}>Send digest now</button>
+          <button onClick={saveSettings}>{t('digest.save')}</button>
+          <button className="secondary" onClick={sendDigestNow}>{t('digest.sendNow')}</button>
         </div>
       </div>
 
