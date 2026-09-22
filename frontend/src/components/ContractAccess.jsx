@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
+import { useT } from '../i18n'
 
-// The three classes, in the words someone choosing one needs: not the level's
-// name, but who ends up able to read the contract.
-const LEVELS = [
-  ['STANDARD', 'Standard', 'Anyone who can open the contracts register.'],
-  ['CONFIDENTIAL', 'Confidential', 'The owning department, the assignee, and anyone listed below.'],
-  ['RESTRICTED', 'Restricted', 'Only the assignee and the people listed below — not the whole department.'],
-]
+// The three classes. Each is described in the words someone choosing one
+// needs — not the level's name, but who ends up able to read the contract.
+const LEVELS = ['STANDARD', 'CONFIDENTIAL', 'RESTRICTED']
 
 /**
  * Who may read this contract, and who has been let in by name.
@@ -19,6 +16,7 @@ const LEVELS = [
  * expose a contract the business classified on purpose.
  */
 export default function ContractAccess({ srNo, onChange }) {
+  const t = useT()
   const [state, setState] = useState(null)
   const [users, setUsers] = useState([])
   const [pick, setPick] = useState('')
@@ -72,9 +70,9 @@ export default function ContractAccess({ srNo, onChange }) {
 
   async function revoke(g) {
     const ok = await confirmDialog({
-      title: 'Remove access?',
-      message: `${g.user_name || g.user_email} will no longer be able to open this contract.`,
-      confirmText: 'Remove access',
+      title: t('access.removeTitle'),
+      message: t('access.removeMessage', { name: g.user_name || g.user_email }),
+      confirmText: t('access.removeConfirm'),
     })
     if (!ok) return
     setError(null); setBusy(true)
@@ -90,42 +88,44 @@ export default function ContractAccess({ srNo, onChange }) {
 
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h3 style={{ marginTop: 0 }}>Who can read this contract</h3>
+      <h3 style={{ marginTop: 0 }}>{t('access.title')}</h3>
       {error && <div className="error">{error}</div>}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
-        {LEVELS.map(([value, label, help]) => (
+        {/* The level sent is the server's own value. */}
+        {LEVELS.map((value) => (
           <button
             key={value}
             type="button"
             disabled={busy}
             className={state.confidentiality === value ? '' : 'secondary'}
-            title={help}
+            title={t(`access.help${value}`)}
             onClick={() => setLevel(value)}
-          >{label}</button>
+          >{t(`confidentiality.${value}`)}</button>
         ))}
       </div>
-      <p className="hint">{LEVELS.find(([v]) => v === state.confidentiality)?.[2]}</p>
+      <p className="hint">{t(`access.help${state.confidentiality}`)}</p>
 
       {classified && (
         <>
-          <h4 style={{ marginBottom: 6 }}>People granted access</h4>
+          <h4 style={{ marginBottom: 6 }}>{t('access.grantedTitle')}</h4>
           {state.grants.length === 0 ? (
-            <p className="hint">Nobody has been granted access individually.</p>
+            <p className="hint">{t('access.nobody')}</p>
           ) : (
             <table className="grid">
               <thead>
-                <tr><th>Person</th><th>Reason</th><th>Granted by</th><th /></tr>
+                <tr><th>{t('access.colPerson')}</th><th>{t('access.colReason')}</th>
+                  <th>{t('access.colGrantedBy')}</th><th /></tr>
               </thead>
               <tbody>
                 {state.grants.map((g) => (
                   <tr key={g.id}>
                     <td>{g.user_name || g.user_email}</td>
-                    <td>{g.reason || <span className="hint">no reason recorded</span>}</td>
+                    <td>{g.reason || <span className="hint">{t('access.noReason')}</span>}</td>
                     <td>{g.granted_by || '—'}</td>
                     <td>
                       <button className="secondary" disabled={busy} onClick={() => revoke(g)}>
-                        Remove
+                        {t('access.remove')}
                       </button>
                     </td>
                   </tr>
@@ -136,28 +136,28 @@ export default function ContractAccess({ srNo, onChange }) {
 
           <div className="toolbar" style={{ marginTop: 10, alignItems: 'flex-end' }}>
             <div>
-              <label htmlFor={`grant-user-${srNo}`}>Give access to</label>
+              <label htmlFor={`grant-user-${srNo}`}>{t('access.giveAccessTo')}</label>
               <select id={`grant-user-${srNo}`} value={pick} onChange={(e) => setPick(e.target.value)}>
-                <option value="">Choose a person…</option>
+                <option value="">{t('access.choosePerson')}</option>
                 {users.filter((u) => !granted.has(u.id)).map((u) => (
-                  <option key={u.id} value={u.id}>{u.name} ({u.email})</option>
+                  <option key={u.id} value={u.id}>{t('access.personOption', { name: u.name, email: u.email })}</option>
                 ))}
               </select>
             </div>
             <div style={{ flex: '1 1 240px' }}>
-              <label htmlFor={`grant-reason-${srNo}`}>Reason</label>
+              <label htmlFor={`grant-reason-${srNo}`}>{t('access.reason')}</label>
               <input
                 id={`grant-reason-${srNo}`}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g. handling the renewal"
+                placeholder={t('access.reasonPlaceholder')}
               />
             </div>
-            <button disabled={busy || !pick} onClick={grant}>Grant access</button>
+            <button disabled={busy || !pick} onClick={grant}>{t('access.grant')}</button>
           </div>
           {/* The reason is the part an auditor reads, so it is asked for at the
               moment the access is given rather than reconstructed later. */}
-          <p className="hint">Recorded in the audit log with your name and the reason.</p>
+          <p className="hint">{t('access.recorded')}</p>
         </>
       )}
     </div>

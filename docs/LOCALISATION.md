@@ -15,11 +15,12 @@ intelligence, the counterparty record (history, compliance vault and risk
 score), Repository AI, the report builder, AI governance, and most of the
 authoring suite — the drafting queue, the four ways to start a contract, the
 template library, the redline inbox, signature tracking and the reviewer's
-suggest-edits screen, the clause library and the redline review, and the
-validation screen with the contract form that four screens share.
+suggest-edits screen, the clause library and the redline review, the contract
+record with its master-agreement, service-level, redaction and access panels,
+and the validation and manual-entry screens around the contract form that four
+screens share.
 
-**Not yet:** Admin Settings, the contract record, the manual-entry form around
-that shared contract form, and the authoring workspace. They still hold their
+**Not yet:** Admin Settings and the authoring workspace. They still hold their
 English inline, and
 [Translating a page](#translating-a-page) is how they get done — a page at a
 time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list is both

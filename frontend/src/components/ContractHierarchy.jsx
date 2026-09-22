@@ -2,24 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { confirmDialog } from '../confirm'
+import { useI18n } from '../i18n'
 
-// Labels for the terms that flow down from a master agreement, in the words the
-// register uses for them elsewhere.
-const TERM_LABELS = {
-  signing_entity: 'Signing entity',
-  vendor_name_raw: 'Vendor',
-  vendor_address: 'Vendor address',
-  currency: 'Currency',
-  payment_term: 'Payment terms',
-  notice_period: 'Notice period',
-  iks_signing_authority: 'Our signatory',
-  vendor_signing_authority: 'Vendor signatory',
-}
-
-function money(amount, currency) {
-  if (amount == null) return '—'
-  return `${currency || ''} ${Number(amount).toLocaleString()}`.trim()
-}
+// The terms that flow down from a master agreement. Most are register fields
+// and read from field.*, so the two places never call one thing two names; the
+// two signatories are worded for this panel and have their own keys.
+const TERM_FIELDS = new Set([
+  'signing_entity', 'vendor_name_raw', 'vendor_address', 'currency',
+  'payment_term', 'notice_period',
+])
+const TERM_OWN = new Set(['iks_signing_authority', 'vendor_signing_authority'])
 
 /**
  * Where this contract sits: what it operates under, what operates under it,
@@ -31,6 +23,7 @@ function money(amount, currency) {
  * it, because the reader assumes the document in front of them says it.
  */
 export default function ContractHierarchy({ srNo, canEdit }) {
+  const { t, fmt } = useI18n()
   const [data, setData] = useState(null)
   const [parentInput, setParentInput] = useState('')
   const [error, setError] = useState(null)
@@ -61,10 +54,9 @@ export default function ContractHierarchy({ srNo, canEdit }) {
 
   async function unlink() {
     const ok = await confirmDialog({
-      title: 'Detach from the master agreement?',
-      message: 'Terms this contract was inheriting will become blank rather than '
-             + 'being copied onto it.',
-      confirmText: 'Detach',
+      title: t('hierarchy.detachTitle'),
+      message: t('hierarchy.detachMessage'),
+      confirmText: t('hierarchy.detach'),
     })
     if (!ok) return
     setError(null); setBusy(true)
@@ -73,25 +65,25 @@ export default function ContractHierarchy({ srNo, canEdit }) {
   }
 
   if (!data) return null
+  const termLabel = (field) => (TERM_OWN.has(field) ? t(`term.${field}`)
+    : TERM_FIELDS.has(field) ? t(`field.${field}`) : field)
+  const money = (amount, currency) => (amount == null ? '—' : fmt.currency(amount, currency || 'INR'))
   const inherited = Object.entries(data.terms || {})
     .filter(([, t]) => t.inherited && t.value != null)
   const hasStructure = data.ancestors.length > 0 || data.children.length > 0
 
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h3 style={{ marginTop: 0 }}>Master agreement</h3>
+      <h3 style={{ marginTop: 0 }}>{t('hierarchy.title')}</h3>
       {error && <div className="error">{error}</div>}
 
       {!hasStructure && (
-        <p className="hint">
-          This contract stands on its own — it is not under a master agreement and
-          nothing sits under it.
-        </p>
+        <p className="hint">{t('hierarchy.standalone')}</p>
       )}
 
       {data.ancestors.length > 0 && (
         <p>
-          Operates under{' '}
+          {t('hierarchy.operatesUnder')}{' '}
           {data.ancestors.map((a, i) => (
             <span key={a.sr_no}>
               {i > 0 && ' → '}
@@ -105,18 +97,15 @@ export default function ContractHierarchy({ srNo, canEdit }) {
 
       {inherited.length > 0 && (
         <>
-          <h4 style={{ marginBottom: 6 }}>Terms from the master agreement</h4>
-          <p className="hint">
-            This contract does not state these itself. They are read from the master
-            each time, so amending the master changes them here too.
-          </p>
+          <h4 style={{ marginBottom: 6 }}>{t('hierarchy.inheritedTitle')}</h4>
+          <p className="hint">{t('hierarchy.inheritedIntro')}</p>
           <table className="grid">
             <tbody>
               {inherited.map(([field, term]) => (
                 <tr key={field}>
-                  <th style={{ width: 200 }}>{TERM_LABELS[field] || field}</th>
+                  <th style={{ width: 200 }}>{termLabel(field)}</th>
                   <td>{String(term.value)}</td>
-                  <td className="hint">from #{term.from}</td>
+                  <td className="hint">{t('hierarchy.from', { sr: term.from })}</td>
                 </tr>
               ))}
             </tbody>
@@ -126,10 +115,12 @@ export default function ContractHierarchy({ srNo, canEdit }) {
 
       {data.children.length > 0 && (
         <>
-          <h4 style={{ marginBottom: 6 }}>Contracts under this one</h4>
+          <h4 style={{ marginBottom: 6 }}>{t('hierarchy.childrenTitle')}</h4>
           <table className="grid">
             <thead>
-              <tr><th>Contract</th><th>Type</th><th>Service</th><th>Value</th><th>Period</th></tr>
+              <tr><th>{t('hierarchy.colContract')}</th><th>{t('hierarchy.colType')}</th>
+                <th>{t('hierarchy.colService')}</th><th>{t('hierarchy.colValue')}</th>
+                <th>{t('hierarchy.colPeriod')}</th></tr>
             </thead>
             <tbody>
               {data.children.map((c) => (
@@ -138,26 +129,27 @@ export default function ContractHierarchy({ srNo, canEdit }) {
                   <td>{c.contract_type || '—'}</td>
                   <td>{c.contract_service || '—'}</td>
                   <td>{money(c.contract_value, c.currency)}</td>
-                  <td>{c.start_date || '—'} → {c.end_date || '—'}</td>
+                  <td>{fmt.date(c.start_date)} → {fmt.date(c.end_date)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
-          <h4 style={{ marginBottom: 6, marginTop: 14 }}>Total commitment</h4>
+          <h4 style={{ marginBottom: 6, marginTop: 14 }}>{t('hierarchy.commitment')}</h4>
           {/* Per currency, never summed across: this install has no FX rate, and
               one number mixing currencies is worse than two honest ones. */}
           <table className="grid">
             <thead>
-              <tr><th>Currency</th><th>This contract</th><th>Contracts under it</th><th>Total</th></tr>
+              <tr><th>{t('hierarchy.colCurrency')}</th><th>{t('hierarchy.colOwn')}</th>
+                <th>{t('hierarchy.colChildren')}</th><th>{t('hierarchy.colTotal')}</th></tr>
             </thead>
             <tbody>
               {data.exposure.by_currency.map((row) => (
                 <tr key={row.currency}>
                   <td>{row.currency}</td>
-                  <td>{Number(row.own).toLocaleString()}</td>
-                  <td>{Number(row.children).toLocaleString()}</td>
-                  <td><strong>{Number(row.total).toLocaleString()}</strong></td>
+                  <td>{fmt.number(row.own)}</td>
+                  <td>{fmt.number(row.children)}</td>
+                  <td><strong>{fmt.number(row.total)}</strong></td>
                 </tr>
               ))}
             </tbody>
@@ -169,17 +161,17 @@ export default function ContractHierarchy({ srNo, canEdit }) {
         <div style={{ marginTop: 14 }}>
           {data.parent_sr_no ? (
             <button className="secondary" disabled={busy} onClick={unlink}>
-              Detach from #{data.parent_sr_no}
+              {t('hierarchy.detachFrom', { sr: data.parent_sr_no })}
             </button>
           ) : (
             <form onSubmit={link} className="toolbar" style={{ alignItems: 'flex-end', margin: 0 }}>
               <div>
-                <label htmlFor={`parent-${srNo}`}>Put this contract under</label>
+                <label htmlFor={`parent-${srNo}`}>{t('hierarchy.putUnder')}</label>
                 <input id={`parent-${srNo}`} type="number" min="1" value={parentInput}
                        onChange={(e) => setParentInput(e.target.value)}
-                       placeholder="contract number" style={{ maxWidth: 180 }} />
+                       placeholder={t('hierarchy.contractNumber')} style={{ maxWidth: 180 }} />
               </div>
-              <button disabled={busy || !parentInput}>Link to master agreement</button>
+              <button disabled={busy || !parentInput}>{t('hierarchy.linkToMaster')}</button>
             </form>
           )}
         </div>

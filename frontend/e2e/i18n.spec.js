@@ -91,6 +91,7 @@ test.describe('language', () => {
     '/authoring/new', '/authoring/drafts', '/authoring/templates', '/authoring/inbox',
     '/authoring/signatures', '/authoring/drafts/1/review-edit', '/validation/2',
     '/authoring/clauses', '/authoring/drafts/1/redline',
+    '/contracts/1', '/contracts/new',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {

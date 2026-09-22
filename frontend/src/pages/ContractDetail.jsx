@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { confirmDialog } from '../confirm'
+import { useI18n, useT } from '../i18n'
 import { StartContractModal } from '../components/StartContractOptions'
 import ContractAccess from '../components/ContractAccess'
 import ContractHierarchy from '../components/ContractHierarchy'
@@ -14,13 +15,18 @@ import ServiceLevels from '../components/ServiceLevels'
 // than on every contract view.
 const PdfRiskOverlay = lazy(() => import('../components/PdfRiskOverlay'))
 
-// What each confidentiality class actually means, in the words someone
-// choosing one needs: who ends up able to read the contract.
-const CONFIDENTIALITY_HELP = {
-  STANDARD: 'Anyone who can open the contracts register.',
-  CONFIDENTIAL: "The owning department, the assignee, and anyone granted access below.",
-  RESTRICTED: 'Only the assignee and the people granted access below — not the whole department.',
-}
+// The register's own field names, in the order the detail table shows them.
+// A field the server sends that is not here keeps the name it sent.
+const KNOWN_FIELDS = new Set([
+  'signing_entity', 'vendor_name_raw', 'vendor_name', 'vendor_address', 'start_date', 'end_date',
+  'contract_tenure', 'department_id', 'department_name', 'po_number', 'contract_type',
+  'contract_value', 'savings_amount', 'currency', 'iks_signing_authority',
+  'vendor_signing_authority', 'contract_service', 'location', 'service_summary',
+  'payment_term', 'notice_period', 'line_items', 'phi_shared',
+])
+
+const ATTACH_KINDS = ['amendment', 'annexure', 'signed', 'other']
+const PAY_STATUSES = ['SCHEDULED', 'INVOICED', 'PAID']
 
 // Split the document text into plain + highlighted segments for each flagged
 // (not-in-the-company's-favour) clause.
@@ -55,6 +61,7 @@ function highlightSegments(text, flagged) {
 // Left pane: the contract document with risk-flagged sections highlighted inline;
 // hovering a highlight shows the risk details. A toggle shows the original file.
 function ContractDocument({ srNo, contractLink }) {
+  const { t, fmt } = useI18n()
   const [data, setData] = useState(null)
   const [view, setView] = useState('risks')   // 'risks' | 'original'
   const [fileUrl, setFileUrl] = useState(null)
@@ -117,7 +124,7 @@ function ContractDocument({ srNo, contractLink }) {
       // Swallowing this left "Loading original file…" on screen forever when
       // the document was genuinely missing from disk. The server says exactly
       // what is wrong; show it.
-      .catch((e) => { if (!cancelled) setFileError(e?.message || 'Could not load the document') })
+      .catch((e) => { if (!cancelled) setFileError(e?.message || '') })
     return () => {
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -152,31 +159,33 @@ function ContractDocument({ srNo, contractLink }) {
   return (
     <div>
       <div className="toolbar" style={{ marginTop: 0 }}>
-        <h3 style={{ margin: 0 }}>Contract document</h3>
+        <h3 style={{ margin: 0 }}>{t('detail.document')}</h3>
         <span className="spacer" />
-        {flagged.length > 0 && <span className="badge REJECTED" title="Clauses not in the company's favour">⚠ {flagged.length} risk(s)</span>}
+        {flagged.length > 0 && (
+          <span className="badge REJECTED" title={t('detail.riskTitle')}>
+            ⚠ {t('detail.riskCount', { count: flagged.length })}
+          </span>
+        )}
         {view === 'risks' && (
           <button className="secondary" style={{ padding: '2px 8px' }} disabled={reanalysing} onClick={reanalyse}
-            title={data?.analyzed_at ? `Analysed ${new Date(data.analyzed_at).toLocaleString()} — stored, so opening this page does not re-run it` : 'Re-read the document for risky clauses'}>
-            {reanalysing ? 'Analysing…' : '↻ Re-analyse'}
+            title={data?.analyzed_at
+              ? t('detail.analysedAt', { when: fmt.dateTime(data.analyzed_at) })
+              : t('detail.reanalyseTitle')}>
+            {reanalysing ? t('detail.analysing') : `↻ ${t('detail.reanalyse')}`}
           </button>
         )}
-        <button className={`secondary${view === 'risks' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('risks')}>Extracted text</button>
-        {contractLink && <button className={`secondary${view === 'original' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('original')}>Original file</button>}
+        <button className={`secondary${view === 'risks' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('risks')}>{t('detail.extractedText')}</button>
+        {contractLink && <button className={`secondary${view === 'original' ? ' active' : ''}`} style={{ padding: '2px 8px' }} onClick={() => setView('original')}>{t('detail.originalFile')}</button>}
       </div>
 
       {view === 'original' && contractLink && (
-        fileError ? (
+        fileError !== null ? (
           <div className="error">
-            {fileError}
-            <div className="hint" style={{ marginTop: 4 }}>
-              The register still has a path for this contract, but nothing is there. Re-upload the
-              document, or use “Extracted text” — the text and the risk flags are stored separately
-              and are unaffected.
-            </div>
+            {fileError || t('detail.loadFailed')}
+            <div className="hint" style={{ marginTop: 4 }}>{t('detail.fileMissing')}</div>
           </div>
         )
-          : !fileUrl ? <p className="hint">Loading original file…</p>
+          : !fileUrl ? <p className="hint">{t('detail.loadingOriginal')}</p>
           // A PDF is rendered here rather than handed to the browser's viewer,
           // which gives us no page to draw on. Anything else (a Word file, a
           // scan) still goes to the viewer — the flags stay on the extracted
@@ -185,28 +194,25 @@ function ContractDocument({ srNo, contractLink }) {
             ? <>
                 {quotes.length > 0 && (
                   <p className="hint" style={{ marginTop: 0 }}>
-                    {quotes.length} flagged clause{quotes.length > 1 ? 's are' : ' is'} shaded on the pages below.
-                    Hover one for the reasons.
+                    {t('detail.shadedCount', { count: quotes.length })}
                   </p>
                 )}
-                <Suspense fallback={<p className="hint">Loading document viewer…</p>}>
+                <Suspense fallback={<p className="hint">{t('detail.loadingViewer')}</p>}>
                   <PdfRiskOverlay url={fileUrl} quotes={quotes} activeId={activeRisk}
                     onUnavailable={onPdfUnavailable} loadLayout={loadOcrLayout} />
                 </Suspense>
               </>
             : <>
                 <p className="hint" style={{ marginTop: 0 }}>
-                  {pdfRenderFailed
-                    ? 'Showing the document in the browser’s viewer, which cannot be shaded. Use “Extracted text” to see the flagged clauses in place.'
-                    : 'Risk shading is drawn on PDFs. For this format, use “Extracted text” to see the flagged clauses in place.'}
+                  {t(pdfRenderFailed ? 'detail.viewerFallback' : 'detail.noShading')}
                 </p>
-                <iframe src={fileUrl} title="Original document" style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
+                <iframe src={fileUrl} title={t('detail.originalDocument')} style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
               </>
       )}
 
       {view === 'original' && flagged.length > 0 && (
         <div className="card" style={{ background: 'var(--risk-bg)', marginTop: 10 }}>
-          <strong>Clauses not in the company&apos;s favour ({flagged.length})</strong>
+          <strong>{t('detail.risksHeading', { count: flagged.length })}</strong>
           <ul style={{ margin: '6px 0 0' }}>
             {flagged.map((f, i) => (
               <li key={i} className="hint"
@@ -220,14 +226,16 @@ function ContractDocument({ srNo, contractLink }) {
 
       {view === 'risks' && (
         <>
-          {!data && <p className="hint">Loading document…</p>}
-          {data && !(data.text || '').trim() && <p className="hint">No extracted text for this contract{contractLink ? ' — use “Original file” to view the source document.' : '.'}</p>}
+          {!data && <p className="hint">{t('detail.loadingDocument')}</p>}
+          {data && !(data.text || '').trim() && (
+            <p className="hint">{t(contractLink ? 'detail.noTextWithFile' : 'detail.noText')}</p>
+          )}
           {data && (data.text || '').trim() && (
             // The contract text scrolls, so it has to be reachable by Tab: a
             // scrollable box that cannot take focus is one a keyboard user can
             // see the top of and nothing else.
             <div className="doc-render" tabIndex={0} role="region"
-              aria-label="Extracted contract text" onMouseLeave={() => setTip(null)}>
+              aria-label={t('detail.extractedTextLabel')} onMouseLeave={() => setTip(null)}>
               {segs.map((s, i) => s.flag
                 ? <mark key={i} className="risk-flag"
                         onMouseEnter={(e) => showTip(e, s.flag)} onMouseMove={(e) => showTip(e, s.flag)} onMouseLeave={() => setTip(null)}>{s.text}</mark>
@@ -236,14 +244,14 @@ function ContractDocument({ srNo, contractLink }) {
           )}
           {flagged.length > 0 && (
             <div className="card" style={{ background: '#fff6f4', marginTop: 10 }}>
-              <strong>Clauses not in the company's favour ({flagged.length})</strong>
+              <strong>{t('detail.risksHeading', { count: flagged.length })}</strong>
               <ul style={{ margin: '6px 0 0' }}>
                 {flagged.map((f, i) => (
                   <li key={i} className="hint">
                     <b>{f.clause_type}</b>: {f.reasons.join('; ')}
                     {f.start == null && (
-                      <span title="This clause could not be matched to a passage in the extracted text">
-                        {' '}· not highlighted above
+                      <span title={t('detail.notHighlightedTitle')}>
+                        {' '}{t('detail.notHighlighted')}
                       </span>
                     )}
                   </li>
@@ -251,8 +259,7 @@ function ContractDocument({ srNo, contractLink }) {
               </ul>
               {data.unlocatable > 0 && (
                 <p className="hint" style={{ margin: '6px 0 0' }}>
-                  {data.unlocatable} of these could not be located in the extracted text and so
-                  are listed without a highlight.
+                  {t('detail.unlocatable', { count: data.unlocatable })}
                 </p>
               )}
             </div>
@@ -262,7 +269,7 @@ function ContractDocument({ srNo, contractLink }) {
 
       {tip && (
         <div className="risk-tip" style={{ left: Math.min(tip.x + 14, window.innerWidth - 320), top: tip.y + 16 }}>
-          <strong>⚠ Not in the company's favour</strong>
+          <strong>⚠ {t('detail.notInFavour')}</strong>
           <div className="hint" style={{ color: '#ffd7cf', marginTop: 2 }}>{tip.clause_type}</div>
           <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>{tip.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
         </div>
@@ -273,6 +280,7 @@ function ContractDocument({ srNo, contractLink }) {
 
 // G5: interrogate the document you are reading, not just the whole repository.
 function AskThisContract({ srNo }) {
+  const t = useT()
   const [q, setQ] = useState('')
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -289,24 +297,24 @@ function AskThisContract({ srNo }) {
   return (
     <div className="card">
       <div className="toolbar" style={{ marginTop: 0 }}>
-        <h3 style={{ margin: 0 }}>Ask this contract</h3>
+        <h3 style={{ margin: 0 }}>{t('detail.askTitle')}</h3>
         <span className="spacer" />
       </div>
       <div className="toolbar" style={{ margin: 0 }}>
-        <input placeholder="e.g. what is the liability cap? can we terminate early?"
+        <input placeholder={t('detail.askPlaceholder')} aria-label={t('detail.askTitle')}
           value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') ask() }} style={{ flex: 1 }} />
-        <button disabled={busy || !q.trim()} onClick={ask}>{busy ? 'Reading…' : 'Ask'}</button>
+        <button disabled={busy || !q.trim()} onClick={ask}>{busy ? t('detail.reading') : t('detail.ask')}</button>
       </div>
       {err && <div className="error" style={{ marginTop: 8 }}>{err}</div>}
       {res && (
         <div style={{ marginTop: 10 }}>
-          {!res.ai && <span className="badge ARCHIVED">offline — showing matching passages</span>}
-          {res.ai && !res.verified && <span className="badge REJECTED">⚠ unverified</span>}
+          {!res.ai && <span className="badge ARCHIVED">{t('detail.askOffline')}</span>}
+          {res.ai && !res.verified && <span className="badge REJECTED">⚠ {t('detail.askUnverified')}</span>}
           <div className="snippet" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{res.answer}</div>
           {(res.passages || []).map((p, i) => (
             <div key={i} className="snippet" style={{ marginTop: 6 }}>
-              <span className="hint">match {Math.round(p.score * 100)}%</span>
+              <span className="hint">{t('detail.match', { pct: Math.round(p.score * 100) })}</span>
               <div>{p.text}</div>
             </div>
           ))}
@@ -317,6 +325,7 @@ function AskThisContract({ srNo }) {
 }
 
 export default function ContractDetail() {
+  const { t, fmt } = useI18n()
   const { srNo } = useParams()
   const navigate = useNavigate()
   const { canValidate, user, isAdmin, isSuperAdmin, isLegal } = useAuth()
@@ -411,10 +420,10 @@ export default function ContractDetail() {
   }
 
   async function extractObligations() {
-    setError(null); setMessage('Extracting obligations…')
+    setError(null); setMessage(t('detail.extracting'))
     try {
       const r = await api.post(`/contracts/${srNo}/obligations/extract`)
-      setMessage(`Extracted ${r.created} obligation(s)${r.ai ? ' with AI' : ''}.`)
+      setMessage(t('detail.extracted', { count: r.created, ai: r.ai ? t('detail.withAi') : '' }))
       api.get(`/contracts/${srNo}/milestones`).then(setMilestones)
     } catch (e) { setError(e.message); setMessage(null) }
   }
@@ -437,7 +446,7 @@ export default function ContractDetail() {
     setError(null)
     try {
       await api.post(`/contracts/${srNo}/snooze-reminders`, body)
-      setMessage(body.days || body.until ? 'Reminders snoozed' : 'Snooze cleared')
+      setMessage(t(body.days || body.until ? 'detail.snoozed' : 'detail.snoozeCleared'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -446,7 +455,7 @@ export default function ContractDetail() {
     setError(null)
     try {
       await api.put(`/contracts/${srNo}/assignee`, { user_id: userId })
-      setMessage('Assignee updated')
+      setMessage(t('detail.assigneeUpdated'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -491,7 +500,7 @@ export default function ContractDetail() {
         await api.put(`/contracts/${srNo}`, { contract_type: typeDraft || null })
       }
       await api.put(`/contracts/${srNo}/tags`, { tag_ids: tagDraft })
-      setMessage('Type and tags updated')
+      setMessage(t('detail.typeTagsUpdated'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -521,9 +530,9 @@ export default function ContractDetail() {
       const res = await fetch(`/api/contracts/${srNo}/attachments?kind=${attachKind}`, {
         method: 'POST', headers: api.uploadHeaders(), credentials: 'same-origin', body: fd,
       })
-      if (!res.ok) throw new Error('Upload failed')
+      if (!res.ok) throw new Error(t('detail.uploadFailed'))
       setAttachFile(null)
-      setMessage('Attachment added')
+      setMessage(t('detail.attachmentAdded'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -540,7 +549,11 @@ export default function ContractDetail() {
   async function setLifecycle(status) {
     try {
       await api.post(`/contracts/${srNo}/lifecycle`, { status })
-      setMessage(`Marked ${status}. Pending reminders ${status === 'RENEWED' || status === 'TERMINATED' ? 'stopped' : 'resumed'}.`)
+      setMessage(t('detail.markedLifecycle', {
+        status: t(`lifecycle.${status}`),
+        effect: t(status === 'RENEWED' || status === 'TERMINATED'
+          ? 'detail.remindersStopped' : 'detail.remindersResumed'),
+      }))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -553,9 +566,7 @@ export default function ContractDetail() {
     setError(null)
     try {
       await api.post(`/contracts/${srNo}/acknowledge-reminders?acknowledged=${acknowledged}`)
-      setMessage(acknowledged
-        ? 'Reminders acknowledged — no further expiry reminders will be sent for this contract.'
-        : 'Reminders resumed — this contract will be reminded about again.')
+      setMessage(t(acknowledged ? 'detail.acknowledged' : 'detail.resumed'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -564,7 +575,7 @@ export default function ContractDetail() {
   // four starting points are now offered, with duplicate pre-selected.
   function renew() {
     setStarting({
-      title: `Renew contract #${srNo}`,
+      title: t('detail.renewTitle', { sr: srNo }),
       context: {
         sourceContract: { sr_no: Number(srNo), vendor_name: c?.vendor_name, contract_type: c?.contract_type },
         linkAs: 'renewal',
@@ -574,7 +585,7 @@ export default function ContractDetail() {
   }
 
   async function deleteContract() {
-    if (!await confirmDialog(`Delete contract #${srNo}? It moves to Data Retention where it can be restored or purged.`)) return
+    if (!await confirmDialog(t('detail.deleteConfirm', { sr: srNo }))) return
     setError(null)
     try {
       await api.del(`/contracts/${srNo}`)
@@ -583,14 +594,14 @@ export default function ContractDetail() {
   }
 
   async function placeLegalHold() {
-    const reason = window.prompt('Reason for legal hold (optional):', '')
+    const reason = window.prompt(t('detail.holdReasonPrompt'), '')
     if (reason === null) return
     setError(null)
     try { await api.post(`/contracts/${srNo}/legal-hold`, { reason: reason || null }); load() }
     catch (e) { setError(e.message) }
   }
   async function releaseLegalHold() {
-    if (!await confirmDialog('Release the legal hold on this contract? Editing and deletion will be re-enabled.')) return
+    if (!await confirmDialog(t('detail.releaseHoldConfirm'))) return
     setError(null)
     try { await api.del(`/contracts/${srNo}/legal-hold`); load() } catch (e) { setError(e.message) }
   }
@@ -603,12 +614,12 @@ export default function ContractDetail() {
       const g = await api.post(`/contracts/${srNo}/link-document`, { sr_no: other })
       setGroup(g)
       setLinkSr('')
-      setMessage(`Linked #${other} as a document of this contract`)
+      setMessage(t('detail.linked', { sr: other }))
     } catch (e) { setError(e.message) }
   }
 
   async function unlinkDocument() {
-    if (!await confirmDialog('Remove this contract from its document group?')) return
+    if (!await confirmDialog(t('detail.unlinkConfirm'))) return
     try {
       await api.post(`/contracts/${srNo}/unlink-document`)
       load()
@@ -619,7 +630,7 @@ export default function ContractDetail() {
     try {
       await api.put(`/contracts/${srNo}/recipients`, { recipients })
       setEditingRecipients(false)
-      setMessage('Recipients updated')
+      setMessage(t('detail.recipientsUpdated'))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -634,14 +645,17 @@ export default function ContractDetail() {
         escalation_after: override.escalation_after !== '' ? Number(override.escalation_after) : null,
         escalation_email: override.escalation_email.trim() || null,
       })
-      setMessage('Reminder override saved (recorded in audit trail)')
+      setMessage(t('detail.overrideSaved'))
       load()
     } catch (e) { setError(e.message) }
   }
 
   if (error && !c) return <div className="error">{error}</div>
-  if (!c) return <p>Loading…</p>
+  if (!c) return <p>{t('common.loading')}</p>
 
+  // A register field's own name, from the same field.* keys the contract form
+  // and the validation screen use.
+  const fieldLabel = (name) => (KNOWN_FIELDS.has(name) ? t(`field.${name}`) : name)
   const F = ({ label, value }) => (
     <tr><th style={{ width: 220 }}>{label}</th><td>{value ?? '—'}</td></tr>
   )
@@ -649,87 +663,96 @@ export default function ContractDetail() {
   return (
     <div>
       <div className="toolbar" style={{ marginTop: 0 }}>
-        <button className="secondary" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/contracts'))}>← Back</button>
+        <button className="secondary" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/contracts'))}>← {t('detail.back')}</button>
         <span className="spacer" />
         {(isAdmin || isLegal) && (c.legal_hold
-          ? <button className="secondary" onClick={releaseLegalHold} title="Release the legal hold">🔓 Release hold</button>
-          : <button className="secondary" onClick={placeLegalHold} title="Lock this record from edit/deletion for legal preservation">🔒 Legal hold</button>)}
+          ? <button className="secondary" onClick={releaseLegalHold} title={t('detail.releaseHoldTitle')}>🔓 {t('detail.releaseHold')}</button>
+          : <button className="secondary" onClick={placeLegalHold} title={t('detail.placeHoldTitle')}>🔒 {t('detail.legalHold')}</button>)}
         {isSuperAdmin && (
-          <button className="danger" onClick={deleteContract} title="Delete this contract (super admin only)">Delete contract</button>
+          <button className="danger" onClick={deleteContract} title={t('detail.deleteTitle')}>{t('detail.deleteContract')}</button>
         )}
       </div>
       <h2>
-        Contract #{c.sr_no}{' '}
-        <span className={`badge ${c.status}`}>{c.status}</span>{' '}
-        <span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span>
+        {t('detail.title', { sr: c.sr_no })}{' '}
+        <span className={`badge ${c.status}`}>{t(`status.${c.status}`)}</span>{' '}
+        <span className={`badge ${c.lifecycle_status}`}>{t(`lifecycle.${c.lifecycle_status}`)}</span>
         {c.risk_level && (
           <span className={`badge ${c.risk_level === 'high' ? 'REJECTED' : c.risk_level === 'medium' ? 'warn' : 'VALIDATED'}`}
-                title={`Playbook risk score ${c.risk_score}`} style={{ marginLeft: 6 }}>
-            risk: {c.risk_level} ({c.risk_score})
+                title={t('detail.riskScoreTitle', { score: c.risk_score })} style={{ marginLeft: 6 }}>
+            {t('detail.riskBadge', { level: t(`risk.${c.risk_level}`), score: c.risk_score })}
           </span>
         )}
         {canValidate && (
           <button className="secondary" style={{ marginLeft: 8, verticalAlign: 'middle' }}
-            title="Re-score this contract against Legal's playbook"
+            title={t('detail.scoreRiskTitle')}
             onClick={async () => {
-              setError(null); setMessage('Scoring…')
-              try { const r = await api.post(`/contracts/${srNo}/score-risk`); setMessage(r.configured ? `Scored: ${r.risk_level} (${r.risk_score})` : 'No playbook configured yet.'); load() }
-              catch (e) { setError(e.message); setMessage(null) }
-            }}>Score risk</button>
+              setError(null); setMessage(t('detail.scoring'))
+              try {
+                const r = await api.post(`/contracts/${srNo}/score-risk`)
+                setMessage(r.configured
+                  ? t('detail.scored', { level: t(`risk.${r.risk_level}`), score: r.risk_score })
+                  : t('detail.noPlaybook'))
+                load()
+              } catch (e) { setError(e.message); setMessage(null) }
+            }}>{t('detail.scoreRisk')}</button>
         )}
-        {c.legal_hold && <span className="badge REJECTED" title={c.legal_hold_reason || 'Under legal hold'} style={{ marginLeft: 6 }}>🔒 Legal hold</span>}
+        {c.legal_hold && <span className="badge REJECTED" title={c.legal_hold_reason || t('detail.underHold')} style={{ marginLeft: 6 }}>🔒 {t('detail.legalHold')}</span>}
         {/* Beside the status, because who may read this record is a fact about
             the record. Only shown when it is not the open default — a badge on
             every contract would stop meaning anything. */}
         {c.confidentiality && c.confidentiality !== 'STANDARD' && (
           <span className="badge warn" style={{ marginLeft: 6 }}
-                title={CONFIDENTIALITY_HELP[c.confidentiality]}>
-            {c.confidentiality === 'RESTRICTED' ? 'Restricted' : 'Confidential'}
+                title={t(`confidentiality.help${c.confidentiality}`)}>
+            {t(`confidentiality.${c.confidentiality}`)}
           </span>
         )}
         {/* Beside the status, because "this contract will not remind you again"
             is a fact about the record, not a detail of the reminder panel. */}
         {c.reminders_acknowledged && (
           <span className="badge warn" style={{ marginLeft: 6 }}
-                title="Expiry reminders are stopped for this contract because someone acknowledged them">
-            reminders acknowledged
+                title={t('detail.ackBadgeTitle')}>
+            {t('detail.ackBadge')}
           </span>
         )}
       </h2>
-      {c.legal_hold && <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>Under legal hold{c.legal_hold_reason ? `: ${c.legal_hold_reason}` : ''}. Editing and deletion are locked until released.</div>}
+      {c.legal_hold && (
+        <div className="error" style={{ background: 'var(--warn-bg, #fff6e5)', color: 'inherit' }}>
+          {c.legal_hold_reason
+            ? t('detail.holdBannerReason', { reason: c.legal_hold_reason })
+            : t('detail.holdBanner')}
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       <div className="toolbar">
         {c.status === 'PENDING_VALIDATION' && canValidate && (
-          <Link className="btn" to={`/validation/${c.sr_no}`}>Open in validation screen</Link>
+          <Link className="btn" to={`/validation/${c.sr_no}`}>{t('detail.openValidation')}</Link>
         )}
         {canValidate && c.status === 'VALIDATED' && (
           <>
-            <Link className="btn secondary" to={`/validation/${c.sr_no}`}>Edit fields</Link>
-            <button onClick={renew}>Renew…</button>
-            <button className="secondary" onClick={() => setLifecycle('RENEWED')}>Mark Renewed</button>
-            <button className="danger" onClick={() => setLifecycle('TERMINATED')}>Mark Terminated</button>
+            <Link className="btn secondary" to={`/validation/${c.sr_no}`}>{t('detail.editFields')}</Link>
+            <button onClick={renew}>{t('detail.renew')}</button>
+            <button className="secondary" onClick={() => setLifecycle('RENEWED')}>{t('detail.markRenewed')}</button>
+            <button className="danger" onClick={() => setLifecycle('TERMINATED')}>{t('detail.markTerminated')}</button>
             {/* Reflects the current state rather than always offering the same
                 action: acknowledging a contract that is already acknowledged
                 is a no-op, and looked identical to the button being broken. */}
             <button className="secondary" onClick={() => acknowledgeReminders(!c.reminders_acknowledged)}
-              title={c.reminders_acknowledged
-                ? 'Expiry reminders are stopped for this contract — start them again'
-                : 'Stop expiry reminders for this contract'}>
-              {c.reminders_acknowledged ? 'Resume reminders' : 'Acknowledge reminders'}
+              title={t(c.reminders_acknowledged ? 'detail.resumeTitle' : 'detail.ackTitle')}>
+              {t(c.reminders_acknowledged ? 'detail.resumeReminders' : 'detail.ackReminders')}
             </button>
           </>
         )}
         {canValidate && (c.status === 'REJECTED' || c.status === 'ARCHIVED') && (
-          <button onClick={() => api.post(`/contracts/${srNo}/restore`).then(() => { setMessage('Contract restored to the validation queue'); load() }).catch((e) => setError(e.message))}>
-            Restore to validation queue
+          <button onClick={() => api.post(`/contracts/${srNo}/restore`).then(() => { setMessage(t('detail.restored')); load() }).catch((e) => setError(e.message))}>
+            {t('detail.restore')}
           </button>
         )}
         <span className="spacer" />
         {c.contract_link && <>
-          <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Preview document</button>
-          <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>Download</button>
+          <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>{t('detail.previewDocument')}</button>
+          <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/file`, c.contract_link.split('/').pop())}>{t('action.download')}</button>
         </>}
       </div>
 
@@ -738,20 +761,20 @@ export default function ContractDetail() {
       {(c.ai_summary || canValidate) && (
         <div className="card">
           <div className="toolbar" style={{ marginTop: 0 }}>
-            <h3 style={{ margin: 0 }}>AI abstract</h3>
-            {c.ai_indexed_at && <span className="hint">indexed {new Date(c.ai_indexed_at).toLocaleDateString()}</span>}
+            <h3 style={{ margin: 0 }}>{t('detail.aiAbstract')}</h3>
+            {c.ai_indexed_at && <span className="hint">{t('detail.indexedOn', { date: fmt.date(c.ai_indexed_at) })}</span>}
             <span className="spacer" />
             {canValidate && (
               <button className="secondary" onClick={async () => {
-                setError(null); setMessage('Generating…')
-                try { await api.post(`/repo-ai/contracts/${srNo}/summarize`); setMessage('Abstract updated'); load() }
+                setError(null); setMessage(t('detail.generating'))
+                try { await api.post(`/repo-ai/contracts/${srNo}/summarize`); setMessage(t('detail.abstractUpdated')); load() }
                 catch (e) { setError(e.message); setMessage(null) }
-              }}>{c.ai_summary ? 'Regenerate' : 'Generate abstract'}</button>
+              }}>{t(c.ai_summary ? 'detail.regenerate' : 'detail.generateAbstract')}</button>
             )}
           </div>
           {c.ai_summary
             ? <p style={{ marginTop: 4 }}>{c.ai_summary}</p>
-            : <p className="hint">No abstract yet — generate a one-paragraph summary and key-terms card.</p>}
+            : <p className="hint">{t('detail.noAbstract')}</p>}
           {(c.ai_key_terms || []).length > 0 && (
             <div className="chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
               {c.ai_key_terms.map((t) => (
@@ -764,17 +787,17 @@ export default function ContractDetail() {
         </div>
       )}
 
-      {preview === 'loading' && <div className="card"><p className="hint">Loading preview…</p></div>}
+      {preview === 'loading' && <div className="card"><p className="hint">{t('detail.loadingPreview')}</p></div>}
       {preview && preview !== 'loading' && (
         <div className="card">
           <div className="toolbar" style={{ marginTop: 0 }}>
-            <h3 style={{ margin: 0 }}>Preview — {preview.name}</h3>
+            <h3 style={{ margin: 0 }}>{t('detail.previewOf', { name: preview.name })}</h3>
             <span className="spacer" />
-            <button className="secondary" onClick={closePreview}>Close</button>
+            <button className="secondary" onClick={closePreview}>{t('action.close')}</button>
           </div>
           {preview.kind === 'image' && <img src={preview.url} alt={preview.name} style={{ maxWidth: '100%', borderRadius: 6 }} />}
           {preview.kind === 'pdf' && <iframe src={preview.url} title={preview.name} style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />}
-          {preview.kind === 'other' && <p className="hint">No inline preview available for this file type — use the download link.</p>}
+          {preview.kind === 'other' && <p className="hint">{t('detail.noInlinePreview')}</p>}
         </div>
       )}
 
@@ -783,56 +806,59 @@ export default function ContractDetail() {
           <ContractDocument srNo={srNo} contractLink={c.contract_link} />
         </div>
         <div className="pane card">
-          <h3>Register fields</h3>
+          <h3>{t('detail.registerFields')}</h3>
           <table className="grid">
             <tbody>
-              <F label="Signing entity" value={c.signing_entity} />
-              <F label="Counterparty" value={c.vendor_id ? <Link to={`/vendors/${c.vendor_id}`}>{c.vendor_name}</Link> : c.vendor_name} />
-              <F label="Vendor address" value={c.vendor_address} />
-              <F label="Start date" value={c.start_date} />
-              <F label="End date" value={c.end_date} />
-              <F label="Tenure" value={c.contract_tenure} />
-              <F label="Department" value={c.department_name} />
-              <F label="PO number" value={c.po_number} />
-              <F label="Value" value={c.contract_value != null ? `${c.currency} ${c.contract_value.toLocaleString('en-IN')}` : null} />
-              <F label="Negotiated savings" value={c.savings_amount != null ? `${c.currency} ${c.savings_amount.toLocaleString('en-IN')}` : null} />
-              <F label="IKS signing authority" value={c.iks_signing_authority} />
-              <F label="Vendor signing authority" value={c.vendor_signing_authority} />
-              <F label="Contract service" value={c.contract_service} />
-              <F label="Service summary" value={c.service_summary} />
-              <F label="Payment term" value={c.payment_term} />
-              <F label="Notice period" value={c.notice_period} />
-              <F label="Contract type" value={c.contract_type} />
-              <F label="PHI shared" value={c.phi_shared == null ? null : (c.phi_shared ? 'Yes' : 'No')} />
-              <F label="Tags" value={(c.tags && c.tags.length)
-                ? c.tags.map((t) => <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>)
+              <F label={fieldLabel('signing_entity')} value={c.signing_entity} />
+              <F label={fieldLabel('vendor_name')} value={c.vendor_id ? <Link to={`/vendors/${c.vendor_id}`}>{c.vendor_name}</Link> : c.vendor_name} />
+              <F label={fieldLabel('vendor_address')} value={c.vendor_address} />
+              <F label={fieldLabel('start_date')} value={fmt.date(c.start_date)} />
+              <F label={fieldLabel('end_date')} value={fmt.date(c.end_date)} />
+              <F label={fieldLabel('contract_tenure')} value={c.contract_tenure} />
+              <F label={fieldLabel('department_name')} value={c.department_name} />
+              <F label={fieldLabel('po_number')} value={c.po_number} />
+              <F label={fieldLabel('contract_value')} value={c.contract_value != null ? fmt.currency(c.contract_value, c.currency) : null} />
+              <F label={fieldLabel('savings_amount')} value={c.savings_amount != null ? fmt.currency(c.savings_amount, c.currency) : null} />
+              <F label={fieldLabel('iks_signing_authority')} value={c.iks_signing_authority} />
+              <F label={fieldLabel('vendor_signing_authority')} value={c.vendor_signing_authority} />
+              <F label={fieldLabel('contract_service')} value={c.contract_service} />
+              <F label={fieldLabel('service_summary')} value={c.service_summary} />
+              <F label={fieldLabel('payment_term')} value={c.payment_term} />
+              <F label={fieldLabel('notice_period')} value={c.notice_period} />
+              <F label={fieldLabel('contract_type')} value={c.contract_type} />
+              <F label={fieldLabel('phi_shared')} value={c.phi_shared == null ? null : t(c.phi_shared ? 'common.yes' : 'common.no')} />
+              <F label={t('detail.tags')} value={(c.tags && c.tags.length)
+                ? c.tags.map((tag) => <span key={tag.id} className="tag-chip" style={tag.color ? { borderColor: tag.color, color: tag.color } : undefined}>{tag.name}</span>)
                 : null} />
-              <F label="Assignee" value={c.assignee_name} />
-              <F label="Renewal of" value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
-              <F label="Thread" value={c.thread_id} />
-              {c.rejection_reason && <F label="Rejection reason" value={c.rejection_reason} />}
+              <F label={t('detail.assignee')} value={c.assignee_name} />
+              <F label={t('detail.renewalOf')} value={c.renews_contract_id ? <Link to={`/contracts/${c.renews_contract_id}`}>#{c.renews_contract_id}</Link> : null} />
+              <F label={t('detail.thread')} value={c.thread_id} />
+              {c.rejection_reason && <F label={t('detail.rejectionReason')} value={c.rejection_reason} />}
+              {/* Custom-field names are whatever an administrator typed. */}
               {c.custom_fields && Object.entries(c.custom_fields).filter(([, v]) => v !== null && v !== '').map(([k, v]) => (
                 <F key={k} label={k.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase())}
-                   value={typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)} />
+                   value={typeof v === 'boolean' ? t(v ? 'common.yes' : 'common.no') : String(v)} />
               ))}
             </tbody>
           </table>
 
           {c.line_items && c.line_items.length > 0 && (
             <div className="card" style={{ marginTop: 12 }}>
-              <h3>Line items — unit rates</h3>
+              <h3>{t('contractForm.lineItems')}</h3>
               <table className="grid">
                 <thead>
-                  <tr><th>Item</th><th>Unit</th><th>Qty</th><th>Unit rate</th><th>Amount</th></tr>
+                  <tr><th>{t('contractForm.colItem')}</th><th>{t('contractForm.colUnit')}</th>
+                    <th>{t('contractForm.colQty')}</th><th>{t('contractForm.colUnitRate')}</th>
+                    <th>{t('contractForm.colAmount')}</th></tr>
                 </thead>
                 <tbody>
                   {c.line_items.map((li, i) => (
                     <tr key={i}>
                       <td>{li.item || '—'}</td>
                       <td>{li.unit || '—'}</td>
-                      <td>{li.quantity != null ? li.quantity.toLocaleString('en-IN') : '—'}</td>
-                      <td>{li.unit_rate != null ? `${c.currency || ''} ${li.unit_rate.toLocaleString('en-IN')}` : '—'}</td>
-                      <td>{li.amount != null ? `${c.currency || ''} ${li.amount.toLocaleString('en-IN')}` : '—'}</td>
+                      <td>{fmt.number(li.quantity)}</td>
+                      <td>{li.unit_rate != null ? fmt.currency(li.unit_rate, c.currency || 'INR') : '—'}</td>
+                      <td>{li.amount != null ? fmt.currency(li.amount, c.currency || 'INR') : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -844,115 +870,119 @@ export default function ContractDetail() {
 
       <div className="detail-below">
           <div className="card">
-            <h3>Documents &amp; attachments</h3>
-            <p className="hint">Primary document: {c.contract_link ? c.contract_link.split('/').pop() : '— none —'}</p>
+            <h3>{t('detail.documents')}</h3>
+            <p className="hint">{t('detail.primaryDocument', {
+              name: c.contract_link ? c.contract_link.split('/').pop() : t('detail.noneDash'),
+            })}</p>
             <table className="grid">
-              <thead><tr><th>File</th><th>Kind</th><th>Added by</th><th></th></tr></thead>
+              <thead><tr><th>{t('detail.colFile')}</th><th>{t('detail.colKind')}</th>
+                <th>{t('detail.colAddedBy')}</th><th></th></tr></thead>
               <tbody>
                 {attachments.map((a) => (
                   <tr key={a.id}>
                     <td>{a.filename}</td>
-                    <td><span className="badge">{a.kind}</span></td>
+                    <td><span className="badge">{ATTACH_KINDS.includes(a.kind) ? t(`attachKind.${a.kind}`) : a.kind}</span></td>
                     <td>{a.uploaded_by || '—'}</td>
                     <td>
                       <div className="toolbar" style={{ margin: 0 }}>
-                        <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>Preview</button>
-                        <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>Download</button>
-                        {canValidate && <button className="danger" onClick={() => deleteAttachment(a.id)}>×</button>}
+                        <button className="secondary" onClick={() => openPreview(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>{t('detail.preview')}</button>
+                        <button className="secondary" onClick={() => api.download(`/contracts/${srNo}/attachments/${a.id}/file`, a.filename)}>{t('action.download')}</button>
+                        {canValidate && <button className="danger" aria-label={t('action.delete')} onClick={() => deleteAttachment(a.id)}>×</button>}
                       </div>
                     </td>
                   </tr>
                 ))}
-                {attachments.length === 0 && <tr><td colSpan={4} className="hint">No additional attachments.</td></tr>}
+                {attachments.length === 0 && <tr><td colSpan={4} className="hint">{t('detail.noAttachments')}</td></tr>}
               </tbody>
             </table>
             {canValidate && (
               <div className="toolbar" style={{ marginTop: 8 }}>
-                <select aria-label="Amendment" value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
-                  <option value="amendment">Amendment</option>
-                  <option value="annexure">Annexure</option>
-                  <option value="signed">Signed copy</option>
-                  <option value="other">Other</option>
+                {/* The kind sent is the server's own value. */}
+                <select aria-label={t('detail.attachmentKind')} value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
+                  {ATTACH_KINDS.map((k) => <option key={k} value={k}>{t(`attachKind.${k}`)}</option>)}
                 </select>
-                <input type="file" aria-label="Attachment file"
+                <input type="file" aria-label={t('detail.attachmentFile')}
                   accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.tif,.tiff"
                   onChange={(e) => setAttachFile(e.target.files[0] || null)} />
-                <button disabled={!attachFile} onClick={uploadAttachment}>Attach</button>
+                <button disabled={!attachFile} onClick={uploadAttachment}>{t('detail.attach')}</button>
               </div>
             )}
           </div>
 
           <div className="card">
-            <h3>Type &amp; tags</h3>
+            <h3>{t('detail.typeAndTags')}</h3>
             {canValidate ? (
               <>
-                <label htmlFor="contractdetail-assignee">Assignee</label>
+                <label htmlFor="contractdetail-assignee">{t('detail.assignee')}</label>
                 <select id="contractdetail-assignee" value={c.assignee_id || ''} onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}>
-                  <option value="">— Unassigned —</option>
+                  <option value="">{t('detail.unassigned')}</option>
                   {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
-                <label style={{ marginTop: 8 }} htmlFor="contractdetail-contract-type">Contract type</label>
-                <input id="contractdetail-contract-type" list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder="e.g. NDA, MSA, SOW" />
+                <label style={{ marginTop: 8 }} htmlFor="contractdetail-contract-type">{t('field.contract_type')}</label>
+                <input id="contractdetail-contract-type" list="contract-type-list" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)} placeholder={t('contractForm.typePlaceholder')} />
                 <datalist id="contract-type-list">
-                  {allTypes.map((t) => <option key={t} value={t} />)}
+                  {allTypes.map((kind) => <option key={kind} value={kind} />)}
                 </datalist>
-                <span className="field-label" id="contract-tags-label" style={{ marginTop: 8 }}>Tags</span>
-                {allTags.length === 0 && <p className="hint">No tags defined yet — create them in Admin Settings.</p>}
+                <span className="field-label" id="contract-tags-label" style={{ marginTop: 8 }}>{t('detail.tags')}</span>
+                {allTags.length === 0 && <p className="hint">{t('detail.noTags')}</p>}
                 <div role="group" aria-labelledby="contract-tags-label" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {allTags.map((t) => (
-                    <label key={t.id} style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
+                  {/* Tag names are whatever an administrator typed. */}
+                  {allTags.map((tag) => (
+                    <label key={tag.id} data-i18n="data" style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
                       <input type="checkbox" style={{ width: 'auto' }}
-                        checked={tagDraft.includes(t.id)}
-                        onChange={(e) => setTagDraft(e.target.checked ? [...tagDraft, t.id] : tagDraft.filter((id) => id !== t.id))} />
-                      {t.name}
+                        checked={tagDraft.includes(tag.id)}
+                        onChange={(e) => setTagDraft(e.target.checked ? [...tagDraft, tag.id] : tagDraft.filter((id) => id !== tag.id))} />
+                      {tag.name}
                     </label>
                   ))}
                 </div>
-                <div style={{ marginTop: 10 }}><button onClick={saveCategorization}>Save type &amp; tags</button></div>
+                <div style={{ marginTop: 10 }}><button onClick={saveCategorization}>{t('detail.saveTypeTags')}</button></div>
               </>
             ) : (
-              <p className="hint">
-                Type: {c.contract_type || '—'} · Tags: {(c.tags || []).map((t) => t.name).join(', ') || '—'}
-              </p>
+              <p className="hint">{t('detail.typeTagsSummary', {
+                type: c.contract_type || '—',
+                tags: (c.tags || []).map((tag) => tag.name).join(', ') || '—',
+              })}</p>
             )}
           </div>
 
           <div className="card">
             <div className="toolbar" style={{ marginTop: 0 }}>
-              <h3 style={{ margin: 0 }}>Obligations &amp; milestones</h3>
+              <h3 style={{ margin: 0 }}>{t('detail.obligations')}</h3>
               <span className="spacer" />
-              {canValidate && <button className="secondary" onClick={extractObligations} title="AI-extract obligations from the contract text into this register">Extract obligations (AI)</button>}
+              {canValidate && <button className="secondary" onClick={extractObligations} title={t('detail.extractTitle')}>{t('detail.extractObligations')}</button>}
             </div>
-            {milestones.length === 0 && <p className="hint">No obligations yet — add one below or extract them from the contract.</p>}
+            {milestones.length === 0 && <p className="hint">{t('detail.noObligations')}</p>}
             {milestones.length > 0 && (
               <table className="grid">
-                <thead><tr><th></th><th>Obligation</th><th>Type</th><th>Owner</th><th>Due</th><th></th></tr></thead>
+                <thead><tr><th></th><th>{t('detail.colObligation')}</th><th>{t('detail.colType')}</th>
+                  <th>{t('detail.colOwner')}</th><th>{t('detail.colDue')}</th><th></th></tr></thead>
                 <tbody>
                   {milestones.map((m) => (
                     <tr key={m.id}>
-                      <td><input type="checkbox" style={{ width: 'auto' }} aria-label={`Done: ${m.title}`}
+                      <td><input type="checkbox" style={{ width: 'auto' }} aria-label={t('detail.doneLabel', { title: m.title })}
                         checked={m.status === 'DONE'} disabled={!canValidate} onChange={() => toggleMilestone(m)} /></td>
                       <td style={m.status === 'DONE' ? { textDecoration: 'line-through', color: '#94a3b8' } : undefined}>
                         {m.title}
-                        {m.ai_generated && <span className="badge ARCHIVED" style={{ marginLeft: 4 }} title="AI-extracted">AI</span>}
+                        {m.ai_generated && <span className="badge ARCHIVED" style={{ marginLeft: 4 }} title={t('detail.aiExtracted')}>AI</span>}
                         {m.source_text && <div className="hint" title={m.source_text}>{m.source_text.slice(0, 120)}{m.source_text.length > 120 ? '…' : ''}</div>}
                       </td>
-                      <td>{m.obligation_type ? <span className="badge">{m.obligation_type}</span> : '—'}</td>
+                      <td>{m.obligation_type ? <span className="badge">{t(`obligationType.${m.obligation_type}`)}</span> : '—'}</td>
                       <td className="hint">
                         {canValidate ? (
-                          <select aria-label={`Owner for ${m.title}`} value={m.owner_user_id || ''} style={{ padding: '2px 4px', minWidth: 110 }}
+                          <select aria-label={t('detail.ownerFor', { title: m.title })} value={m.owner_user_id || ''} style={{ padding: '2px 4px', minWidth: 110 }}
                             onChange={async (e) => {
                               try { await api.patch(`/contracts/${srNo}/milestones/${m.id}`, { owner_user_id: e.target.value ? Number(e.target.value) : 0 }); api.get(`/contracts/${srNo}/milestones`).then(setMilestones) }
                               catch (err) { setError(err.message) }
                             }}>
-                            <option value="">{m.owner_party === 'us' ? 'Us' : m.owner_party === 'counterparty' ? 'Vendor' : m.owner_party === 'both' ? 'Both' : 'Unassigned'}</option>
+                            <option value="">{t(`ownerParty.${m.owner_party || 'unassigned'}`)}</option>
                             {assignees.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                           </select>
-                        ) : (m.owner_user_name || (m.owner_party === 'us' ? 'Us' : m.owner_party === 'counterparty' ? 'Vendor' : m.owner_party === 'both' ? 'Both' : '—'))}
+                        ) : (m.owner_user_name || (m.owner_party ? t(`ownerParty.${m.owner_party}`) : '—'))}
                         {m.frequency ? ` · ${m.frequency}` : ''}
                       </td>
-                      <td>{m.due_date || '—'} {m.overdue && <span className="badge REJECTED">overdue</span>}</td>
-                      <td>{canValidate && <button className="danger" onClick={() => deleteMilestone(m.id)}>×</button>}</td>
+                      <td>{fmt.date(m.due_date)} {m.overdue && <span className="badge REJECTED">{t('detail.overdue')}</span>}</td>
+                      <td>{canValidate && <button className="danger" aria-label={t('action.delete')} onClick={() => deleteMilestone(m.id)}>×</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -960,36 +990,37 @@ export default function ContractDetail() {
             )}
             {canValidate && (
               <div className="toolbar" style={{ marginTop: 8 }}>
-                <input placeholder="New obligation / milestone…" value={newMs.title} onChange={(e) => setNewMs({ ...newMs, title: e.target.value })} />
-                <input type="date" aria-label="Obligation due date" value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
-                <button disabled={!newMs.title.trim()} onClick={addMilestone}>Add</button>
+                <input placeholder={t('detail.newObligation')} aria-label={t('detail.newObligation')} value={newMs.title} onChange={(e) => setNewMs({ ...newMs, title: e.target.value })} />
+                <input type="date" aria-label={t('detail.obligationDue')} value={newMs.due_date} onChange={(e) => setNewMs({ ...newMs, due_date: e.target.value })} />
+                <button disabled={!newMs.title.trim()} onClick={addMilestone}>{t('action.add')}</button>
               </div>
             )}
           </div>
 
           <div className="card">
-            <h3>Payment schedule &amp; spend</h3>
-            {payments.length === 0 && <p className="hint">No payment lines yet.</p>}
+            <h3>{t('detail.payments')}</h3>
+            {payments.length === 0 && <p className="hint">{t('detail.noPayments')}</p>}
             {payments.length > 0 && (
               <table className="grid">
-                <thead><tr><th>Description</th><th>Amount</th><th>Due</th><th>PO / Invoice</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>{t('detail.colDescription')}</th><th>{t('detail.colAmount')}</th>
+                  <th>{t('detail.colDue')}</th><th>{t('detail.colPoInvoice')}</th>
+                  <th>{t('detail.colStatus')}</th><th></th></tr></thead>
                 <tbody>
                   {payments.map((p) => (
                     <tr key={p.id}>
                       <td>{p.description || '—'}</td>
-                      <td>{p.amount != null ? `${p.currency} ${p.amount.toLocaleString('en-IN')}` : '—'}</td>
-                      <td>{p.overdue ? <span className="badge REJECTED">{p.due_date}</span> : (p.due_date || '—')}</td>
+                      <td>{p.amount != null ? fmt.currency(p.amount, p.currency) : '—'}</td>
+                      <td>{p.overdue ? <span className="badge REJECTED">{fmt.date(p.due_date)}</span> : fmt.date(p.due_date)}</td>
                       <td className="hint">{p.po_reference || '—'}{p.invoice_reference ? ` / ${p.invoice_reference}` : ''}</td>
                       <td>
+                        {/* The status sent is the server's own value. */}
                         {canValidate ? (
-                          <select aria-label="Scheduled" value={p.status} style={{ padding: '2px 4px' }} onChange={(e) => setPaymentStatus(p, e.target.value)}>
-                            <option value="SCHEDULED">Scheduled</option>
-                            <option value="INVOICED">Invoiced</option>
-                            <option value="PAID">Paid</option>
+                          <select aria-label={t('detail.paymentStatus')} value={p.status} style={{ padding: '2px 4px' }} onChange={(e) => setPaymentStatus(p, e.target.value)}>
+                            {PAY_STATUSES.map((st) => <option key={st} value={st}>{t(`payStatus.${st}`)}</option>)}
                           </select>
-                        ) : <span className={`badge ${p.status === 'PAID' ? 'VALIDATED' : p.status === 'INVOICED' ? 'warn' : ''}`}>{p.status}</span>}
+                        ) : <span className={`badge ${p.status === 'PAID' ? 'VALIDATED' : p.status === 'INVOICED' ? 'warn' : ''}`}>{t(`payStatus.${p.status}`)}</span>}
                       </td>
-                      <td>{canValidate && <button className="danger" onClick={() => deletePayment(p.id)}>×</button>}</td>
+                      <td>{canValidate && <button className="danger" aria-label={t('action.delete')} onClick={() => deletePayment(p.id)}>×</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -997,30 +1028,30 @@ export default function ContractDetail() {
             )}
             {canValidate && (
               <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-                <input placeholder="Description / milestone…" value={newPay.description} onChange={(e) => setNewPay({ ...newPay, description: e.target.value })} style={{ flex: 2, minWidth: 160 }} />
-                <input type="number" placeholder="Amount" value={newPay.amount} onChange={(e) => setNewPay({ ...newPay, amount: e.target.value })} style={{ maxWidth: 120 }} />
-                <input type="date" aria-label="Payment due date" value={newPay.due_date} onChange={(e) => setNewPay({ ...newPay, due_date: e.target.value })} />
-                <input placeholder="PO ref" value={newPay.po_reference} onChange={(e) => setNewPay({ ...newPay, po_reference: e.target.value })} style={{ maxWidth: 110 }} />
-                <button onClick={addPayment}>Add</button>
+                <input placeholder={t('detail.paymentDescription')} aria-label={t('detail.colDescription')} value={newPay.description} onChange={(e) => setNewPay({ ...newPay, description: e.target.value })} style={{ flex: 2, minWidth: 160 }} />
+                <input type="number" placeholder={t('detail.colAmount')} aria-label={t('detail.colAmount')} value={newPay.amount} onChange={(e) => setNewPay({ ...newPay, amount: e.target.value })} style={{ maxWidth: 120 }} />
+                <input type="date" aria-label={t('detail.paymentDue')} value={newPay.due_date} onChange={(e) => setNewPay({ ...newPay, due_date: e.target.value })} />
+                <input placeholder={t('detail.poRef')} aria-label={t('detail.poRef')} value={newPay.po_reference} onChange={(e) => setNewPay({ ...newPay, po_reference: e.target.value })} style={{ maxWidth: 110 }} />
+                <button onClick={addPayment}>{t('action.add')}</button>
               </div>
             )}
           </div>
 
           <div className="card">
-            <h3>Notes</h3>
+            <h3>{t('detail.notes')}</h3>
             {canValidate && (
               <div style={{ marginBottom: 10 }}>
-                <textarea rows={2} placeholder="Add a note for other validators…" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
-                <div style={{ marginTop: 6 }}><button disabled={!newNote.trim()} onClick={addNote}>Add note</button></div>
+                <textarea rows={2} placeholder={t('detail.notePlaceholder')} aria-label={t('detail.addNote')} value={newNote} onChange={(e) => setNewNote(e.target.value)} />
+                <div style={{ marginTop: 6 }}><button disabled={!newNote.trim()} onClick={addNote}>{t('detail.addNote')}</button></div>
               </div>
             )}
-            {notes.length === 0 && <p className="hint">No notes yet.</p>}
+            {notes.length === 0 && <p className="hint">{t('detail.noNotes')}</p>}
             {notes.map((n) => (
               <div key={n.id} style={{ borderTop: '1px solid #eef2f6', padding: '8px 0' }}>
                 <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                  <b>{n.author || 'system'}</b> · {new Date(n.created_at).toLocaleString()}
+                  <b>{n.author || t('audit.system')}</b> · {fmt.dateTime(n.created_at)}
                   {(isAdmin || n.author_id === user.id) && canValidate && (
-                    <button className="danger" style={{ float: 'right', padding: '1px 8px' }} onClick={() => deleteNote(n.id)}>×</button>
+                    <button className="danger" aria-label={t('action.delete')} style={{ float: 'right', padding: '1px 8px' }} onClick={() => deleteNote(n.id)}>×</button>
                   )}
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>
@@ -1029,50 +1060,51 @@ export default function ContractDetail() {
           </div>
 
           <div className="card">
-            <h3>Reminder recipients</h3>
+            <h3>{t('detail.recipients')}</h3>
             {!editingRecipients ? (
               <>
                 <ul>
                   {(c.recipients || []).map((r) => (
-                    <li key={r.id}>{r.name} &lt;{r.email}&gt; {r.is_primary && <strong>(primary)</strong>}</li>
+                    <li key={r.id}>{r.name} &lt;{r.email}&gt; {r.is_primary && <strong>{t('detail.primary')}</strong>}</li>
                   ))}
                   {(c.recipients || []).length === 0 && (
                     <li className="hint">
                       {c.department_default_recipient_email
-                        ? <>Inheriting department default: <strong>{c.department_default_recipient_email}</strong></>
-                        : 'Using department default recipient (none configured on the department)'}
+                        ? t('detail.inheritingDefault', { email: c.department_default_recipient_email })
+                        : t('detail.noDepartmentDefault')}
                     </li>
                   )}
                 </ul>
-                {canValidate && <button className="secondary" onClick={() => setEditingRecipients(true)}>Edit recipients</button>}
+                {canValidate && <button className="secondary" onClick={() => setEditingRecipients(true)}>{t('detail.editRecipients')}</button>}
               </>
             ) : (
               <>
                 {recipients.map((r, i) => (
                   <div key={i} className="toolbar">
-                    <input placeholder="Name" value={r.name} onChange={(e) => {
+                    <input placeholder={t('detail.recipientName')} aria-label={t('detail.recipientName')} value={r.name} onChange={(e) => {
                       const next = [...recipients]; next[i] = { ...r, name: e.target.value }; setRecipients(next)
                     }} />
-                    <input placeholder="Email" value={r.email} onChange={(e) => {
+                    <input placeholder={t('detail.recipientEmail')} aria-label={t('detail.recipientEmail')} value={r.email} onChange={(e) => {
                       const next = [...recipients]; next[i] = { ...r, email: e.target.value }; setRecipients(next)
                     }} />
                     <label style={{ margin: 0, whiteSpace: 'nowrap' }}>
                       <input type="radio" style={{ width: 'auto' }} checked={r.is_primary}
-                        onChange={() => setRecipients(recipients.map((x, j) => ({ ...x, is_primary: i === j })))} /> primary
+                        onChange={() => setRecipients(recipients.map((x, j) => ({ ...x, is_primary: i === j })))} /> {t('detail.primaryRadio')}
                     </label>
-                    <button className="danger" onClick={() => setRecipients(recipients.filter((_, j) => j !== i))}>×</button>
+                    <button className="danger" aria-label={t('action.delete')} onClick={() => setRecipients(recipients.filter((_, j) => j !== i))}>×</button>
                   </div>
                 ))}
                 {recipients.length === 0 && (
                   <p className="hint">
-                    No contract-level recipients — reminders fall back to the department default
-                    {c.department_default_recipient_email ? <> (<strong>{c.department_default_recipient_email}</strong>)</> : ''}.
+                    {c.department_default_recipient_email
+                      ? t('detail.noRecipientsWithDefault', { email: c.department_default_recipient_email })
+                      : t('detail.noRecipients')}
                   </p>
                 )}
                 <div className="toolbar">
-                  <button className="secondary" onClick={() => setRecipients([...recipients, { name: '', email: '', is_primary: recipients.length === 0 }])}>+ Add</button>
+                  <button className="secondary" onClick={() => setRecipients([...recipients, { name: '', email: '', is_primary: recipients.length === 0 }])}>+ {t('action.add')}</button>
                   {c.department_default_recipient_email && (
-                    <button className="secondary" title="Copy the department default email(s) into this contract so you can edit them"
+                    <button className="secondary" title={t('detail.prefillTitle')}
                       onClick={() => {
                         const existing = new Set(recipients.map((r) => (r.email || '').trim().toLowerCase()))
                         const inherited = c.department_default_recipient_email
@@ -1080,55 +1112,59 @@ export default function ContractDetail() {
                           .filter((email) => !existing.has(email.toLowerCase()))
                           .map((email, k) => ({ name: '', email, is_primary: recipients.length === 0 && k === 0 }))
                         setRecipients([...recipients, ...inherited])
-                      }}>Prefill from department</button>
+                      }}>{t('detail.prefill')}</button>
                   )}
-                  <button onClick={saveRecipients}>Save</button>
-                  <button className="secondary" onClick={() => { setEditingRecipients(false); setRecipients(c.recipients || []) }}>Cancel</button>
+                  <button onClick={saveRecipients}>{t('action.save')}</button>
+                  <button className="secondary" onClick={() => { setEditingRecipients(false); setRecipients(c.recipients || []) }}>{t('action.cancel')}</button>
                 </div>
               </>
             )}
           </div>
 
           <div className="card">
-            <h3>Reminder rule override</h3>
-            <label htmlFor="contractdetail-rule-blank-department-default">Rule (blank = department default)</label>
+            <h3>{t('detail.overrideTitle')}</h3>
+            <label htmlFor="contractdetail-rule-blank-department-default">{t('detail.ruleLabel')}</label>
             <select id="contractdetail-rule-blank-department-default" value={override.reminder_rule_id} onChange={(e) => setOverride({ ...override, reminder_rule_id: e.target.value })} disabled={!canValidate}>
-              <option value="">— department default —</option>
+              <option value="">{t('detail.departmentDefault')}</option>
               {rules.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
-            <label htmlFor="contractdetail-custom-offsets-days-before">Custom offsets (days before expiry, comma-separated; blank = rule offsets)</label>
+            <label htmlFor="contractdetail-custom-offsets-days-before">{t('detail.offsetsLabel')}</label>
             <input id="contractdetail-custom-offsets-days-before" value={override.custom_offsets} onChange={(e) => setOverride({ ...override, custom_offsets: e.target.value })} disabled={!canValidate} placeholder="90, 60, 30" />
-            <label htmlFor="contractdetail-escalation-after-n-reminders">Escalation after N reminders (blank = rule default)</label>
+            <label htmlFor="contractdetail-escalation-after-n-reminders">{t('detail.escalationAfterLabel')}</label>
             <input id="contractdetail-escalation-after-n-reminders" type="number" min="1" value={override.escalation_after}
               onChange={(e) => setOverride({ ...override, escalation_after: e.target.value })}
-              disabled={!canValidate} placeholder="e.g. 3" />
-            <label htmlFor="contractdetail-escalation-email-cc-d">Escalation email — CC'd once the threshold is reached (blank = rule default)</label>
+              disabled={!canValidate} placeholder={t('detail.escalationAfterPlaceholder')} />
+            <label htmlFor="contractdetail-escalation-email-cc-d">{t('detail.escalationEmailLabel')}</label>
             <input id="contractdetail-escalation-email-cc-d" type="email" value={override.escalation_email}
               onChange={(e) => setOverride({ ...override, escalation_email: e.target.value })}
               disabled={!canValidate} placeholder="escalation@example.com" />
-            {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>Save override</button></div>}
+            {canValidate && <div style={{ marginTop: 10 }}><button onClick={saveOverride}>{t('detail.saveOverride')}</button></div>}
             {schedule && (
               <div style={{ marginTop: 12 }}>
-                <label style={{ marginBottom: 4 }}>Upcoming reminders {schedule.rule ? `(rule: ${schedule.rule})` : ''}</label>
+                <span className="field-label" style={{ marginBottom: 4, display: 'block' }}>
+                  {schedule.rule ? t('detail.upcomingRule', { rule: schedule.rule }) : t('detail.upcoming')}
+                </span>
                 {schedule.stopped ? (
                   <p className="hint">
-                    Reminders stopped ({schedule.stopped_reason}).
+                    {t('detail.remindersStoppedBecause', { reason: schedule.stopped_reason })}
                     {/* The panel that reports the stop is where someone looks
                         to undo it, so the way out lives here too. */}
                     {canValidate && schedule.stopped_reason === 'acknowledged' && (
                       <button className="linklike" style={{ marginLeft: 6 }}
-                              onClick={() => acknowledgeReminders(false)}>Resume reminders</button>
+                              onClick={() => acknowledgeReminders(false)}>{t('detail.resumeReminders')}</button>
                     )}
                   </p>
                 ) : (
                   <>
-                    {schedule.snoozed_until && <p className="hint">Snoozed until {schedule.snoozed_until} — resumes after that date.</p>}
+                    {schedule.snoozed_until && (
+                      <p className="hint">{t('detail.snoozedUntil', { date: fmt.date(schedule.snoozed_until) })}</p>
+                    )}
                     {schedule.dates.length === 0 ? (
-                      <p className="hint">No upcoming reminders (no rule/offsets or no end date).</p>
+                      <p className="hint">{t('detail.noUpcoming')}</p>
                     ) : (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                         {schedule.dates.slice(0, 12).map((d) => (
-                          <span key={d} className="badge PENDING_VALIDATION">{d}</span>
+                          <span key={d} className="badge PENDING_VALIDATION">{fmt.date(d)}</span>
                         ))}
                       </div>
                     )}
@@ -1136,12 +1172,12 @@ export default function ContractDetail() {
                 )}
                 {canValidate && !schedule.stopped && (
                   <div className="toolbar" style={{ marginTop: 10 }}>
-                    <span className="hint">Snooze:</span>
+                    <span className="hint">{t('detail.snooze')}</span>
                     {[7, 30, 90].map((d) => (
-                      <button key={d} className="secondary" onClick={() => snooze({ days: d })}>{d}d</button>
+                      <button key={d} className="secondary" onClick={() => snooze({ days: d })}>{t('detail.snoozeDays', { count: d })}</button>
                     ))}
-                    <input type="date" aria-label="Snooze reminders until" onChange={(e) => e.target.value && snooze({ until: e.target.value })} />
-                    {schedule.snoozed_until && <button className="secondary" onClick={() => snooze({})}>Clear snooze</button>}
+                    <input type="date" aria-label={t('detail.snoozeUntil')} onChange={(e) => e.target.value && snooze({ until: e.target.value })} />
+                    {schedule.snoozed_until && <button className="secondary" onClick={() => snooze({})}>{t('detail.clearSnooze')}</button>}
                   </div>
                 )}
               </div>
@@ -1150,19 +1186,20 @@ export default function ContractDetail() {
 
           <div className="card">
             <div className="toolbar" style={{ marginTop: 0 }}>
-              <h3 style={{ margin: 0 }}>Reminder log</h3>
+              <h3 style={{ margin: 0 }}>{t('detail.reminderLog')}</h3>
               <span className="spacer" />
               {reminderLog.length > 0 && (
-                <button className="secondary" onClick={() => api.download(`/rules/reminder-log/export?contract_id=${srNo}`, `reminder_log_${srNo}.csv`)}>Export CSV</button>
+                <button className="secondary" onClick={() => api.download(`/rules/reminder-log/export?contract_id=${srNo}`, `reminder_log_${srNo}.csv`)}>{t('detail.exportCsv')}</button>
               )}
             </div>
             <table className="grid">
-              <thead><tr><th>Sent</th><th>Recipient</th><th>Days to expiry</th><th>Status</th></tr></thead>
+              <thead><tr><th>{t('detail.colSent')}</th><th>{t('detail.colRecipient')}</th>
+                <th>{t('detail.colDaysToExpiry')}</th><th>{t('detail.colStatus')}</th></tr></thead>
               <tbody>
                 {reminderLog.map((r) => (
                   <tr key={r.id}>
-                    <td>{new Date(r.sent_at).toLocaleString()}</td>
-                    <td>{r.recipient}{r.escalated && <span className="badge warn"> escalated</span>}</td>
+                    <td>{fmt.dateTime(r.sent_at)}</td>
+                    <td>{r.recipient}{r.escalated && <span className="badge warn"> {t('detail.escalated')}</span>}</td>
                     <td>{r.days_to_expiry}</td>
                     <td><span className={`badge ${r.delivery_status}`}>{r.delivery_status}</span></td>
                   </tr>
@@ -1173,26 +1210,25 @@ export default function ContractDetail() {
         </div>
 
       <div className="card">
-        <h3>Documents in this contract</h3>
-        <p className="hint">
-          Link the related documents that make up this contract (NDA, BAA, MSA, SOW, …).
-          Each keeps its own type, dates and renewals.
-        </p>
+        <h3>{t('detail.documentsInContract')}</h3>
+        <p className="hint">{t('detail.documentsIntro')}</p>
         <table className="grid">
           <thead>
-            <tr><th>Type</th><th>#</th><th>Counterparty</th><th>Start</th><th>End</th><th>Status</th><th></th></tr>
+            <tr><th>{t('detail.colType')}</th><th>#</th><th>{t('field.vendor_name')}</th>
+              <th>{t('detail.colStart')}</th><th>{t('detail.colEnd')}</th>
+              <th>{t('detail.colStatus')}</th><th></th></tr>
           </thead>
           <tbody>
             {(group?.members || []).map((m) => (
               <tr key={m.sr_no} style={m.is_current ? { background: '#eef4ff' } : undefined}>
                 <td>{m.contract_type || '—'}</td>
-                <td>{m.is_current ? <strong>#{m.sr_no} (this)</strong> : <Link to={`/contracts/${m.sr_no}`}>#{m.sr_no}</Link>}</td>
+                <td>{m.is_current ? <strong>{t('detail.thisOne', { sr: m.sr_no })}</strong> : <Link to={`/contracts/${m.sr_no}`}>#{m.sr_no}</Link>}</td>
                 <td>{m.vendor_name || '—'}</td>
-                <td>{m.start_date || '—'}</td>
-                <td>{m.end_date || '—'}</td>
-                <td><span className={`badge ${m.status}`}>{m.status}</span></td>
+                <td>{fmt.date(m.start_date)}</td>
+                <td>{fmt.date(m.end_date)}</td>
+                <td><span className={`badge ${m.status}`}>{t(`status.${m.status}`)}</span></td>
                 <td>{m.is_current && group?.group_id && canValidate && (
-                  <button className="danger" onClick={unlinkDocument} title="Remove this document from the group">Unlink</button>
+                  <button className="danger" onClick={unlinkDocument} title={t('detail.unlinkTitle')}>{t('detail.unlink')}</button>
                 )}</td>
               </tr>
             ))}
@@ -1200,29 +1236,30 @@ export default function ContractDetail() {
         </table>
         {canValidate && (
           <div className="toolbar" style={{ marginTop: 8 }}>
-            <input type="number" placeholder="Contract # to link (e.g. 42)" value={linkSr}
+            <input type="number" placeholder={t('detail.linkPlaceholder')} aria-label={t('detail.linkDocument')} value={linkSr}
               onChange={(e) => setLinkSr(e.target.value)} style={{ maxWidth: 220 }} />
-            <button disabled={!linkSr} onClick={linkDocument}>Link document</button>
+            <button disabled={!linkSr} onClick={linkDocument}>{t('detail.linkDocument')}</button>
           </div>
         )}
 
         {group && group.renewal_history.length > 1 && (
           <>
-            <h3 style={{ marginTop: 16 }}>Renewal history</h3>
-            <p className="hint">Every document and renewal across this contract group, oldest first.</p>
+            <h3 style={{ marginTop: 16 }}>{t('detail.renewalHistory')}</h3>
+            <p className="hint">{t('detail.renewalHistoryIntro')}</p>
             <table className="grid">
               <thead>
-                <tr><th>Start</th><th>End</th><th>Type</th><th>#</th><th>Renews</th><th>Lifecycle</th></tr>
+                <tr><th>{t('detail.colStart')}</th><th>{t('detail.colEnd')}</th><th>{t('detail.colType')}</th>
+                  <th>#</th><th>{t('detail.colRenews')}</th><th>{t('detail.colLifecycle')}</th></tr>
               </thead>
               <tbody>
                 {group.renewal_history.map((h) => (
                   <tr key={h.sr_no} style={h.is_current ? { background: '#eef4ff' } : undefined}>
-                    <td>{h.start_date || '—'}</td>
-                    <td>{h.end_date || '—'}</td>
+                    <td>{fmt.date(h.start_date)}</td>
+                    <td>{fmt.date(h.end_date)}</td>
                     <td>{h.contract_type || '—'}</td>
                     <td>{h.is_current ? <strong>#{h.sr_no}</strong> : <Link to={`/contracts/${h.sr_no}`}>#{h.sr_no}</Link>}</td>
                     <td>{h.renews_contract_id ? <Link to={`/contracts/${h.renews_contract_id}`}>#{h.renews_contract_id}</Link> : '—'}</td>
-                    <td><span className={`badge ${h.lifecycle_status}`}>{h.lifecycle_status}</span></td>
+                    <td><span className={`badge ${h.lifecycle_status}`}>{t(`lifecycle.${h.lifecycle_status}`)}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -1233,18 +1270,18 @@ export default function ContractDetail() {
 
       {thread && thread.versions.length > 1 && (
         <div className="card">
-          <h3>Renewal thread ({thread.versions.length} versions)</h3>
-          <p className="hint">Cells highlighted in violet changed from the previous version.</p>
+          <h3>{t('detail.renewalThread', { count: thread.versions.length })}</h3>
+          <p className="hint">{t('detail.threadIntro')}</p>
           <div style={{ overflowX: 'auto' }}>
             <table className="grid">
               <thead>
                 <tr>
-                  <th>Field</th>
+                  <th>{t('validate.colField')}</th>
                   {thread.versions.map((v) => (
                     <th key={v.sr_no} style={v.is_current ? { background: '#eef4ff' } : undefined}>
                       <Link to={`/contracts/${v.sr_no}`}>#{v.sr_no}</Link>
-                      {v.is_current && ' (this)'}
-                      <div style={{ fontWeight: 400 }}><span className={`badge ${v.lifecycle_status}`}>{v.lifecycle_status}</span></div>
+                      {v.is_current && t('detail.thisMarker')}
+                      <div style={{ fontWeight: 400 }}><span className={`badge ${v.lifecycle_status}`}>{t(`lifecycle.${v.lifecycle_status}`)}</span></div>
                     </th>
                   ))}
                 </tr>
@@ -1252,11 +1289,11 @@ export default function ContractDetail() {
               <tbody>
                 {thread.fields.map((f) => (
                   <tr key={f}>
-                    <th style={{ textAlign: 'left' }}>{f}</th>
+                    <th style={{ textAlign: 'left' }}>{fieldLabel(f)}</th>
                     {thread.versions.map((v) => (
                       <td key={v.sr_no} style={v.changed.includes(f) ? { background: '#f0e8fc', fontWeight: 600 } : undefined}>
                         {v.values[f] == null || v.values[f] === '' ? '—'
-                          : (f === 'contract_value' ? Number(v.values[f]).toLocaleString('en-IN') : String(v.values[f]))}
+                          : (f === 'contract_value' ? fmt.number(v.values[f]) : String(v.values[f]))}
                       </td>
                     ))}
                   </tr>
@@ -1268,18 +1305,19 @@ export default function ContractDetail() {
       )}
 
       <div className="card">
-        <h3>Audit trail</h3>
+        <h3>{t('detail.auditTrail')}</h3>
         <table className="grid">
-          <thead><tr><th>When</th><th>Action</th><th>Field</th><th>Old value</th><th>New value</th><th>Who</th></tr></thead>
+          <thead><tr><th>{t('audit.colWhen')}</th><th>{t('audit.colAction')}</th><th>{t('audit.colField')}</th>
+            <th>{t('detail.colOldValue')}</th><th>{t('detail.colNewValue')}</th><th>{t('audit.colWho')}</th></tr></thead>
           <tbody>
             {audit.map((a) => (
               <tr key={a.id}>
-                <td>{new Date(a.created_at).toLocaleString()}</td>
+                <td>{fmt.dateTime(a.created_at)}</td>
                 <td>{a.action}</td>
                 <td>{a.field || '—'}</td>
                 <td>{a.old_value ?? '∅'}</td>
                 <td>{a.new_value ?? '∅'}</td>
-                <td>{a.user || 'system'}</td>
+                <td>{a.user || t('audit.system')}</td>
               </tr>
             ))}
           </tbody>
