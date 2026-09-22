@@ -198,7 +198,7 @@ export default function ValidationScreen() {
                         <tr key={s.field}>
                           <td>{fieldLabel(s)}</td>
                           <td>{s.current_empty ? <span className="hint">{t('validate.empty')}</span> : String(cur)}</td>
-                          <td><strong>{String(shown)}</strong></td>
+                          <td><strong data-i18n="data">{String(shown)}</strong></td>
                           <td><span className="hint">{t('validate.agreement', {
                             pct: Math.round(s.confidence * 100), support: s.support, total: s.total,
                           })}</span></td>
@@ -235,7 +235,7 @@ export default function ValidationScreen() {
                       <tr key={`doc-${s.field}`}>
                         <td>{fieldLabel(s)}</td>
                         <td>{s.current_empty ? <span className="hint">{t('validate.empty')}</span> : String(s.current)}</td>
-                        <td><strong>{String(s.suggested)}</strong></td>
+                        <td><strong data-i18n="data">{String(s.suggested)}</strong></td>
                         <td className="hint" style={{ maxWidth: 320 }}>“{s.evidence}”</td>
                         <td>
                           {applied.includes(s.field)

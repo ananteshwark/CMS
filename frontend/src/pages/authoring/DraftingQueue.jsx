@@ -4,20 +4,12 @@ import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { useI18n, useT } from '../../i18n'
 import { confirmDialog } from '../../confirm'
-
-// The authoring workflow's stages, in the order STAGE_LABELS has them in
-// backend/app/api/authoring_api.py. The server sends the labels and an index
-// into them; the index is what this reads, and a list of a different length
-// means the two have drifted, so the server's own words are used instead.
-const STAGE_KEYS = [
-  'authorStage.draftCompletion', 'authorStage.internalReview', 'authorStage.vendorReview',
-  'authorStage.readyForSignature', 'authorStage.sentForSignature', 'authorStage.signed',
-]
+import { stageLabel } from '../../authoring/stages'
 
 // A compact stepper showing where a draft sits in the authoring workflow.
 function StageBar({ stages, index }) {
   const t = useT()
-  const label = (i) => (stages.length === STAGE_KEYS.length ? t(STAGE_KEYS[i]) : stages[i])
+  const label = (i) => stageLabel(stages, i, t)
   return (
     <div className="stage-bar" title={label(index)}>
       {stages.map((s, i) => (

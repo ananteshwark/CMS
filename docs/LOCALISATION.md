@@ -18,10 +18,9 @@ template library, the redline inbox, signature tracking and the reviewer's
 suggest-edits screen, the clause library and the redline review, the contract
 record with its master-agreement, service-level, redaction and access panels,
 and the validation and manual-entry screens around the contract form that four
-screens share.
+screens share, and the authoring workspace.
 
-**Not yet:** Admin Settings and the authoring workspace. They still hold their
-English inline, and
+**Not yet:** Admin Settings. It still holds its English inline, and
 [Translating a page](#translating-a-page) is how they get done — a page at a
 time, each added to `TRANSLATED` in `e2e/i18n.spec.js`, so that list is both
 the coverage record and the thing that stops a finished page drifting back.
@@ -157,7 +156,7 @@ database. Exempting the page instead would hide every real regression on it.
 | The switcher changes the page, and the choice survives a reload | `e2e/i18n.spec.js` | The provider never mounted, or the preference never stored. |
 | `<html lang>` follows the switcher | same | A screen reader pronouncing Devanagari as though it were English. |
 | Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
-| A translated page's headings, column headers and field labels stay translated | same | A page drifting back as it is edited. |
+| A translated page's headings, column headers, field labels and bold pane titles stay translated | same | A page drifting back as it is edited. |
 | A translated filter still sends the server's enum, not the label | same | A filter that looks right and quietly returns nothing. |
 | No key names reach the screen | same | Anything that slipped past the above. |
 

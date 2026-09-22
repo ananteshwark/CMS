@@ -91,7 +91,7 @@ test.describe('language', () => {
     '/authoring/new', '/authoring/drafts', '/authoring/templates', '/authoring/inbox',
     '/authoring/signatures', '/authoring/drafts/1/review-edit', '/validation/2',
     '/authoring/clauses', '/authoring/drafts/1/redline',
-    '/contracts/1', '/contracts/new',
+    '/contracts/1', '/contracts/new', '/authoring/drafts/1',
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
@@ -120,9 +120,11 @@ test.describe('language', () => {
     // regression this has caught in practice ("Score", "Audit history", "Two
     // factor authentication") still fails on it.
     //
-    // `label` is in the selector as well as the headings: the validation form
-    // is ninety per cent labels, and without them the whole of it could revert
-    // to English with this still green.
+    // `label` and `strong` are in the selector as well as the headings. The
+    // validation form is ninety per cent labels, and the authoring workspace
+    // titles its panes with `strong` rather than a heading — without those two
+    // either could revert to English entirely with this still green. Adding
+    // `strong` across all the listed pages cost exactly one data marker.
     await login(page)
     await page.locator('#locale-switcher').selectOption('hi')
     const found = []
@@ -132,7 +134,7 @@ test.describe('language', () => {
       const words = await page.evaluate(() => {
         const out = []
         const DATA = '[data-i18n="data"]'
-        for (const el of document.querySelectorAll('.main h2, .main h3, .main th, .main label')) {
+        for (const el of document.querySelectorAll('.main h2, .main h3, .main th, .main label, .main strong')) {
           if (el.closest(DATA)) continue          // itself data, or inside some
           const copy = el.cloneNode(true)
           copy.querySelectorAll(DATA).forEach((n) => n.remove())
