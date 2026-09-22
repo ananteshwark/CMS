@@ -6,6 +6,8 @@ import SigningCertificate from '../components/SigningCertificate'
 import BrandMark from '../components/BrandMark'
 import MultiSelect from '../components/MultiSelect'
 import Modal from '../components/Modal'
+import PasswordRules from '../components/PasswordRules'
+import { usePasswordPolicy } from '../passwordPolicy'
 import { useBrand } from '../branding'
 import { useI18n, useT } from '../i18n'
 
@@ -355,6 +357,7 @@ export default function SettingsPage() {
   const [editDept, setEditDept] = useState(null)
   const [resetFor, setResetFor] = useState(null)   // user object being password-reset
   const [resetPw, setResetPw] = useState('')
+  const pwPolicy = usePasswordPolicy()
   const [emailTestTo, setEmailTestTo] = useState('')
   const [aiTest, setAiTest] = useState(null)     // result of the last provider probe
   const [aiTesting, setAiTesting] = useState(false)
@@ -1818,6 +1821,7 @@ export default function SettingsPage() {
             </div>
             <div className="toolbar">
               <input placeholder={t('users.passwordPlaceholder')} type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+              <PasswordRules policy={pwPolicy} />
               <MultiSelect allLabel={t('users.roles')} options={roleOptions}
                 value={newUser.roles} onChange={(next) => setNewUser({ ...newUser, roles: next })} />
               <select aria-label={t('users.departmentForNew')} value={newUser.department_id ?? ''}
@@ -1828,7 +1832,9 @@ export default function SettingsPage() {
                 <option value="">{t('users.noDepartment')}</option>
                 {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
-              <button disabled={!newUser.email || newUser.password.length < 8 || newUser.roles.length === 0} onClick={createUser}>{t('users.add')}</button>
+              {/* The minimum the server will enforce, not the 8 this form used
+                  to assume — an administrator can raise it. */}
+              <button disabled={!newUser.email || newUser.password.length < (pwPolicy?.min_length || 8) || newUser.roles.length === 0} onClick={createUser}>{t('users.add')}</button>
             </div>
           </div>
         </div>
@@ -1850,6 +1856,44 @@ export default function SettingsPage() {
             onChange={(next) => setValues({ ...values, mfa_required_roles: next.join(',') })} />
           </div>
           <p className="hint">{t('sec.mfaHint')}</p>
+
+          <div style={{ marginTop: 14, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+            <h4 style={{ margin: '0 0 6px' }}>{t('pw.title')}</h4>
+            <p className="hint">{t('pw.intro')}</p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <label htmlFor="settings-password-min-length">{t('pw.minLength')}</label>
+                <input id="settings-password-min-length" type="number" min="8" max="128"
+                  value={values.password_min_length ?? '8'} onChange={set('password_min_length')} />
+                <p className="hint">{t('pw.minLengthHint')}</p>
+              </div>
+              <div>
+                <label htmlFor="settings-password-block-common">{t('pw.blockCommon')}</label>
+                <select id="settings-password-block-common"
+                  value={values.password_block_common ?? 'true'} onChange={set('password_block_common')}>
+                  <option value="true">{t('common.yes')}</option>
+                  <option value="false">{t('common.no')}</option>
+                </select>
+                <p className="hint">{t('pw.blockCommonHint')}</p>
+              </div>
+            </div>
+            <span className="field-label" style={{ marginTop: 10 }}>{t('pw.mustContain')}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+              {['lower', 'upper', 'digit', 'symbol'].map((kind) => (
+                <label key={kind} style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
+                  <input type="checkbox" style={{ width: 'auto' }}
+                    checked={(values[`password_require_${kind}`] ?? 'false') === 'true'}
+                    onChange={(e) => setValues({ ...values, [`password_require_${kind}`]: String(e.target.checked) })} />
+                  {t(`pw.class.${kind}`)}
+                </label>
+              ))}
+            </div>
+            {/* Worth saying, because the obvious reading of a composition
+                checkbox is that ticking it makes passwords stronger. */}
+            <p className="hint">{t('pw.compositionHint')}</p>
+            <p className="hint">{t('pw.noRotationHint')}</p>
+          </div>
+
           <div className="toolbar" style={{ marginTop: 10 }}>
             <button onClick={saveSettings}>{t('sec.save')}</button>
           </div>
@@ -1935,8 +1979,9 @@ export default function SettingsPage() {
           <h3 data-i18n="data">{t('reset.title', { email: resetFor.email })}</h3>
           <label htmlFor="settings-new-password-min-8">{t('reset.newPassword')}</label>
           <input id="settings-new-password-min-8" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" />
+          <PasswordRules policy={pwPolicy} />
           <div className="toolbar" style={{ marginTop: 12 }}>
-            <button disabled={resetPw.length < 8} onClick={submitReset}>{t('reset.submit')}</button>
+            <button disabled={resetPw.length < (pwPolicy?.min_length || 8)} onClick={submitReset}>{t('reset.submit')}</button>
             <button className="secondary" onClick={() => setResetFor(null)}>{t('action.cancel')}</button>
           </div>
         </Modal>

@@ -11,7 +11,7 @@ class TestUserManagement:
         email = _new_email()
         # create
         r = client.post("/api/auth/users", headers=admin_headers,
-                        json={"email": email, "name": "Temp", "password": "password123", "role": "VIEWER"})
+                        json={"email": email, "name": "Temp", "password": "quillcaper7731", "role": "VIEWER"})
         assert r.status_code == 200, r.text
         uid = r.json()["id"]
         assert r.json()["role"] == "VIEWER"
@@ -23,7 +23,7 @@ class TestUserManagement:
         # deactivate -> that user can no longer log in
         r = client.patch(f"/api/auth/users/{uid}", headers=admin_headers, json={"is_active": False})
         assert r.status_code == 200 and r.json()["is_active"] is False
-        r = client.post("/api/auth/login", json={"email": email, "password": "password123"})
+        r = client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"})
         assert r.status_code == 401
 
         # reactivate + reset password, then login with the new password
@@ -247,7 +247,7 @@ class TestAudit:
     def test_global_audit_records_user_actions(self, client, admin_headers):
         # creating a user writes an audit row
         client.post("/api/auth/users", headers=admin_headers,
-                    json={"email": _new_email(), "name": "Aud", "password": "password123", "role": "VIEWER"})
+                    json={"email": _new_email(), "name": "Aud", "password": "quillcaper7731", "role": "VIEWER"})
         r = client.get("/api/audit?entity_type=user", headers=admin_headers)
         assert r.status_code == 200
         data = r.json()

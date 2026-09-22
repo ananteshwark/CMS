@@ -214,11 +214,33 @@ def me(user: User = Depends(get_current_user)):
     return user_out(user)
 
 
+@router.get("/password-policy")
+def password_policy(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """The rules, so a form can state them before anybody types.
+
+    Refusing a password after the fact and only then saying what was wanted
+    teaches people to guess, which is how they end up at Password1!.
+    """
+    from ..services.password_policy import describe, policy
+    return {**policy(db), "summary": describe(db)}
+
+
+def _check_password(db: Session, password: str, *, name=None, email=None,
+                    current_hash=None) -> None:
+    """Refuse a password the policy does not allow, saying every reason at once."""
+    from ..services.password_policy import problems
+    found = problems(db, password, name=name, email=email, current_hash=current_hash)
+    if found:
+        raise HTTPException(400, " ".join(found))
+
+
 @router.post("/change-password")
 def change_password(payload: ChangePassword, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Self-service password change (verifies the current password)."""
     if not verify_password(payload.current_password, user.hashed_password):
         raise HTTPException(401, "Current password is incorrect")
+    _check_password(db, payload.new_password, name=user.name, email=user.email,
+                    current_hash=user.hashed_password)
     user.hashed_password = hash_password(payload.new_password)
     log_action(db, "user", user.id, "CHANGE_PASSWORD", user_id=user.id)
     db.commit()
@@ -282,6 +304,7 @@ def _parse_roles(role_value: str, roles: list[str] | None) -> tuple[UserRole, li
 def create_user(payload: UserCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(400, "Email already registered")
+    _check_password(db, payload.password, name=payload.name, email=payload.email)
     role, extras = _parse_roles(payload.role, payload.roles)
     user = User(
         email=payload.email,
@@ -364,6 +387,11 @@ def reset_password(
     user_id: int, payload: PasswordReset, db: Session = Depends(get_db), admin: User = Depends(require_admin)
 ):
     user = _get_user(db, user_id)
+    # The policy applies to an administrator setting somebody else's password
+    # too. An exemption here would be the whole rule, since this is the path a
+    # weak password most often arrives by.
+    _check_password(db, payload.new_password, name=user.name, email=user.email,
+                    current_hash=user.hashed_password)
     user.hashed_password = hash_password(payload.new_password)
     log_action(db, "user", user.id, "RESET_PASSWORD", user_id=admin.id)
     db.commit()

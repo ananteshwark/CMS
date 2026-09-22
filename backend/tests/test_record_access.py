@@ -61,7 +61,7 @@ def world(client):
 
         def user(role, dept, label):
             u = User(email=f"{label}-{tag}@example.com", name=f"{label} {tag}",
-                     role=role, hashed_password=hash_password("passw0rd123"),
+                     role=role, hashed_password=hash_password("quillcaper7731"),
                      department_id=dept.id if dept else None, is_active=True)
             session.add(u)
             return u
@@ -107,7 +107,7 @@ def world(client):
             "insider_id": insider.id, "outsider_id": outsider.id,
             "standard": standard.sr_no, "confidential": confidential.sr_no,
             "restricted": restricted.sr_no,
-            "password": "passw0rd123",
+            "password": "quillcaper7731",
         }
     finally:
         session.rollback()

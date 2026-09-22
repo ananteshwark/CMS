@@ -4,11 +4,11 @@
 def _viewer(client, admin_headers):
     """Create a plain viewer + return their auth header."""
     client.post("/api/auth/users", headers=admin_headers, json={
-        "email": "requester@example.com", "name": "Reqr", "password": "password123",
+        "email": "requester@example.com", "name": "Reqr", "password": "quillcaper7731",
         "roles": ["VIEWER"],
     })
     tok = client.post("/api/auth/login", json={"email": "requester@example.com",
-                                               "password": "password123"}).json()["token"]
+                                               "password": "quillcaper7731"}).json()["token"]
     return {"Authorization": f"Bearer {tok}"}
 
 
@@ -296,10 +296,10 @@ class TestRequesterRole:
     def _requester(self, client, admin_headers, email="requester-role@example.com"):
         r = client.post("/api/auth/users", headers=admin_headers, json={
             "email": email, "name": "Rae Questor",
-            "password": "password123", "roles": ["REQUESTER"]})
+            "password": "quillcaper7731", "roles": ["REQUESTER"]})
         assert r.status_code in (200, 201), r.text
         tok = client.post("/api/auth/login",
-                          json={"email": email, "password": "password123"}).json()["token"]
+                          json={"email": email, "password": "quillcaper7731"}).json()["token"]
         return {"Authorization": f"Bearer {tok}"}
 
     def test_the_role_can_be_assigned(self, client, admin_headers):

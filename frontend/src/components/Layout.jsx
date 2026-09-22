@@ -4,10 +4,12 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { useBrand } from '../branding'
 import { useI18n, useT } from '../i18n'
+import { usePasswordPolicy } from '../passwordPolicy'
 import { cycleTheme, getTheme } from '../theme'
 import BrandMark from './BrandMark'
 import LocaleSwitcher from './LocaleSwitcher'
 import Modal from './Modal'
+import PasswordRules from './PasswordRules'
 import RouteAnnouncer from './RouteAnnouncer'
 
 // The glyph is a picture and the same in every language; only the word after
@@ -165,6 +167,7 @@ function ChangePasswordModal({ onClose }) {
   const [next, setNext] = useState('')
   const [error, setError] = useState(null)
   const [done, setDone] = useState(false)
+  const policy = usePasswordPolicy()
 
   async function submit() {
     setError(null)
@@ -188,9 +191,12 @@ function ChangePasswordModal({ onClose }) {
           <input id="layout-current-password" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
           <label htmlFor="layout-new-password-min-8">{t('account.newPassword')}</label>
           <input id="layout-new-password-min-8" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
+          <PasswordRules policy={policy} />
           {error && <div className="error">{error}</div>}
           <div className="toolbar" style={{ marginTop: 12 }}>
-            <button disabled={!current || next.length < 8} onClick={submit}>{t('account.updatePassword')}</button>
+            {/* The length the server will actually enforce, not the 8 this
+                form used to assume — an administrator can raise it. */}
+            <button disabled={!current || next.length < (policy?.min_length || 8)} onClick={submit}>{t('account.updatePassword')}</button>
             <button className="secondary" onClick={onClose}>{t('action.cancel')}</button>
           </div>
         </>

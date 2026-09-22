@@ -250,7 +250,7 @@ class TestReviewLinksLandOnTheReviewsPage:
         same link would put one reviewer on the other's review."""
         client.post("/api/auth/users", headers=admin_headers, json={
             "email": "legal-rev@example.com", "name": "Legal Rev",
-            "password": "password123", "roles": ["LEGAL"]})
+            "password": "quillcaper7731", "roles": ["LEGAL"]})
         reviewers = client.get("/api/authoring/reviewers", headers=admin_headers).json()
         ids = [r["id"] for r in reviewers][:2]
         assert len(ids) == 2, "need two eligible reviewers"
@@ -387,9 +387,9 @@ class TestReviewersCanBeAnyone:
     def _user(self, client, admin_headers, email, role):
         client.post("/api/auth/users", headers=admin_headers, json={
             "email": email, "name": email.split("@")[0].title(),
-            "password": "password123", "roles": [role]})
+            "password": "quillcaper7731", "roles": [role]})
         tok = client.post("/api/auth/login",
-                          json={"email": email, "password": "password123"}).json()["token"]
+                          json={"email": email, "password": "quillcaper7731"}).json()["token"]
         users = client.get("/api/auth/users-lite", headers=admin_headers).json()
         uid = next(u["id"] for u in users if u["email"] == email)
         return uid, {"Authorization": f"Bearer {tok}"}
@@ -496,9 +496,9 @@ class TestReviewsAreOnlyVisibleToTheirParticipants:
     def _user(self, client, admin_headers, email, role):
         client.post("/api/auth/users", headers=admin_headers, json={
             "email": email, "name": email.split("@")[0].title(),
-            "password": "password123", "roles": [role]})
+            "password": "quillcaper7731", "roles": [role]})
         tok = client.post("/api/auth/login",
-                          json={"email": email, "password": "password123"}).json()["token"]
+                          json={"email": email, "password": "quillcaper7731"}).json()["token"]
         uid = next(u["id"] for u in client.get("/api/auth/users-lite", headers=admin_headers).json()
                    if u["email"] == email)
         return uid, {"Authorization": f"Bearer {tok}"}

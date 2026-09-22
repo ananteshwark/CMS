@@ -351,7 +351,7 @@ class TestItRespectsRecordAccess:
         session.add(dept)
         session.flush()
         outsider = User(email=f"out-{estate['tag']}@example.com", name="Outsider",
-                        role=UserRole.VIEWER, hashed_password=hash_password("passw0rd123"),
+                        role=UserRole.VIEWER, hashed_password=hash_password("quillcaper7731"),
                         department_id=dept.id, is_active=True)
         session.add(outsider)
         session.query(Contract).filter(Contract.sr_no == estate["sow_a"]).update(
@@ -359,7 +359,7 @@ class TestItRespectsRecordAccess:
         session.commit()
         uid = outsider.id
         try:
-            headers = _login(client, outsider.email, "passw0rd123")
+            headers = _login(client, outsider.email, "quillcaper7731")
             body = client.get(f"/api/contracts/{estate['master']}/hierarchy",
                               headers=headers).json()
             listed = {c["sr_no"] for c in body["children"]}
@@ -380,7 +380,7 @@ class TestItRespectsRecordAccess:
         reader was not allowed to see."""
         from app.auth import hash_password
         outsider = User(email=f"out2-{estate['tag']}@example.com", name="Outsider",
-                        role=UserRole.VIEWER, hashed_password=hash_password("passw0rd123"),
+                        role=UserRole.VIEWER, hashed_password=hash_password("quillcaper7731"),
                         is_active=True)
         session.add(outsider)
         session.query(Contract).filter(Contract.sr_no == estate["sow_a"]).update(
@@ -388,7 +388,7 @@ class TestItRespectsRecordAccess:
         session.commit()
         uid = outsider.id
         try:
-            headers = _login(client, outsider.email, "passw0rd123")
+            headers = _login(client, outsider.email, "quillcaper7731")
             body = client.get(f"/api/contracts/{estate['master']}/hierarchy",
                               headers=headers).json()
             [inr] = body["exposure"]["by_currency"]

@@ -54,13 +54,13 @@ def person(client):
     session = SessionLocal()
     email = f"mfa-{uuid.uuid4().hex[:8]}@example.com"
     u = User(email=email, name="MFA Tester", role=UserRole.VALIDATOR,
-             hashed_password=hash_password("passw0rd123"), is_active=True)
+             hashed_password=hash_password("quillcaper7731"), is_active=True)
     session.add(u)
     session.commit()
     uid = u.id
     session.close()
     try:
-        yield {"email": email, "password": "passw0rd123", "id": uid}
+        yield {"email": email, "password": "quillcaper7731", "id": uid}
     finally:
         session = SessionLocal()
         session.query(MfaRecoveryCode).filter(MfaRecoveryCode.user_id == uid).delete()

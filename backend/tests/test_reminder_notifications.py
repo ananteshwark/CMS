@@ -6,7 +6,7 @@ def test_daily_check_notifies_assignee(client, admin_headers):
     # a validator to own the contract
     email = "remind_owner@example.com"
     uid = client.post("/api/auth/users", headers=admin_headers,
-                      json={"email": email, "name": "Owner", "password": "password123",
+                      json={"email": email, "name": "Owner", "password": "quillcaper7731",
                             "role": "VALIDATOR"}).json()["id"]
 
     from app.database import SessionLocal

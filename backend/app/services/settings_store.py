@@ -194,6 +194,20 @@ DEFAULTS = {
     "dsc_pkcs11_module": "",              # e.g. /usr/lib/libeToken.so
     "dsc_token_pin": "",                  # write-only secret
     "dsc_token_label": "",
+    # Password policy (see services/password_policy.py). The minimum cannot be
+    # configured below the 8 the system shipped with; the composition rules are
+    # off because they mostly teach people to write Password1!, and exist for
+    # organisations required to have them. Rotation is deliberately not here.
+    "password_min_length": "8",
+    "password_require_lower": "false",
+    "password_require_upper": "false",
+    "password_require_digit": "false",
+    "password_require_symbol": "false",
+    # On by default: refusing "password" and somebody's own name catches more
+    # real weakness than every composition rule together, and cannot lock
+    # anybody out — it applies when a password is set, never when one is used.
+    "password_block_common": "true",
+    "password_block_reuse": "true",
     # Approval gates (Module F): require Legal sign-off, and Finance sign-off
     # above a contract-value threshold, before sending for signature.
     "approval_require_legal": "false",

@@ -3,8 +3,8 @@
 
 def _user(client, admin_headers, email, name):
     client.post("/api/auth/users", headers=admin_headers, json={
-        "email": email, "name": name, "password": "password123", "roles": ["VIEWER"]})
-    tok = client.post("/api/auth/login", json={"email": email, "password": "password123"}).json()["token"]
+        "email": email, "name": name, "password": "quillcaper7731", "roles": ["VIEWER"]})
+    tok = client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"}).json()["token"]
     return {"Authorization": f"Bearer {tok}"}, email
 
 
@@ -39,7 +39,7 @@ def test_mention_in_review_reply_notifies(client, admin_headers):
     from app.models import User, Notification
     # A user whose email local-part is a clean token.
     client.post("/api/auth/users", headers=admin_headers, json={
-        "email": "mentionme@example.com", "name": "Casey", "password": "password123", "roles": ["LEGAL"]})
+        "email": "mentionme@example.com", "name": "Casey", "password": "quillcaper7731", "roles": ["LEGAL"]})
     db = SessionLocal(); uid = db.query(User).filter_by(email="mentionme@example.com").first().id; db.close()
 
     d = client.post("/api/authoring/drafts", headers=admin_headers,

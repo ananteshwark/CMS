@@ -14,7 +14,7 @@ class TestAssignee:
     def _make_user(self, client, admin_headers, role="VALIDATOR", email=None):
         email = email or f"assignee_{role.lower()}@example.com"
         r = client.post("/api/auth/users", headers=admin_headers,
-                        json={"email": email, "name": f"{role} User", "password": "password123", "role": role})
+                        json={"email": email, "name": f"{role} User", "password": "quillcaper7731", "role": role})
         return r.json()["id"]
 
     def test_assignable_users_lists_validators_and_admins(self, client, admin_headers):
