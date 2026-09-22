@@ -4,16 +4,15 @@ The interface can be read in more than one language. English is the source;
 Hindi is the second catalogue, which exists to prove the machinery end to end
 rather than to be the last one.
 
-**Status: every screen a signed-in reader navigates to from the menu is
-translated.** The shell (navigation, sign-in, search,
+**Status: every screen is translated.** The shell (navigation, sign-in, search,
 notifications and the account box, which is what every reader meets first), the
 dashboard, the contract register, the validation queue, obligations, tasks,
 contract requests, duplicate review, the audit log, data retention, the vendor
 master, the ingestion log, value leakage, the bulk importer, My account
 (including two-factor setup and the Word add-in), Reports & Search, Portfolio
 intelligence, the counterparty record (history, compliance vault and risk
-score), Repository AI, the report builder, AI governance, and most of the
-authoring suite — the drafting queue, the four ways to start a contract, the
+score), Repository AI, the report builder, AI governance, reminder rules, the
+review queue, and the authoring suite — the drafting queue, the four ways to start a contract, the
 template library, the redline inbox, signature tracking and the reviewer's
 suggest-edits screen, the clause library and the redline review, the contract
 record with its master-agreement, service-level, redaction and access panels,
@@ -21,12 +20,13 @@ and the validation and manual-entry screens around the contract form that four
 screens share, the authoring workspace, and Admin Settings across all seven of
 its tabs.
 
-**Not yet:** five pages that are not on the menu — reminder rules and the
-review queue, which are reached by link rather than by navigation, the vendor
-portal, and the two pages an emailed link lands on (approve a contract, act on
-a contract). They hold their English inline. Being off the menu is why they
-were missed, not a reason to leave them: the vendor portal in particular is the
-one screen in this system that somebody outside the company reads.
+That includes the five pages that are not on the menu, which were the last to
+be done and were missed for exactly that reason: reminder rules and the review
+queue, both reached by link, and the three a person opens from an email with no
+account at all — the vendor portal, the approval decision and the renewal
+decision. Those three carry their own language switcher, because somebody who
+cannot read the page has no sidebar to reach for and no stored preference to
+fall back on.
 
 The things still in English *inside* the translated pages are named below and
 each is there for a reason: the words the server owns (a scope's description, a
@@ -188,10 +188,11 @@ database. Exempting the page instead would hide every real regression on it.
 | Nothing in the shell is left in English | same | A second copy of a string that only got converted once — which is exactly how the sidebar heading was missed. |
 | A translated page's headings, column headers, field labels and bold pane titles stay translated | same | A page drifting back as it is edited. |
 | …on every tab of a tabbed page, not just the one it opens on | same | Six of Admin Settings' seven tabs reverting with the suite green. |
+| The three pages opened from an email stay translated, and each keeps its switcher | same | The screens an outsider reads, which no signed-in reader would ever notice had drifted. |
 | A translated filter still sends the server's enum, not the label | same | A filter that looks right and quietly returns nothing. |
 | No key names reach the screen | same | Anything that slipped past the above. |
 
-The last five run in a real browser because the unit tests would pass just as
+Those browser checks run in a real browser because the unit tests would pass just as
 happily if the provider were never mounted, the switcher never rendered, or
 the choice never stored — which are the three ways this actually breaks.
 

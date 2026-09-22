@@ -26,8 +26,9 @@ from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import ensure_internal_entities  # noqa: E402
 from app.migrations import run_migrations  # noqa: E402
 from app.models import (  # noqa: E402
-    Contract, ContractDraft, ContractStatus, Department, InternalEntity,
-    LifecycleStatus, User, UserRole, Vendor,
+    ApprovalToken, Contract, ContractActionToken, ContractDraft, ContractStatus,
+    Department, InternalEntity, LifecycleStatus, ShareAccess, User, UserRole,
+    Vendor, VendorShareLink,
 )
 from app.services.letterhead import save_image  # noqa: E402
 from app.services.master_lists import set_lists  # noqa: E402
@@ -166,10 +167,66 @@ for name, colour in E2E_BUS.items():
     db.flush()
     draft_ids[name] = draft.id
 db.commit()
+
+# The three pages somebody reaches from an email, none of which needs an
+# account. They are the only screens here a person outside the company sees, so
+# they are seeded with fixed tokens rather than left untested: a spec cannot
+# open a page it has no link to, and "no link" was why all three sat
+# untranslated long after every screen on the menu had been done.
+#
+# The token is the whole of the identity on these pages, so these values must
+# never exist anywhere but a throwaway development database. ENV=development is
+# already required to reach this script.
+VENDOR_TOKEN = "e2e-vendor-share-token"
+ACTION_TOKEN = "e2e-contract-action-token"
+APPROVAL_TOKEN = "e2e-approval-token"
+
+share_draft = draft_ids[sorted(E2E_BUS)[0]]
+share = db.query(VendorShareLink).filter(VendorShareLink.token == VENDOR_TOKEN).first()
+if share is None:
+    share = VendorShareLink(token=VENDOR_TOKEN, draft_id=share_draft)
+    db.add(share)
+share.draft_id = share_draft
+share.recipient_email = "e2e-counterparty@example.com"
+share.recipient_name = "E2E Counterparty"
+share.access = ShareAccess.SUGGEST
+share.allow_download = True
+# No OTP: the code is emailed, and there is no mail server in a browser run.
+share.otp_code = None
+share.otp_verified = True
+# Reset on every run, exactly as the pending contract above is — a spec that
+# accepts the draft would otherwise make the setup single-use.
+share.revoked_at = None
+share.expires_at = None
+
+action = db.query(ContractActionToken).filter(ContractActionToken.token == ACTION_TOKEN).first()
+if action is None:
+    action = ContractActionToken(token=ACTION_TOKEN, contract_id=sr)
+    db.add(action)
+action.contract_id = sr
+action.used_at = None
+action.decision = None
+action.expires_at = None
+
+approval = db.query(ApprovalToken).filter(ApprovalToken.token == APPROVAL_TOKEN).first()
+if approval is None:
+    approval = ApprovalToken(token=APPROVAL_TOKEN, draft_id=share_draft, stage_key="legal")
+    db.add(approval)
+approval.draft_id = share_draft
+approval.stage_key = "legal"
+approval.approver_email = E2E_EMAIL
+approval.used_at = None
+approval.decision = None
+approval.expires_at = None
+
+db.commit()
 db.close()
 print(json.dumps({"sr_no": sr, "pending_sr": pending_sr, "pdf": str(pdf_path),
                   "signing_entity": SIGNING_ENTITY,
                   "reviewers": ["e2e-reviewer-one@example.com",
                                 "e2e-reviewer-two@example.com"],
                   "letterhead_drafts": draft_ids,
+                  "vendor_token": VENDOR_TOKEN,
+                  "action_token": ACTION_TOKEN,
+                  "approval_token": APPROVAL_TOKEN,
                   "chars": len(c.extracted_text or "")}))

@@ -80,6 +80,18 @@ test.describe('language', () => {
     expect(latin, `untranslated in the shell: ${latin.join(' | ')}`).toEqual([])
   })
 
+  // Names of other people's products. "Google Drive" and "Microsoft Teams" are
+  // what the panels that configure them are called in Hindi too, and a
+  // translation that rendered them otherwise would be describing a different
+  // product. Longest first, because "Google Drive" has to go before "Google"
+  // leaves "Drive" behind. They are struck out as whole phrases on purpose:
+  // "Active Directory" is exempt, a stray "Active" is not.
+  const PRODUCT_NAMES = [
+    'Microsoft Teams', 'Active Directory', 'Google Drive', 'Google Workspace',
+    'Google', 'Slack', 'Teams', 'Anthropic', 'Claude', 'OpenAI', 'Gemini',
+    'DocuSign', 'OAuth', 'Word', 'Drive',
+  ]
+
   // Pages whose own text has been converted. Adding a page here is the last
   // step of translating it, and the list doubles as the record of how far the
   // work has got.
@@ -92,6 +104,19 @@ test.describe('language', () => {
     '/authoring/signatures', '/authoring/drafts/1/review-edit', '/validation/2',
     '/authoring/clauses', '/authoring/drafts/1/redline',
     '/contracts/1', '/contracts/new', '/authoring/drafts/1', '/settings',
+    '/rules', '/reviews',
+  ]
+
+  // The three pages somebody reaches from an email, with no account and no
+  // application shell around them. They are checked separately because they
+  // render outside `.main` and because nobody signs in to reach them — which
+  // is also why they were the last screens here still in English: being off
+  // the menu, they were invisible both to a reader clicking around and to the
+  // check above. The tokens come from scripts/seed_e2e.py.
+  const PUBLIC = [
+    ['/vendor/e2e-vendor-share-token', '#vendor-locale'],
+    ['/contract-action/e2e-contract-action-token', '#contract-action-locale'],
+    ['/approve/e2e-approval-token', '#approval-locale'],
   ]
 
   test('the translated pages have no English left in their own furniture', async ({ page }) => {
@@ -125,18 +150,6 @@ test.describe('language', () => {
     // titles its panes with `strong` rather than a heading — without those two
     // either could revert to English entirely with this still green. Adding
     // `strong` across all the listed pages cost exactly one data marker.
-    // Names of other people's products. "Google Drive" and "Microsoft Teams"
-    // are what the panels that configure them are called in Hindi too, and a
-    // translation that rendered them otherwise would be describing a different
-    // product. Longest first, because "Google Drive" has to go before
-    // "Google" leaves "Drive" behind. They are struck out as whole phrases on
-    // purpose: "Active Directory" is exempt, a stray "Active" is not.
-    const PRODUCT_NAMES = [
-      'Microsoft Teams', 'Active Directory', 'Google Drive', 'Google Workspace',
-      'Google', 'Slack', 'Teams', 'Anthropic', 'Claude', 'OpenAI', 'Gemini',
-      'DocuSign', 'OAuth', 'Word', 'Drive',
-    ]
-
     const scan = () => page.evaluate((names) => {
       const out = []
       const DATA = '[data-i18n="data"]'
@@ -181,6 +194,46 @@ test.describe('language', () => {
         const onTab = await scan()
         if (onTab.length) found.push(`${path} (${name}): ${onTab.join(', ')}`)
       }
+    }
+    expect(found, found.join(' | ')).toEqual([])
+  })
+
+  test('the pages reached from an email have no English left either', async ({ page }) => {
+    // Same rule as above, against the whole card rather than `.main`: these
+    // pages have no shell. Each one carries its own switcher, because a
+    // counterparty who cannot read the page has no sidebar to reach for and
+    // no account whose preference could have been stored.
+    const found = []
+    for (const [path, switcher] of PUBLIC) {
+      await page.goto(path)
+      await page.waitForLoadState('networkidle')
+      const picker = page.locator(switcher)
+      await expect(picker, `${path} has no language switcher`).toBeVisible()
+      await picker.selectOption('hi')
+      const words = await page.evaluate((names) => {
+        const out = []
+        const DATA = '[data-i18n="data"]'
+        // Wider than the selector above, because these pages have no shell to
+        // exclude and every heading, control and row header on them is ours.
+        // `th` and `.field-label` are here because the approval page and the
+        // renewal page label their rows that way — without them the whole of
+        // both pages' left-hand columns was invisible, which a deliberate
+        // revert of "Approver" proved before this line existed.
+        const SELECTOR = 'h2, h3, th, label, .field-label, strong, button, a.btn'
+        for (const el of document.querySelectorAll(SELECTOR)) {
+          if (el.closest(DATA)) continue
+          if (el.closest('select')) continue        // the switcher names languages in their own
+          const copy = el.cloneNode(true)
+          copy.querySelectorAll(DATA).forEach((n) => n.remove())
+          let text = copy.textContent || ''
+          for (const name of names) text = text.split(name).join(' ')
+          const hit = (text.match(/(?<![._A-Za-z])[A-Za-z]{2,}(?![_A-Za-z])/g) || [])
+            .filter((w) => w !== w.toUpperCase())
+          if (hit.length) out.push(`${el.tagName.toLowerCase()} "${hit.join(' ')}"`)
+        }
+        return out
+      }, PRODUCT_NAMES)
+      if (words.length) found.push(`${path}: ${words.join(', ')}`)
     }
     expect(found, found.join(' | ')).toEqual([])
   })

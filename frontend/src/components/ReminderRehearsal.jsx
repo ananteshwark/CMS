@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
+
+// How far ahead the rehearsal looks. The number is what goes to the server;
+// only the word for it changes with the language.
+const HORIZONS = [1, 7, 30, 90]
 
 /**
  * What the reminder engine would do, before it does it.
@@ -18,6 +23,7 @@ import { api } from '../api'
  * looks like as things stand.
  */
 export default function ReminderRehearsal({ rule, onClose }) {
+  const { t, fmt } = useI18n()
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(true)
@@ -47,42 +53,42 @@ export default function ReminderRehearsal({ rule, onClose }) {
   return (
     <div className="card">
       <div className="toolbar" style={{ margin: 0, alignItems: 'center', flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0 }}>
-          {rule ? 'If this rule were saved' : 'What the next run would send'}
-        </h3>
+        <h3 style={{ margin: 0 }}>{t(rule ? 'reh.ifSaved' : 'reh.nextRun')}</h3>
         <span className="spacer" />
-        <label htmlFor="rehearsal-days" style={{ margin: 0, whiteSpace: 'nowrap' }}>Look ahead</label>
+        <label htmlFor="rehearsal-days" style={{ margin: 0, whiteSpace: 'nowrap' }}>{t('reh.lookAhead')}</label>
         <select id="rehearsal-days" value={asked.days} onChange={(e) => ask(e.target.value)}>
-          <option value="1">tonight</option>
-          <option value="7">7 days</option>
-          <option value="30">30 days</option>
-          <option value="90">90 days</option>
+          {HORIZONS.map((days) => (
+            <option key={days} value={days}>
+              {days === 1 ? t('reh.tonight') : t('reh.days', { count: days })}
+            </option>
+          ))}
         </select>
         <button className="secondary" disabled={busy} onClick={() => ask(asked.days)}>
-          {busy ? 'Working…' : 'Refresh'}
+          {t(busy ? 'reh.working' : 'reh.refresh')}
         </button>
-        {onClose && <button className="secondary" onClick={onClose}>Close</button>}
+        {onClose && <button className="secondary" onClick={onClose}>{t('action.close')}</button>}
       </div>
 
-      <p className="hint" style={{ marginTop: 6 }}>
-        Nothing is sent and nothing is saved. This runs the same engine the
-        nightly job runs, against the real register.
-      </p>
+      <p className="hint" style={{ marginTop: 6 }}>{t('reh.nothingSent')}</p>
 
       {error && <div className="error">{error}</div>}
-      {!result && !error && <p className="hint">Working…</p>}
+      {!result && !error && <p className="hint">{t('reh.working')}</p>}
 
       {result && !proposed && (
         <>
           <p>
-            <strong>{result.sending_count}</strong>
-            {' '}reminder(s) would go out to{' '}
-            <strong>{result.recipients.length}</strong> address(es).
+            {/* One sentence rather than numbers bolded inside a fragment of
+                English: the clause order differs by language, so a sentence
+                assembled around <strong> here cannot be translated. */}
+            {t('reh.wouldGoOut', {
+              count: result.sending_count,
+              sending: fmt.number(result.sending_count),
+              addresses: t('reh.addresses', { count: result.recipients.length }),
+            })}
             {result.silent_count > 0 && (
               <>
                 {' '}<span className="hint warn">
-                  {result.silent_count} contract(s) are due a reminder with no recipient
-                  configured — those send nothing.
+                  {t('reh.silent', { count: result.silent_count })}
                 </span>
               </>
             )}
@@ -94,36 +100,38 @@ export default function ReminderRehearsal({ rule, onClose }) {
       {proposed && (
         <>
           <p>
-            Today this rule set sends <strong>{result.sending_count}</strong>;
-            {' '}with this change it would send <strong>{proposed.sending_count}</strong>.
+            {t('reh.compare', {
+              today: fmt.number(result.sending_count),
+              proposed: fmt.number(proposed.sending_count),
+            })}
           </p>
           {proposed.new_recipients.length > 0 && (
             <p className="hint warn">
-              New addresses that would start receiving reminders:{' '}
-              {proposed.new_recipients.join(', ')}
+              {t('reh.newRecipients', { list: proposed.new_recipients.join(', ') })}
             </p>
           )}
           {result.departments?.length > 0 && (
             <table className="grid" style={{ marginBottom: 10 }}>
-              <thead><tr><th>Department</th><th>Rule today</th><th>Contracts</th></tr></thead>
+              <thead><tr><th>{t('reh.colDepartment')}</th><th>{t('reh.colRuleToday')}</th>
+                <th>{t('reh.colContracts')}</th></tr></thead>
               <tbody>
                 {result.departments.map((d) => (
                   <tr key={d.department_id}>
                     <td>{d.department}</td>
                     <td>
-                      {d.current_rule || <span className="hint">none</span>}
-                      {d.replaced && <span className="badge warn" style={{ marginLeft: 6 }}>replaced</span>}
+                      {d.current_rule || <span className="hint">{t('reh.noRule')}</span>}
+                      {d.replaced && <span className="badge warn" style={{ marginLeft: 6 }}>{t('reh.replaced')}</span>}
                     </td>
-                    <td>{d.contracts}</td>
+                    <td>{fmt.number(d.contracts)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          <Group title="Would start sending" rows={proposed.added} tone="warn" />
-          <Group title="Would stop sending" rows={proposed.removed} tone="" />
+          <Group title={t('reh.wouldStart')} rows={proposed.added} tone="warn" />
+          <Group title={t('reh.wouldStop')} rows={proposed.removed} tone="" />
           {proposed.added.length === 0 && proposed.removed.length === 0 && (
-            <p className="hint">Nothing changes in this window.</p>
+            <p className="hint">{t('reh.noChange')}</p>
           )}
         </>
       )}
@@ -132,11 +140,12 @@ export default function ReminderRehearsal({ rule, onClose }) {
 }
 
 function Group({ title, rows, tone }) {
+  const { fmt } = useI18n()
   if (!rows || rows.length === 0) return null
   return (
     <>
       <h4 style={{ marginBottom: 4 }}>
-        {title} <span className={`badge ${tone}`}>{rows.length}</span>
+        {title} <span className={`badge ${tone}`}>{fmt.number(rows.length)}</span>
       </h4>
       <Entries rows={rows} />
     </>
@@ -144,38 +153,41 @@ function Group({ title, rows, tone }) {
 }
 
 function Entries({ rows }) {
-  if (!rows || rows.length === 0) return <p className="hint">Nothing in this window.</p>
+  const { t, fmt } = useI18n()
+  if (!rows || rows.length === 0) return <p className="hint">{t('reh.nothingInWindow')}</p>
   return (
     <table className="grid">
       <thead>
         <tr>
-          <th>Date</th><th>#</th><th>Counterparty</th><th>Department</th>
-          <th>Expires</th><th>Rule</th><th>Would reach</th>
+          <th>{t('reh.colDate')}</th><th>#</th><th>{t('reh.colCounterparty')}</th>
+          <th>{t('reh.colDepartment')}</th><th>{t('reh.colExpires')}</th>
+          <th>{t('reh.colRule')}</th><th>{t('reh.colWouldReach')}</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => (
           <tr key={`${r.sr_no}-${r.date}`} style={r.would_send ? undefined : { opacity: 0.65 }}>
-            <td>{r.date}</td>
+            <td>{fmt.date(r.date)}</td>
             <td>{r.sr_no}</td>
-            <td>{r.counterparty || '—'}</td>
-            <td>{r.department || '—'}</td>
-            <td>{r.end_date} <span className="hint">({r.days_remaining}d)</span></td>
+            <td>{r.counterparty || t('common.none')}</td>
+            <td>{r.department || t('common.none')}</td>
+            <td>{fmt.date(r.end_date)}{' '}
+              <span className="hint">{t('reh.daysRemaining', { count: r.days_remaining })}</span></td>
             <td>
-              {r.rule || <span className="hint">—</span>}
+              {r.rule || <span className="hint">{t('common.none')}</span>}
               {r.uses_contract_offsets && (
                 <span className="badge" style={{ marginLeft: 4 }}
-                  title="This contract carries its own offsets, which outrank the rule">
-                  own offsets
+                  title={t('reh.ownOffsetsTitle')}>
+                  {t('reh.ownOffsets')}
                 </span>
               )}
             </td>
             <td>
               {r.would_send
                 ? r.recipients.join(', ')
-                : <span className="hint warn">no recipient — sends nothing</span>}
+                : <span className="hint warn">{t('reh.noRecipient')}</span>}
               {r.would_escalate && (
-                <div className="hint warn">escalates to {r.escalation_email}</div>
+                <div className="hint warn">{t('reh.escalatesTo', { email: r.escalation_email })}</div>
               )}
             </td>
           </tr>

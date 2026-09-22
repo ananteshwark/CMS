@@ -3,6 +3,15 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import Modal from '../components/Modal'
 import ReminderRehearsal from '../components/ReminderRehearsal'
+import { useI18n } from '../i18n'
+
+// What a rule can deliver on, mirroring CHANNELS in backend/app/api/rules_api.py.
+// The value is the server's; the word beside it is the reader's.
+const CHANNELS = { email: 'rules.channelEmail', slack: 'rules.channelSlack', teams: 'rules.channelTeams' }
+
+// The outcomes the reminder log records. Anything the server adds later shows
+// its own name rather than a key.
+const LOG_STATUSES = ['SENT', 'SKIPPED', 'FAILED']
 
 const EMPTY = {
   name: '', offsets: '90, 60, 30, 15, 7, 1', periodicity_days: '', post_expiry_days: '',
@@ -11,6 +20,7 @@ const EMPTY = {
 }
 
 export default function Rules() {
+  const { t, fmt } = useI18n()
   const { isAdmin } = useAuth()
   const [rules, setRules] = useState([])
   const [departments, setDepartments] = useState([])
@@ -71,7 +81,7 @@ export default function Rules() {
   async function runNow() {
     try {
       const res = await api.post('/rules/run-now')
-      setMessage(`Reminder check ran: ${res.reminders_fired} reminder(s) fired`)
+      setMessage(t('rules.ranReport', { count: res.reminders_fired }))
       load()
     } catch (e) { setError(e.message) }
   }
@@ -80,68 +90,75 @@ export default function Rules() {
 
   return (
     <div>
-      <h2>Reminder Rules</h2>
+      <h2>{t('rules.title')}</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
       <div className="toolbar">
-        {isAdmin && <button onClick={() => startEdit(null)}>+ New rule</button>}
+        {isAdmin && <button onClick={() => startEdit(null)}>+ {t('rules.newRule')}</button>}
         {isAdmin && (
           <button className="secondary" onClick={() => setShowTonight((v) => !v)}>
-            {showTonight ? 'Hide the next run' : 'See the next run'}
+            {t(showTonight ? 'rules.hideNextRun' : 'rules.seeNextRun')}
           </button>
         )}
         {/* Next to "Run daily check now", which is the button that actually
             sends. Looking first should be no further away than doing. */}
-        {isAdmin && <button className="secondary" onClick={runNow}>Run daily check now</button>}
+        {isAdmin && <button className="secondary" onClick={runNow}>{t('rules.runNow')}</button>}
       </div>
       {showTonight && <ReminderRehearsal onClose={() => setShowTonight(false)} />}
 
       <table className="grid">
         <thead>
-          <tr><th>Rule</th><th>Offsets (days before expiry)</th><th>Then every</th><th>After expiry</th>
-            <th>Escalation</th><th>Departments</th><th></th></tr>
+          <tr><th>{t('rules.colRule')}</th><th>{t('rules.colOffsets')}</th><th>{t('rules.colThenEvery')}</th>
+            <th>{t('rules.colAfterExpiry')}</th><th>{t('rules.colEscalation')}</th>
+            <th>{t('rules.colDepartments')}</th><th></th></tr>
         </thead>
         <tbody>
           {rules.map((r) => (
             <tr key={r.id}>
               <td>{r.name}</td>
               <td>{r.offsets.join(', ')}</td>
-              <td>{r.periodicity_days ? `${r.periodicity_days} days until expiry` : '—'}</td>
-              <td>{r.post_expiry_days ? `every ${r.post_expiry_days} days until acknowledged` : '—'}</td>
-              <td>{r.escalation_after ? `CC ${r.escalation_email} after ${r.escalation_after} ignored` : '—'}</td>
-              <td>{r.department_ids.map(deptName).join(', ') || '—'}</td>
-              <td>{isAdmin && <button className="secondary" onClick={() => startEdit(r)}>Edit</button>}</td>
+              <td>{r.periodicity_days
+                ? t('rules.everyUntilExpiry', { days: r.periodicity_days })
+                : t('common.none')}</td>
+              <td>{r.post_expiry_days
+                ? t('rules.everyUntilAck', { days: r.post_expiry_days })
+                : t('common.none')}</td>
+              <td>{r.escalation_after
+                ? t('rules.ccAfter', { email: r.escalation_email, count: r.escalation_after })
+                : t('common.none')}</td>
+              <td>{r.department_ids.map(deptName).join(', ') || t('common.none')}</td>
+              <td>{isAdmin && <button className="secondary" onClick={() => startEdit(r)}>{t('action.edit')}</button>}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
       {editing && (
-        <Modal onClose={() => setEditing(null)} label={editing.id ? 'Edit rule' : 'New reminder rule'} style={{ maxWidth: 560 }}>
-          <h3>{editing.id ? 'Edit rule' : 'New reminder rule'}</h3>
-          <label htmlFor="rules-rule-name">Rule name</label>
+        <Modal onClose={() => setEditing(null)} label={t(editing.id ? 'rules.editTitle' : 'rules.newTitle')} style={{ maxWidth: 560 }}>
+          <h3>{t(editing.id ? 'rules.editTitle' : 'rules.newTitle')}</h3>
+          <label htmlFor="rules-rule-name">{t('rules.name')}</label>
           <input id="rules-rule-name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-          <label htmlFor="rules-reminder-offsets-days-before">Reminder offsets — days before expiry, comma-separated</label>
+          <label htmlFor="rules-reminder-offsets-days-before">{t('rules.offsets')}</label>
           <input id="rules-reminder-offsets-days-before" value={editing.offsets} onChange={(e) => setEditing({ ...editing, offsets: e.target.value })} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label htmlFor="rules-then-every-n-days">Then every N days until expiry (optional)</label>
+              <label htmlFor="rules-then-every-n-days">{t('rules.periodicity')}</label>
               <input id="rules-then-every-n-days" type="number" value={editing.periodicity_days} onChange={(e) => setEditing({ ...editing, periodicity_days: e.target.value })} />
             </div>
             <div>
-              <label htmlFor="rules-continue-every-n-days">Continue every N days after expiry (optional)</label>
+              <label htmlFor="rules-continue-every-n-days">{t('rules.postExpiry')}</label>
               <input id="rules-continue-every-n-days" type="number" value={editing.post_expiry_days} onChange={(e) => setEditing({ ...editing, post_expiry_days: e.target.value })} />
             </div>
             <div>
-              <label htmlFor="rules-escalate-after-n-ignored">Escalate after N ignored reminders</label>
+              <label htmlFor="rules-escalate-after-n-ignored">{t('rules.escalateAfter')}</label>
               <input id="rules-escalate-after-n-ignored" type="number" value={editing.escalation_after} onChange={(e) => setEditing({ ...editing, escalation_after: e.target.value })} />
             </div>
             <div>
-              <label htmlFor="rules-escalation-contact-email">Escalation contact email</label>
+              <label htmlFor="rules-escalation-contact-email">{t('rules.escalationEmail')}</label>
               <input id="rules-escalation-contact-email" value={editing.escalation_email} onChange={(e) => setEditing({ ...editing, escalation_email: e.target.value })} />
             </div>
           </div>
-          <span className="field-label" id="rule-departments">Departments using this rule</span>
+          <span className="field-label" id="rule-departments">{t('rules.departments')}</span>
           <div role="group" aria-labelledby="rule-departments">
             {departments.map((d) => (
               <label key={d.id} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
@@ -157,9 +174,9 @@ export default function Rules() {
               </label>
             ))}
           </div>
-          <span className="field-label" id="rule-channels">Delivery channels</span>
+          <span className="field-label" id="rule-channels">{t('rules.channels')}</span>
           <div role="group" aria-labelledby="rule-channels">
-            {['email', 'slack', 'teams'].map((ch) => (
+            {Object.keys(CHANNELS).map((ch) => (
               <label key={ch} style={{ fontWeight: 400, display: 'inline-flex', gap: 4, marginRight: 14, alignItems: 'center' }}>
                 <input type="checkbox" style={{ width: 'auto' }}
                   checked={editing.channels.includes(ch)}
@@ -169,22 +186,23 @@ export default function Rules() {
                       ? [...editing.channels, ch]
                       : editing.channels.filter((x) => x !== ch),
                   })} />
-                {ch}
+                {t(CHANNELS[ch])}
               </label>
             ))}
           </div>
-          <p className="hint">Slack/Teams require a webhook URL configured in Admin Settings.</p>
-          <label htmlFor="rules-when-the-mapping-changes">When the mapping changes, apply to…</label>
+          <p className="hint">{t('rules.channelHint')}</p>
+          <label htmlFor="rules-when-the-mapping-changes">{t('rules.applyScope')}</label>
+          {/* The scope sent is the server's own value. */}
           <select id="rules-when-the-mapping-changes" value={editing.apply_scope} onChange={(e) => setEditing({ ...editing, apply_scope: e.target.value })}>
-            <option value="existing_and_new">Existing and new contracts</option>
-            <option value="new_only">New contracts only</option>
+            <option value="existing_and_new">{t('val.existingAndNew')}</option>
+            <option value="new_only">{t('val.newOnly')}</option>
           </select>
           <div className="toolbar" style={{ marginTop: 14 }}>
-            <button disabled={!editing.name} onClick={save}>Save rule</button>
+            <button disabled={!editing.name} onClick={save}>{t('rules.save')}</button>
             <button className="secondary" onClick={() => setRehearsing((v) => !v)}>
-              {rehearsing ? 'Hide what this would send' : 'See what this would send'}
+              {t(rehearsing ? 'rules.hideRehearsal' : 'rules.seeRehearsal')}
             </button>
-            <button className="secondary" onClick={() => setEditing(null)}>Cancel</button>
+            <button className="secondary" onClick={() => setEditing(null)}>{t('action.cancel')}</button>
           </div>
           {/* Inside the editor and above Save on purpose: the question "what
               does this do" is asked while deciding whether to save, not after.
@@ -192,7 +210,7 @@ export default function Rules() {
           {rehearsing && (
             <ReminderRehearsal rule={{
               id: editing.id || null,
-              name: editing.name || '(proposed)',
+              name: editing.name || t('rules.proposed'),
               offsets: String(editing.offsets || '')
                 .split(',').map((x) => parseInt(x.trim(), 10)).filter(Number.isFinite),
               periodicity_days: editing.periodicity_days ? Number(editing.periodicity_days) : null,
@@ -207,33 +225,41 @@ export default function Rules() {
       )}
 
       <div className="card" style={{ marginTop: 18 }}>
-        <h3>Reminder Log</h3>
+        <h3>{t('rules.logTitle')}</h3>
         <div className="toolbar">
-          <select aria-label="Statuses filter" value={logStatus} onChange={(e) => setLogStatus(e.target.value)}>
-            <option value="">All statuses</option>
-            {['SENT', 'SKIPPED', 'FAILED'].map((s) => <option key={s}>{s}</option>)}
+          {/* The status sent is the server's own value. */}
+          <select aria-label={t('rules.statusFilter')} value={logStatus} onChange={(e) => setLogStatus(e.target.value)}>
+            <option value="">{t('rules.allStatuses')}</option>
+            {LOG_STATUSES.map((st) => <option key={st} value={st}>{t(`remStatus.${st}`)}</option>)}
           </select>
-          <span className="hint">{log.length} entries</span>
+          <span className="hint">{t('rules.entries', { count: log.length })}</span>
           <span className="spacer" />
           <button className="secondary" onClick={() => {
             const p = logStatus ? `?status=${logStatus}` : ''
             api.download(`/rules/reminder-log/export${p}`, 'reminder_log.csv')
-          }}>Export CSV</button>
+          }}>{t('rules.exportCsv')}</button>
         </div>
         <table className="grid">
-          <thead><tr><th>Sent</th><th>Contract</th><th>Counterparty</th><th>Recipient</th><th>Channel</th>
-            <th>Days to expiry</th><th>Status</th><th>Detail</th></tr></thead>
+          <thead><tr><th>{t('rules.colSent')}</th><th>{t('rules.colContract')}</th>
+            <th>{t('rules.colCounterparty')}</th><th>{t('rules.colRecipient')}</th>
+            <th>{t('rules.colChannel')}</th><th>{t('rules.colDaysToExpiry')}</th>
+            <th>{t('rules.colStatus')}</th><th>{t('rules.colDetail')}</th></tr></thead>
           <tbody>
             {log.map((r) => (
               <tr key={r.id}>
-                <td>{new Date(r.sent_at).toLocaleString()}</td>
+                <td>{fmt.dateTime(r.sent_at)}</td>
                 <td>#{r.contract_id}</td>
-                <td>{r.vendor || '—'}</td>
-                <td>{r.recipient}{r.escalated && <span className="badge warn"> escalated</span>}</td>
-                <td>{r.channel}</td>
-                <td>{r.days_to_expiry}</td>
-                <td><span className={`badge ${r.delivery_status}`}>{r.delivery_status}</span></td>
-                <td className="hint">{r.detail}</td>
+                <td>{r.vendor || t('common.none')}</td>
+                <td>{r.recipient}{r.escalated && <span className="badge warn"> {t('rules.escalated')}</span>}</td>
+                <td>{CHANNELS[r.channel] ? t(CHANNELS[r.channel]) : r.channel}</td>
+                <td>{fmt.number(r.days_to_expiry)}</td>
+                <td><span className={`badge ${r.delivery_status}`}>
+                  {LOG_STATUSES.includes(r.delivery_status)
+                    ? t(`remStatus.${r.delivery_status}`)
+                    : r.delivery_status}
+                </span></td>
+                {/* The server composes this sentence. */}
+                <td className="hint" data-i18n="data">{r.detail}</td>
               </tr>
             ))}
           </tbody>

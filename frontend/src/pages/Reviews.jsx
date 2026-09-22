@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import MentionInput from '../components/MentionInput'
+import { useI18n, useT } from '../i18n'
 
 // Google-Docs-style review inbox: every request you're tagged in, the section in
 // context (highlighted), a reply thread, a reviewer suggestion you can edit, and
@@ -35,15 +36,17 @@ function Highlighted({ text, needle }) {
 }
 
 function InContext({ draftId, excerpt }) {
+  const t = useT()
   const [doc, setDoc] = useState(null)
   useEffect(() => {
     api.get(`/authoring/drafts/${draftId}`).then((d) => setDoc(d.document)).catch(() => setDoc(false))
   }, [draftId])
-  if (doc === null) return <p className="hint">Loading document…</p>
-  if (doc === false) return <p className="hint">Couldn’t load the document.</p>
+  if (doc === null) return <p className="hint">{t('reviews.loadingDoc')}</p>
+  if (doc === false) return <p className="hint">{t('reviews.docFailed')}</p>
   const blocks = flattenDoc(doc)
   return (
-    <div className="ctx-doc">
+    // The draft's own words, including its headings.
+    <div className="ctx-doc" data-i18n="data">
       {blocks.map((b, i) => (
         b.heading
           ? <h4 key={i}><Highlighted text={b.text} needle={excerpt} /></h4>
@@ -54,6 +57,7 @@ function InContext({ draftId, excerpt }) {
 }
 
 function Thread({ r, onChange }) {
+  const { t, fmt } = useI18n()
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   async function send() {
@@ -66,19 +70,19 @@ function Thread({ r, onChange }) {
   }
   return (
     <div className="review-thread">
-      {r.note && <div className="thread-msg"><b>{r.requested_by_name || 'Author'}:</b> {r.note}</div>}
+      {r.note && <div className="thread-msg"><b>{r.requested_by_name || t('reviews.author')}:</b> {r.note}</div>}
       {r.reviewer_comment && <div className="thread-msg"><b>{r.reviewer_name}:</b> {r.reviewer_comment}</div>}
       {(r.messages || []).map((m) => (
         <div key={m.id} className="thread-msg">
-          <b>{m.user_name || 'User'}:</b> {m.body}
-          <span className="hint" style={{ marginLeft: 6 }}>{m.created_at ? new Date(m.created_at).toLocaleString() : ''}</span>
+          <b>{m.user_name || t('reviews.user')}:</b> {m.body}
+          <span className="hint" style={{ marginLeft: 6 }}>{m.created_at ? fmt.dateTime(m.created_at) : ''}</span>
         </div>
       ))}
       {!r.draft_finalized && (
         <div className="toolbar" style={{ margin: '6px 0 0' }}>
           <MentionInput value={body} onChange={setBody} onSubmit={send}
-            placeholder="Reply… type @ to mention someone" />
-          <button className="secondary" disabled={busy || !body.trim()} onClick={send}>Reply</button>
+            placeholder={t('reviews.replyPlaceholder')} />
+          <button className="secondary" disabled={busy || !body.trim()} onClick={send}>{t('reviews.reply')}</button>
         </div>
       )}
     </div>
@@ -86,18 +90,20 @@ function Thread({ r, onChange }) {
 }
 
 function StatusBadge({ r }) {
-  if (r.resolution === 'accepted') return <span className="badge VALIDATED">accepted</span>
-  if (r.resolution === 'rejected') return <span className="badge REJECTED">rejected</span>
-  if (r.resolution === 'resolved') return <span className="badge VALIDATED">resolved</span>
+  const t = useT()
+  if (r.resolution === 'accepted') return <span className="badge VALIDATED">{t('reviewStatus.accepted')}</span>
+  if (r.resolution === 'rejected') return <span className="badge REJECTED">{t('reviewStatus.rejected')}</span>
+  if (r.resolution === 'resolved') return <span className="badge VALIDATED">{t('reviewStatus.resolved')}</span>
   if (r.status === 'reviewed') {
     return r.outcome === 'approved'
-      ? <span className="badge VALIDATED">approved</span>
-      : <span className="badge warn">changes suggested</span>
+      ? <span className="badge VALIDATED">{t('reviewStatus.approved')}</span>
+      : <span className="badge warn">{t('reviewStatus.changesSuggested')}</span>
   }
-  return <span className="badge warn">pending</span>
+  return <span className="badge warn">{t('reviewStatus.pending')}</span>
 }
 
 function ReviewerForm({ r, onDone }) {
+  const t = useT()
   const [suggested, setSuggested] = useState(r.excerpt || '')
   const [comment, setComment] = useState('')
   const [busy, setBusy] = useState(false)
@@ -115,18 +121,17 @@ function ReviewerForm({ r, onDone }) {
   return (
     <div className="review-respond">
       <label htmlFor="reviews-r-status-pending-edit">
-        {r.status === 'pending'
-          ? 'Edit the highlighted text to suggest a change (suggesting mode)'
-          : 'Revise your suggestion — sending again replaces your previous response'}
+        {t(r.status === 'pending' ? 'reviews.editPrompt' : 'reviews.revisePrompt')}
       </label><textarea id="reviews-r-status-pending-edit" rows={3} value={suggested} onChange={(e) => setSuggested(e.target.value)} />
-      <label htmlFor="review-comment">Comment to the author (optional)</label>
+      <label htmlFor="review-comment">{t('reviews.commentLabel')}</label>
       <MentionInput id="review-comment" rows={2} value={comment} onChange={setComment}
-        placeholder="Explain your suggestion… type @ to mention someone" />
+        placeholder={t('reviews.commentPlaceholder')} />
       <div className="toolbar" style={{ marginTop: 8 }}>
-        <button disabled={busy} onClick={() => submit('approved')}>Approve as-is</button>
-        <button className="danger" disabled={busy} onClick={() => submit('changes_requested')}>Suggest change</button>
+        {/* The outcome sent is the server's own value. */}
+        <button disabled={busy} onClick={() => submit('approved')}>{t('reviews.approveAsIs')}</button>
+        <button className="danger" disabled={busy} onClick={() => submit('changes_requested')}>{t('reviews.suggestChange')}</button>
         <Link className="linklike" to={`/authoring/drafts/${r.draft_id}/review-edit`}>
-          or edit the whole document →
+          {t('reviews.editWholeDoc')}
         </Link>
       </div>
     </div>
@@ -134,16 +139,18 @@ function ReviewerForm({ r, onDone }) {
 }
 
 function SuggestionDiff({ r }) {
+  const t = useT()
   if (!r.suggested_text) return null
   return (
     <div className="suggestion-diff">
-      <div className="sug-old"><span className="sug-tag">Original</span>{r.excerpt || '—'}</div>
-      <div className="sug-new"><span className="sug-tag">Suggested</span>{r.suggested_text}</div>
+      <div className="sug-old"><span className="sug-tag">{t('reviews.original')}</span>{r.excerpt || t('common.none')}</div>
+      <div className="sug-new"><span className="sug-tag">{t('reviews.suggested')}</span>{r.suggested_text}</div>
     </div>
   )
 }
 
 function ReviewCard({ r, mine, onChange, focused }) {
+  const { t, fmt } = useI18n()
   const [busy, setBusy] = useState(false)
   const [ctx, setCtx] = useState(false)
   const ref = useRef(null)
@@ -164,22 +171,27 @@ function ReviewCard({ r, mine, onChange, focused }) {
   return (
     <div className={`review-card${focused ? ' focused' : ''}`} ref={ref}>
       <div className="toolbar" style={{ margin: 0 }}>
-        <Link to={`/authoring/drafts/${r.draft_id}`}><strong>{r.draft_title || `Draft #${r.draft_id}`}</strong></Link>
+        {/* The draft's own title. */}
+        <Link to={`/authoring/drafts/${r.draft_id}`}>
+          <strong data-i18n="data">{r.draft_title || t('reviews.draftNumber', { id: r.draft_id })}</strong>
+        </Link>
         <StatusBadge r={r} />
         <span className="spacer" />
         <span className="hint">
-          {r.my_role === 'reviewer' ? `from ${r.requested_by_name || 'author'}` : `reviewer: ${r.reviewer_name}`}
-          {r.requested_at ? ` · ${new Date(r.requested_at).toLocaleDateString()}` : ''}
+          {r.my_role === 'reviewer'
+            ? t('reviews.fromAuthor', { name: r.requested_by_name || t('reviews.author') })
+            : t('reviews.reviewerIs', { name: r.reviewer_name })}
+          {r.requested_at ? ` · ${fmt.date(r.requested_at)}` : ''}
         </span>
       </div>
 
       {r.excerpt
         ? <blockquote className="review-excerpt">{r.excerpt}</blockquote>
-        : <p className="hint">Whole-draft review (no specific section highlighted).</p>}
+        : <p className="hint">{t('reviews.wholeDraft')}</p>}
 
       {r.excerpt && (
         <button className="linklike" onClick={() => setCtx((v) => !v)}>
-          {ctx ? 'Hide in context' : 'Show in context ↓'}
+          {t(ctx ? 'reviews.hideContext' : 'reviews.showContext')}
         </button>
       )}
       {ctx && <InContext draftId={r.draft_id} excerpt={r.excerpt} />}
@@ -195,17 +207,17 @@ function ReviewCard({ r, mine, onChange, focused }) {
       {/* Author decisions */}
       {isAuthor && open && (
         <div className="toolbar" style={{ marginTop: 8 }}>
-          {canDecideSuggestion && <button disabled={busy} onClick={() => act('accept')}>✓ Accept &amp; merge</button>}
-          {canDecideSuggestion && <button className="secondary" disabled={busy} onClick={() => act('reject')}>✗ Reject edit</button>}
-          <button className="secondary" disabled={busy} onClick={() => act('resolve')}>Resolve</button>
-          {canDecideSuggestion && <span className="hint">Accepting merges the suggested text into the draft.</span>}
+          {canDecideSuggestion && <button disabled={busy} onClick={() => act('accept')}>✓ {t('reviews.acceptMerge')}</button>}
+          {canDecideSuggestion && <button className="secondary" disabled={busy} onClick={() => act('reject')}>✗ {t('reviews.rejectEdit')}</button>}
+          <button className="secondary" disabled={busy} onClick={() => act('resolve')}>{t('reviews.resolve')}</button>
+          {canDecideSuggestion && <span className="hint">{t('reviews.acceptHint')}</span>}
         </div>
       )}
       {r.resolution && (
         <p className="hint">
-          {r.resolution === 'accepted' ? 'Suggestion merged into the draft.'
-            : r.resolution === 'rejected' ? 'Suggestion was not applied.'
-              : 'Thread resolved.'}
+          {t(r.resolution === 'accepted' ? 'reviews.wasAccepted'
+            : r.resolution === 'rejected' ? 'reviews.wasRejected'
+              : 'reviews.wasResolved')}
         </p>
       )}
     </div>
@@ -213,6 +225,7 @@ function ReviewCard({ r, mine, onChange, focused }) {
 }
 
 export default function Reviews() {
+  const t = useT()
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [params] = useSearchParams()
@@ -223,7 +236,7 @@ export default function Reviews() {
   useEffect(() => { load() }, [load])
 
   if (error) return <div className="error">{error}</div>
-  if (!data) return <p className="hint">Loading…</p>
+  if (!data) return <p className="hint">{t('common.loading')}</p>
 
   const reviewer = data.as_reviewer || []
   const author = data.as_author || []
@@ -234,27 +247,23 @@ export default function Reviews() {
 
   return (
     <div>
-      <h2>Reviews</h2>
-      <p className="hint">
-        Everywhere you’re tagged. Reviewers edit the highlighted text to suggest a change and reply in the thread;
-        the author replies, resolves, or accepts — accepting merges the suggestion into the draft.
-      </p>
+      <h2>{t('reviews.title')}</h2>
+      <p className="hint">{t('reviews.intro')}</p>
 
-      {missing && (
-        <div className="error">
-          That review is no longer available — it may have been cancelled, or the draft removed.
-        </div>
-      )}
+      {missing && <div className="error">{t('reviews.gone')}</div>}
 
       <div className="card">
-        <h3>Assigned to me {pending > 0 && <span className="badge warn">{pending} to review</span>}</h3>
-        {reviewer.length === 0 && <p className="hint">Nothing assigned to you.</p>}
+        <h3>
+          {t('reviews.assignedToMe')}{' '}
+          {pending > 0 && <span className="badge warn">{t('reviews.toReview', { count: pending })}</span>}
+        </h3>
+        {reviewer.length === 0 && <p className="hint">{t('reviews.nothingAssigned')}</p>}
         {reviewer.map((r) => <ReviewCard key={r.id} r={r} mine onChange={load} focused={r.id === focusId} />)}
       </div>
 
       <div className="card">
-        <h3>My review requests</h3>
-        {author.length === 0 && <p className="hint">You haven’t requested any reviews.</p>}
+        <h3>{t('reviews.myRequests')}</h3>
+        {author.length === 0 && <p className="hint">{t('reviews.noneRequested')}</p>}
         {author.map((r) => <ReviewCard key={r.id} r={r} mine={false} onChange={load} focused={r.id === focusId} />)}
       </div>
     </div>
