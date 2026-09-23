@@ -36,315 +36,180 @@ enterprise install.
 
 ---
 
-## 2. Current state — what this system already does well
+## 1a. Status of this document
 
-This is a genuinely capable CLM, not a document store. Strengths that match or
-exceed mid-market tools:
+**Originally written 2026-08-14. Re-verified against the codebase 2026-09-22.**
 
-- **Ingestion & AI extraction** — folder watcher + Google Drive, multi-provider
-  extraction (Claude / OpenAI / Gemini / custom), per-field confidence,
-  field-learning from history, duplicate detection.
-- **Authoring & negotiation** — template + clause library (curated top-N,
-  versioned, usage analytics, AI polish), rich editor (tables, merge-field
-  chips, drag-drop clauses), version history + side-by-side compare, tokenized
-  **vendor portal** with inline **suggesting mode → tracked changes →
-  accept/reject merge**, and a matching **internal review** workflow
-  (multi-reviewer, section + whole-document suggestions, threaded replies).
-- **E-signature** — provider-agnostic layer, DocuSign, envelopes, webhooks,
-  completion certificate, signing order, approval gate before send.
-- **Lifecycle** — validation queue, register, lifecycle states
-  (active/expired/renewed/terminated), milestones, a **reminder rules engine**
-  with a daily scheduler, **auto-renewal drafting**, expiry email
-  renew/terminate token flow.
-- **Master data** — vendor master (aliases, merge, rate history, concentration),
-  internal-entity master (suffix-aware, merge, predefined enforcement).
-- **Governance** — multi-role RBAC, page-access matrix, full audit log, data
-  retention (soft-delete/restore/purge), CSP + upload hardening.
+> This is **round 1**, benchmarked against the incumbent CLM suites.
+> `CLM_AI_GAP_ANALYSIS.md` is round 2 and asks the harder question — how this
+> compares with the tools whose entire pitch is AI. Read that one for the AI
+> picture; it has its own date and has **not** been re-verified here.
 
-**Net:** the core "author → negotiate → sign → track → renew" loop is strong.
-The gaps below are mostly in **workflow configurability, obligation management,
-repository-scale AI, integrations, and financial/analytics depth** — the areas
-where Icertis/Ironclad/Conga differentiate at the enterprise tier.
+The original review named seventeen gaps, G1–G17. **Fourteen are closed, two
+are partial, and one is out of scope by design** — so a document still listing
+them as missing was describing an earlier plan rather than the system. One gap
+the original review did not name has become visible since (novation, R3 below),
+which is the ordinary way of things: closing fourteen gaps moves the edge of
+what the product cannot do rather than removing it.
+
+Sections 2 onward have been rewritten from the code. The G-numbers are retired;
+what remains is renumbered R1–R3, because a list where most entries say "closed"
+is a changelog pretending to be a plan.
+
+**How the re-verification was done, and what it is worth.** Each capability was
+checked for a named module, endpoint and screen, and the module's own
+documentation was read. That is enough to say a capability *exists and is
+reachable*; it is not a depth review, and it does not measure how a capability
+compares with a competitor's mature version of the same thing. Where something
+is genuinely partial it is marked 🟡 with the specific limit named, rather than
+rounded up. The file and function references below are the evidence: they are
+how a later reader checks this document instead of trusting it.
+
+---
+
+## 2. Current state
+
+The core loop — intake → author → negotiate → approve → sign → track → renew —
+is complete, and so is most of what the original review called enterprise-tier.
+
+- **Intake** — a request form any signed-in user can submit, a triage queue, and
+  conversion into a drafting template (`requests_api.py`, `intake_copilot.py`,
+  `ContractRequests.jsx`).
+- **Authoring & negotiation** — template and clause library with playbook tiers,
+  a rich editor, version history and compare, a tokenised vendor portal with
+  suggesting mode → tracked changes → accept/reject, an internal review
+  workflow, and a Word task pane with its own paired credential
+  (`word_addin.py`, `addin_api.py`).
+- **Approvals** — conditional, ordered, banded stages configured from the admin
+  screen, with SLA deadlines that are stamped when a gate opens, chased daily
+  and escalated once (`approval_sla.py`); dated delegation for cover
+  (`delegation.py`); and configurable separation of duties recording why each
+  approver was eligible (`approval_rules.py`).
+- **Signature** — provider-agnostic envelopes, DocuSign, webhooks, completion
+  certificate, signing order, and an offline DSC path for the form the IT Act
+  2000 recognises.
+- **Post-signature** — obligations extracted into a trackable register,
+  service levels, payment schedules, value-leakage analysis, and amendments
+  that change what the register says the contract is worth
+  (`amendments.py`, `obligations.py`, `payments_api.py`, `leakage.py`).
+- **Repository AI, offline** — per-contract abstract and key terms, a local
+  embeddings index, hybrid keyword+vector search, and Q&A with citations
+  (`repository_ai_api.py`, `embeddings.py`, `citations.py`).
+- **Platform** — OIDC against an internal IdP with local fallback, TOTP MFA,
+  LDAP directory sync and deprovisioning, record-level confidentiality, legal
+  hold, a hash-chained audit log, scoped API tokens, outbound event webhooks,
+  configurable password policy, and an English/Hindi interface (2,957 keys per
+  catalogue).
 
 ---
 
 ## 3. Capability comparison matrix
 
-Legend: ✅ Have · 🟡 Partial · ❌ Gap · _[cloud]_ = cloud-dependent, lower priority for air-gapped
+Legend: ✅ Have · 🟡 Partial · ❌ Gap · _[cloud]_ = cloud-dependent, out of scope air-gapped
 
-| Capability area | Us | Icertis | DocuSign CLM | SAP Ariba | Conga | Ironclad |
-|---|:--:|:--:|:--:|:--:|:--:|:--:|
-| **Intake / contract request forms** | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **No-code workflow / approval designer** | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Conditional / parallel / delegated approvals | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Clause playbooks / fallback language** | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Deviation / risk scoring vs standard** | 🟡 | ✅ | ✅ | 🟡 | ✅ | ✅ |
-| **Third-party paper: AI import + clause mapping** | 🟡 | ✅ | ✅ | 🟡 | ✅ | ✅ |
-| **Obligation extraction & tracking** | 🟡 | ✅ | ✅ | ✅ | 🟡 | ✅ |
-| **MS Word add-in / .docx round-trip redlining** | ❌ | ✅ | ✅ | 🟡 | ✅ (X-Author) | ✅ |
-| **Repository-wide AI search / "chat with contracts"** | ❌ | ✅ | ✅ (Navigator) | 🟡 | 🟡 | ✅ |
-| AI summarization / auto-abstract | 🟡 | ✅ | ✅ | 🟡 | 🟡 | ✅ |
-| **Custom fields / configurable schema per type** | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Custom report builder + scheduled reports** | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Cycle-time / bottleneck analytics** | ❌ | ✅ | ✅ | ✅ | 🟡 | ✅ |
-| Payment schedules / milestone billing | 🟡 | ✅ | 🟡 | ✅ | ✅ | 🟡 |
-| Spend under management / savings tracking | 🟡 | ✅ | 🟡 | ✅ | ✅ | 🟡 |
-| **Tasks / @mentions / assignments** | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **SSO (SAML/OIDC) + SCIM provisioning** | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Field-level permissions / legal hold | 🟡 | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| CRM / ERP / procurement integration _[cloud]_ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Multi-language UI / multi-currency FX | 🟡 | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| Supplier onboarding / counterparty risk profile | ❌ | ✅ | 🟡 | ✅ | 🟡 | 🟡 |
-| E-signature (core) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Clause library + templates | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Version history + compare | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Renewal automation + reminders | ✅ | ✅ | ✅ | ✅ | 🟡 | ✅ |
-| Audit trail | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+Ratings for **us** re-verified 2026-09-22; the evidence column says where.
 
----
-
-## 4. Detailed gap analysis
-
-### G1 — Contract request intake (self-service) ❌
-**What leaders do:** business users submit a request via a configurable form
-(counterparty, type, value, key terms); the system routes it to legal/procurement,
-auto-selects a template, and starts the workflow. This is the front door of CLM.
-**Us:** authoring starts from a blank draft/template/duplicate — no intake form,
-no requester role, no routing.
-**Why it matters:** removes email/ad-hoc requests, captures demand, measures
-turnaround from request. **Effort: L.**
-
-### G2 — Configurable workflow / approval engine 🟡→✅
-**What leaders do:** no-code designers (Ironclad Workflow Designer, Icertis rules)
-build conditional, multi-stage, parallel and sequential approvals with
-value/type/department branching, delegation, escalation, and SLA timers.
-**Us:** a single approval gate + department rules (`approval_require_legal`,
-`approval_value_threshold`, default signers). No conditional/parallel steps,
-no delegation/escalation, no visual designer.
-**Why it matters:** approvals are the #1 CLM workflow; rigid gates force
-work-arounds. **Effort: XL** (designer) / **L** (config-driven rules without UI builder).
-
-### G3 — Clause playbooks, fallback language & deviation scoring 🟡→✅
-**What leaders do:** an approved "playbook" defines standard clauses, **fallback
-positions** (preferred → acceptable → walk-away), and auto-flags counterparty
-language that **deviates** from standard, with a risk score and suggested
-approved wording.
-**Us:** clause library with curated/versioned entries + AI risk commentary on a
-change — but **no playbook model, no fallback tiers, no automatic deviation
-detection against a standard** during negotiation.
-**Why it matters:** this is the core of legal-team efficiency and self-service
-negotiation. **Effort: L–XL.**
-
-### G4 — Obligation extraction & management 🟡→✅
-**What leaders do:** AI extracts **obligations/commitments/deliverables** (who
-owes what, by when), creates trackable tasks with owners and due dates, and
-reports fulfillment/SLA status across the portfolio.
-**Us:** manual `ContractMilestone` records + reminders. No automated obligation
-extraction, no obligation register, no fulfillment tracking.
-**Why it matters:** post-signature value leakage (missed obligations, SLAs,
-price rises) is the #1 ROI claim of Icertis/Sirion. **Effort: L** (extraction
-prompt + obligation model + tracking UI).
-
-### G5 — MS Word add-in / .docx round-trip redlining ❌
-**What leaders do:** legal edits in **Microsoft Word** (Conga X-Author,
-DocuSign, Ironclad) with clauses/fields synced back to the CLM; counterparty
-redlines in Word import as tracked changes.
-**Us:** editing is in the browser TipTap editor; export is one-way .docx.
-Counterparty Word redlines can't round-trip.
-**Why it matters:** lawyers live in Word; this is the single biggest adoption
-blocker for legal teams. **Effort: XL** (Office add-in) / **M** for a partial win:
-**.docx import with tracked-changes → our change ledger** (no add-in).
-
-### G6 — Repository-wide AI: semantic search, Q&A, summarization ❌/🟡
-**What leaders do:** "chat with your contracts" — ask "which contracts auto-renew
-in 90 days with no cap on liability?" across the whole repository; AI abstracts/
-summaries per contract; anomaly detection.
-**Us:** embeddings exist but only for **clause** similarity; repository search is
-keyword/filters. No semantic search over contracts, no Q&A, no per-contract
-AI summary.
-**Why it matters:** fastest-growing CLM differentiator (Evisort, Ironclad AI,
-DocuSign Navigator). Feasible **offline** with a local embedding model + the
-already-configured LLM. **Effort: L–XL.**
-
-### G7 — Custom fields / configurable schema per contract type 🟡→✅
-**What leaders do:** admins define custom fields and field sets per contract type
-without code; forms and reports adapt.
-**Us:** a fixed register schema + a JSON `custom` blob; no admin-defined typed
-custom fields, no per-type field sets, not reportable.
-**Why it matters:** every org has bespoke metadata (cost center, matter #, risk
-tier). **Effort: L.**
-
-### G8 — Custom report builder + scheduled/subscribed reports ❌
-**What leaders do:** drag-drop report/dashboard builder, saved reports, scheduled
-email delivery, exports.
-**Us:** a fixed set of reports (register, expiry, department, vendor-spend,
-value-analytics, concentration) + digest email. No ad-hoc builder, no scheduling
-of arbitrary reports.
-**Why it matters:** self-service reporting for legal ops / finance. **Effort: L.**
-
-### G9 — Cycle-time & process analytics ❌
-**What leaders do:** time-in-stage, approval bottlenecks, author/reviewer
-throughput, turnaround by type/department, aging.
-**Us:** operational dashboard + validator workload, but no cycle-time/stage-
-duration analytics across the authoring→signature funnel.
-**Why it matters:** legal-ops KPI reporting; identifies bottlenecks. **Effort: M**
-(the stage timestamps largely exist in audit/status history). 
-
-### G10 — Tasks, @mentions & assignments 🟡→✅
-**What leaders do:** assign tasks, @mention colleagues, activity feed, due dates,
-notifications.
-**Us:** internal review threads + notifications + assignee on contracts. No
-general task objects, no @mentions.
-**Why it matters:** coordination across legal/business. **Effort: M.**
-
-### G11 — SSO (SAML/OIDC) + SCIM provisioning ❌ _[partially cloud]_
-**What leaders do:** enterprise SSO (Okta/Entra/Ping), SCIM auto-provisioning,
-MFA.
-**Us:** local password + Google OAuth only.
-**Air-gapped note:** many air-gapped enterprises run an **internal IdP** (ADFS,
-Keycloak, Entra via internal endpoint) — **on-prem SAML/OIDC is feasible and
-valuable**; cloud SCIM less so. **Effort: M–L.**
-
-### G12 — Payment schedules, spend & savings 🟡→✅
-**What leaders do:** milestone/payment schedules, invoice/PO linkage, spend under
-management, negotiated-savings tracking, budget vs actual.
-**Us:** contract value, line-item **rate history**, vendor **concentration** —
-good analytics, but no payment schedule, no PO/invoice linkage, no savings
-tracking.
-**Why it matters:** procurement/finance value story (Ariba/Coupa core).
-**Effort: L.**
-
-### G13 — Third-party paper handling (counterparty templates) 🟡→✅
-**What leaders do:** upload counterparty's contract → AI maps clauses to your
-taxonomy, flags missing/risky clauses vs playbook, proposes fallback language.
-**Us:** .docx/.pdf import creates a draft (text only). No clause mapping, no
-playbook comparison, no gap flagging.
-**Why it matters:** ~half of contracts start on the counterparty's paper.
-Depends on G3 (playbooks). **Effort: L.**
-
-### G14 — Supplier/counterparty onboarding & risk profile ❌
-**What leaders do:** counterparty record with compliance docs (insurance, W-9,
-certifications), expiry tracking, risk score, onboarding checklist.
-**Us:** vendor master with contacts/addresses/aliases; no compliance-doc vault,
-no counterparty risk profile. **Effort: M.**
-
-### G15 — Multi-language & multi-currency FX 🟡
-**What leaders do:** localized UI, multi-currency with FX normalization for
-portfolio value.
-**Us:** currency **field** but no FX conversion/normalization; English-only UI.
-**Effort: M** (FX table + normalization) / **L** (i18n).
-
-### G16 — Field-level permissions & legal hold 🟡
-**What leaders do:** restrict specific fields/sections by role; legal hold freezes
-records from edit/purge for litigation.
-**Us:** page-level access + restricted authoring fields (partial); retention
-purge exists but no legal-hold lock. **Effort: M.**
-
-### G17 — Integrations (CRM/ERP/procurement/Slack/Teams) ❌ _[cloud]_
-**Air-gapped note:** external SaaS connectors are largely **out of scope**. What
-**is** in scope and valuable: a **documented outbound REST/webhook API** and
-**Slack/Teams via internal incoming-webhook** (already partially present for
-notifications). Prioritize an **open API + webhook catalog** over specific SaaS
-connectors. **Effort: M.**
+| Capability area | Us | Evidence | Icertis | DocuSign CLM | SAP Ariba | Conga | Ironclad |
+|---|:--:|---|:--:|:--:|:--:|:--:|:--:|
+| Intake / contract request forms | ✅ | `requests_api.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| No-code workflow / approval designer | 🟡 | stage table, not a canvas | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Conditional / parallel / delegated approvals | ✅ | `esign_api.required_stages`, `delegation.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Approval SLA, reminders, escalation | ✅ | `approval_sla.py` | ✅ | ✅ | ✅ | 🟡 | ✅ |
+| Separation of duties on approvals | ✅ | `approval_rules.py` | ✅ | 🟡 | ✅ | 🟡 | 🟡 |
+| Clause playbooks / fallback language | ✅ | `playbook.py`, `playbook_tier` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Deviation / risk scoring vs standard | ✅ | `playbook.py`, `contract_risk.py` | ✅ | ✅ | 🟡 | ✅ | ✅ |
+| Third-party paper: AI import + clause mapping | ✅ | `contract_import.py`, `autoredline.py` | ✅ | ✅ | 🟡 | ✅ | ✅ |
+| Obligation extraction & tracking | ✅ | `obligations.py`, `service_levels.py` | ✅ | ✅ | ✅ | 🟡 | ✅ |
+| MS Word add-in / .docx round-trip redlining | ✅ | `word_addin.py`, `IMPORT_TRACKED` | ✅ | ✅ | 🟡 | ✅ | ✅ |
+| Repository-wide AI search / "chat with contracts" | ✅ | `repository_ai_api.py` | ✅ | ✅ | 🟡 | 🟡 | ✅ |
+| AI summarization / auto-abstract | ✅ | `Contract.ai_summary`, `ai_key_terms` | ✅ | ✅ | 🟡 | 🟡 | ✅ |
+| Custom fields / configurable schema per type | ✅ | `custom_fields_api.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Custom report builder + scheduled reports | ✅ | `report_builder_api.py`, `report_delivery.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Cycle-time / bottleneck analytics | ✅ | `GET /reports/cycle-time` | ✅ | ✅ | ✅ | 🟡 | ✅ |
+| **Contract amendments → effective terms** | ✅ | `amendments.py` | ✅ | 🟡 | ✅ | ✅ | 🟡 |
+| Payment schedules / milestone billing | ✅ | `payments_api.py` | ✅ | 🟡 | ✅ | ✅ | 🟡 |
+| Spend under management / savings tracking | ✅ | `payments_api.py`, `leakage.py` | ✅ | 🟡 | ✅ | ✅ | 🟡 |
+| Tasks / @mentions / assignments | ✅ | `tasks_api.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| SSO (SAML/OIDC) + SCIM provisioning | 🟡 | OIDC + LDAP sync; no SAML, no SCIM | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Configurable password policy | ✅ | `password_policy.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Field-level permissions / legal hold | ✅ | `record_access.py`, `Contract.legal_hold` | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| CRM / ERP / procurement integration _[cloud]_ | ❌ | de-scoped; `event_webhooks.py` instead | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Multi-language UI / multi-currency FX | ✅ | `i18n/` (en, hi), `fx.py` | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| Supplier onboarding / counterparty risk profile | ✅ | `counterparty_risk.py`, `compliance_api.py` | ✅ | 🟡 | ✅ | 🟡 | 🟡 |
+| E-signature (core) | ✅ | `esign_api.py`, `pdf_sign.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Clause library + templates | ✅ | `clauses_api.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Version history + compare | ✅ | `authoring_api.py` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Renewal automation + reminders | ✅ | `contract_actions.py`, `rules_api.py` | ✅ | ✅ | ✅ | 🟡 | ✅ |
+| Audit trail | ✅ | `audit.py` (hash-chained) | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ---
 
-## 5. Roadmap
+## 4. What is actually left
 
-Phases are ordered by **value ÷ effort within the air-gapped model**. Effort:
-S ≈ ≤3 d · M ≈ 1–2 wk · L ≈ 3–5 wk · XL ≈ 6 wk+.
+Three things, and only one of them is a gap anybody should plan around.
 
-### Phase A — Workflow & governance depth _(the biggest functional gap)_
-Goal: match enterprise expectations for how contracts move and get approved.
-1. **Contract request intake** (G1) — requester role, configurable intake form,
-   auto-template selection, routing to a drafting queue. _(L)_
-2. **Configurable approval workflow** (G2) — config-driven conditional/parallel/
-   sequential approval stages with delegation, escalation and SLA timers; a
-   simple stage editor before a full no-code designer. _(L → XL)_
-3. **Cycle-time & process analytics** (G9) — stage-duration, bottleneck and
-   turnaround reports from existing status/audit history. _(M)_
-4. **Tasks & @mentions** (G10) — task objects with owner/due-date + @mention in
-   comments/reviews. _(M)_
+### R1 — No visual workflow designer 🟡
+Approval stages are configured in a **table**: name, approver role, order,
+condition (`always` / `value_gte` / `contract_type` / `department`) and SLA
+days, edited in Admin Settings and stored as the `approval_policy` JSON. Stages
+sharing an order number run in parallel; later bands wait for earlier ones.
 
-### Phase B — Legal-team efficiency (playbooks & third-party paper)
-Goal: make negotiation and review self-service and risk-aware.
-1. **Clause playbooks + fallback tiers** (G3) — standard/fallback/walk-away per
-   clause type, tied to the clause library. _(L)_
-2. **Deviation detection & risk scoring** (G3) — flag counterparty language that
-   deviates from the playbook, with AI-suggested approved wording. _(L)_
-3. **Third-party paper import + clause mapping** (G13) — map an uploaded
-   counterparty doc to the taxonomy, flag missing/risky clauses. _(L, needs B1)_
-4. **.docx tracked-changes round-trip** (partial G5) — import Word redlines into
-   the change ledger; export with tracked changes. _(M)_ _(Full Word add-in = later XL.)_
+What the leaders have and this does not is a **canvas** — drag-drop branching,
+loops, sub-workflows, and a preview of the path a given contract would take.
 
-### Phase C — Repository-scale AI
-Goal: catch up to the AI-first differentiator, entirely on-prem.
-1. **Per-contract AI abstract/summary** (G6) — one-paragraph summary + key-terms
-   card, generated at validation. _(M)_
-2. **Semantic search over the repository** (G6) — local embeddings index of
-   contracts; hybrid keyword+vector search. _(L)_
-3. **"Chat with contracts" Q&A** (G6) — natural-language questions answered with
-   citations across the repository (RAG over the local index + configured LLM). _(L–XL)_
-4. **AI obligation extraction** (G4) — extract obligations/SLAs into a trackable
-   register. _(L)_
+**Honest assessment: low priority.** The table expresses every rule the domain
+has so far needed, and a canvas is mostly a selling surface for the
+configuration underneath it. The part genuinely worth building is not the
+canvas but **a dry run**: "given this draft, which stages apply, in what order,
+and who can decide each" — answerable today from `required_stages` and
+`_approvals_state`, and currently shown only once a draft already exists.
+**Effort: S** for the dry run, **XL** for a designer.
 
-### Phase D — Obligations, financials & configurability
-Goal: post-signature value capture + admin flexibility.
-1. **Obligation & milestone management** (G4) — obligation register, owners, due
-   dates, fulfillment/SLA status, portfolio view. _(L; pairs with C4)_
-2. **Payment schedules & spend** (G12) — payment/milestone schedule, PO/invoice
-   reference, spend-under-management + savings tracking. _(L)_
-3. **Custom fields per contract type** (G7) — admin-defined typed fields + field
-   sets; surfaced in forms, filters and reports. _(L)_
-4. **Custom report builder + scheduling** (G8) — saved report definitions,
-   scheduled email delivery, export. _(L)_
+### R2 — SAML and SCIM 🟡
+OIDC authorization-code login against an internal IdP works
+(`services/oidc.py`), with local password login always available as a fallback,
+and LDAP directory sync handles provisioning and deprovisioning
+(`services/directory.py`).
 
-### Phase E — Enterprise platform & security
-Goal: enterprise IT/security requirements for an on-prem install.
-1. **On-prem SSO (SAML/OIDC)** (G11) — integrate an internal IdP (ADFS/Keycloak/
-   Entra internal); keep local fallback. _(M–L)_
-2. **Field-level permissions + legal hold** (G16) — per-field visibility/edit by
-   role; legal-hold lock exempting records from edit/purge. _(M)_
-3. **Open REST/webhook API + catalog** (G17) — documented outbound API,
-   Slack/Teams internal webhooks, event catalog. _(M)_
-4. **Counterparty onboarding & compliance vault** (G14) — compliance-doc store
-   with expiry tracking + risk profile. _(M)_
-5. **Multi-currency FX + i18n scaffolding** (G15) — FX normalization for
-   portfolio value; externalize UI strings. _(M–L)_
+Missing: **SAML 2.0**, which some older internal IdPs — ADFS in particular —
+still prefer, and **SCIM**, which is a cloud provisioning protocol and largely
+moot behind an air gap given the LDAP sync. **Effort: M** for SAML. SCIM stays
+de-scoped unless the deployment model changes.
 
-### Explicitly de-scoped (air-gapped) 
-Cloud CRM/ERP/procurement SaaS connectors, hosted-AI dependencies, cloud SSO/SCIM
-to public IdPs, vendor-hosted analytics. Revisit only if the deployment model
-changes.
+### R3 — Novation ❌
+Changing *who a contract is with* has no path. Amendments deliberately refuse
+it (`services/amendments.py`, `AMENDABLE_FIELDS`): a change of counterparty is
+a novation, usually a three-way agreement, and letting an amendment rewrite the
+vendor on a signed contract would silently break every history, spend and
+concentration figure attached to it.
+
+Today the only way to record one is a new contract linked into the same thread,
+which loses the continuity that a novation is precisely about preserving.
+**This is the one genuine capability gap in the list.** **Effort: M** — a
+novation record linking outgoing and incoming counterparty with an effective
+date, with the vendor-facing reports taught to follow it.
+
+### De-scoped by design
+Cloud CRM/ERP/procurement SaaS connectors, hosted-AI dependencies, cloud
+SSO/SCIM to public IdPs, vendor-hosted analytics. What stands in their place is
+a documented, scope-limited REST API (`api_tokens_api.py`, `api_scopes.py`) and
+outbound event webhooks (`event_webhooks.py`) that an internal integration can
+drive. Revisit only if the deployment model changes.
 
 ---
 
-## 6. Recommended sequencing (quick wins → strategic)
-
-**Quick wins (highest value ÷ effort, do first):**
-- Cycle-time analytics (G9) — data already exists.
-- Per-contract AI summary (G6.1) — LLM already wired.
-- Tasks & @mentions (G10).
-- Custom fields per type (G7).
-
-**Strategic bets (define the product's tier):**
-- Configurable approval workflow (G2).
-- Clause playbooks + deviation scoring (G3).
-- Repository AI search + Q&A (G6).
-- Obligation management (G4).
-
-**Adoption unlockers (remove blockers):**
-- Contract request intake (G1).
-- On-prem SSO (G11).
-- .docx tracked-changes round-trip (partial G5).
-
----
-
-## 7. Caveats
+## 5. Caveats
 
 - Competitor capabilities are assessed at the **category level** from public
   product documentation and analyst reports (2024–2025); exact feature depth
-  varies by edition/tier and evolves quickly (especially AI).
-- Ratings for **our system** reflect the codebase as of 2026-08-14.
+  varies by edition and evolves quickly, especially in AI. They have **not**
+  been re-verified since the original review and should be treated as older
+  than the ratings for this system.
+- Ratings for **our system** reflect the codebase as of **2026-09-22**, verified
+  as described in §1a: a capability is rated on whether it exists and is
+  reachable, not on how it compares in depth with a mature competitor
+  implementation.
 - Effort estimates are engineering-only and assume the existing stack; they
-  exclude change-management, data migration and security review.
+  exclude change management, data migration and security review.
+- A document like this goes stale silently. The evidence column exists so the
+  next reader can check a row in about a minute rather than believing it.
