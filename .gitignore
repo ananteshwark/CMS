@@ -18,12 +18,17 @@ frontend/dist/
 .idea/
 
 # Offline deploy tarballs and anything written beside them (build artifacts,
-# never committed): the .sha256 package-offline.sh writes, and the .part-NN
-# pieces a `split` produces when the whole file is too big to move in one go.
-# A release is rebuilt from its commit — `bash package-offline.sh <commit>` —
-# and is never restored from git, which is why none of this belongs here.
-cms-offline-*.tar.gz
-cms-offline-*.tar.gz.*
+# never committed): the .sha256 package-offline.sh writes, the .part-NN pieces
+# a `split` produces when the whole file is too big to move in one go, and the
+# checksum file covering those parts. A release is rebuilt from its commit —
+# `bash package-offline.sh <commit>` — and is never restored from git, which is
+# why none of this belongs here.
+#
+# One prefix rather than a rule per extension. The earlier pair matched on
+# `.tar.gz`, so a parts checksum named `cms-offline-<sha>.parts.sha256` fell
+# straight through it — the artefacts do not all share a suffix, only where
+# they come from.
+cms-offline-*
 # Office.js for the Word add-in: Microsoft's, fetched at build time by
 # backend/scripts/fetch_office_js.py. Not committed — it is released on their
 # schedule, and a vendored copy in git goes stale silently.
