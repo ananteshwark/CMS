@@ -19,7 +19,8 @@ Every count in this document was re-measured on 2026-09-22 by the command shown
 in the appendix, so the next reader can re-run it rather than trust it.
 
 **Scope re-measured:** 30 frontend pages + 9 authoring screens, 41 backend API
-modules, 103 services, 1,874 backend tests passing on SQLite and Postgres,
+modules, 103 services, 1,880 backend tests (1,869 pass / 11 skip on SQLite;
+1,874 pass / 6 skip on Postgres — the skips are dialect-specific),
 37 frontend unit tests, 8 Playwright specs.
 
 **Overall health:** strong and materially better than at the first pass. What
@@ -138,7 +139,9 @@ renewal-chain visualisation (P3), single-field AI re-extract (P3).
 
 ## 7. Testing & quality gates — closed
 
-- **Backend: 1,874 tests**, passing on SQLite *and* Postgres. CI runs both, so a
+- **Backend: 1,880 tests**, green on SQLite *and* Postgres. The pass counts
+  differ (1,869 / 1,874) because each dialect skips tests that only apply to
+  the other; nothing fails on either. CI runs both, so a
   dialect-specific bug — the class that caused the one production outage this
   project has had — fails in CI rather than on the box.
 - **Frontend: 37 unit tests** (Vitest) and **8 Playwright specs**, including an
@@ -223,7 +226,7 @@ grep -rc '@media' frontend/src --include=*.css | awk -F: '{s+=$2} END {print s}'
 # Frontend tests — 37 unit, 8 Playwright specs
 cd frontend && npx vitest run && ls e2e/*.spec.js | wc -l
 
-# Backend tests — 1,874 on each dialect
+# Backend tests — 1,869 pass / 11 skip (SQLite), 1,874 pass / 6 skip (Postgres)
 cd backend && python -m pytest -q
 CMS_TEST_DATABASE_URL=postgresql+psycopg2://... python -m pytest -q
 ```
