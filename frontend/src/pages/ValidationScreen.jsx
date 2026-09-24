@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -54,8 +54,14 @@ export default function ValidationScreen() {
   // re-run (a manually entered contract). Carries `secondary_enabled`, so the
   // second-model button is only drawn when there is a second model.
   const [source, setSource] = useState(null)
+  // Set while a re-extraction is in flight, so the screen can say it is waiting
+  // rather than looking like nothing happened.
+  const [reExtracting, setReExtracting] = useState(false)
   const mandatory = useMandatoryFields()
   const { canValidate } = useAuth()
+  // Cancels the in-flight poll if the page is left before extraction finishes.
+  const pollRef = useRef(null)
+  useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current) }, [])
 
   // A suggestion names the register field it is about and carries the server's
   // English label beside it. The field name is the key both this table and the
@@ -86,6 +92,9 @@ export default function ValidationScreen() {
       const f = {}
       FORM_FIELDS.forEach((k) => { f[k] = c[k] })
       setForm(f)
+      // A different contract means different suggestions; carrying the applied
+      // set across would tick fields on this one that nobody applied here.
+      setApplied([])
       if (c.ingestion_file_id) {
         api.get(`/ingestion/${c.ingestion_file_id}`).then(setSource).catch(() => setSource(null))
       }
@@ -150,14 +159,22 @@ export default function ValidationScreen() {
     }
   }
 
-  /** Send the source document back through extraction.
+  /** Send the source document back through extraction and stay with it.
    *
-   * This does not refresh the fields on this page. The server supersedes the
-   * pending contract — soft-deletes it — and the worker files the fresh result
-   * as a *new* record with a new number. So the confirmation says that, and
-   * afterwards we leave for the queue rather than sitting on a row that no
-   * longer exists. Anything typed into the form and not saved goes with it,
-   * which is the part somebody would otherwise discover afterwards.
+   * There is nothing to refresh in place. The server supersedes the pending
+   * contract — soft-deletes it — and the worker files the fresh result as a
+   * *new* record with a new number, so this URL is a 404 the moment the button
+   * is pressed. Reloading it would show the error; that is why this used to
+   * leave for the queue.
+   *
+   * Leaving was the wrong answer to a real constraint. The number changing is
+   * an implementation detail of how re-extraction works, and it should not cost
+   * the reader their place: they are part-way through checking a document and
+   * want to see it read again, not to go and find it in a list. So the ingestion
+   * record is polled until the worker files the new contract, and then this same
+   * screen opens on it — same document, fresh fields. The effects here key on
+   * `srNo`, so navigating to the new number re-runs them and everything on the
+   * page reloads.
    */
   async function reExtract(secondary = false) {
     const ok = await confirmDialog(
@@ -165,16 +182,68 @@ export default function ValidationScreen() {
         { sr: contract.sr_no }),
       { title: t('validate.reExtract'), confirmLabel: t('validate.reExtract') })
     if (!ok) return
+    const ingestionId = contract.ingestion_file_id
     setBusy(true)
+    setReExtracting(true)
     setError(null)
+    setMessage(t('validate.reExtractRunning'))
     try {
-      await api.post(`/ingestion/${contract.ingestion_file_id}/retry${secondary ? '?secondary=true' : ''}`)
-      setMessage(t('validate.reExtractQueued'))
-      setTimeout(() => navigate('/validation'), 900)
+      await api.post(`/ingestion/${ingestionId}/retry${secondary ? '?secondary=true' : ''}`)
     } catch (e) {
       setError(e.message)
       setBusy(false)
+      setReExtracting(false)
+      setMessage(null)
+      return
     }
+    waitForNewExtraction(ingestionId)
+  }
+
+  /** Poll the ingestion record until the worker has filed a result.
+   *
+   * Capped rather than open-ended. An air-gapped box running a local model can
+   * take minutes, and the honest failure is "still running, here is where to
+   * look" — not a spinner that never stops, and not a claim that it failed when
+   * it has not.
+   */
+  function waitForNewExtraction(ingestionId) {
+    const deadline = Date.now() + 5 * 60 * 1000
+    const tick = async () => {
+      let row
+      try {
+        row = await api.get(`/ingestion/${ingestionId}`)
+      } catch {
+        // A single failed poll is not a failed extraction; keep waiting.
+        pollRef.current = setTimeout(tick, 2000)
+        return
+      }
+      if (row.contract_id) {
+        setMessage(t('validate.reExtractDone'))
+        setReExtracting(false)
+        setBusy(false)
+        navigate(`/validation/${row.contract_id}`)
+        return
+      }
+      if (row.status === 'FAILED' || row.status === 'ARCHIVED') {
+        // Terminal, and there is no new record to move to. Say what happened
+        // and leave the reader where they are.
+        setMessage(null)
+        setReExtracting(false)
+        setBusy(false)
+        setError(row.status === 'FAILED'
+          ? t('validate.reExtractFailed', { error: row.error || t('validate.reExtractNoDetail') })
+          : t('validate.reExtractArchived'))
+        return
+      }
+      if (Date.now() > deadline) {
+        setMessage(t('validate.reExtractStillRunning'))
+        setReExtracting(false)
+        setBusy(false)
+        return
+      }
+      pollRef.current = setTimeout(tick, 2000)
+    }
+    pollRef.current = setTimeout(tick, 1500)
   }
 
   if (error && !contract) return <div className="error">{error}</div>
@@ -298,7 +367,9 @@ export default function ValidationScreen() {
               {canValidate && contract.ingestion_file_id && contract.status === 'PENDING_VALIDATION' && (
                 <>
                   <button disabled={busy} className="secondary" onClick={() => reExtract(false)}
-                    title={t('validate.reExtractTitle')}>{t('validate.reExtract')}</button>
+                    title={t('validate.reExtractTitle')}>
+                    {reExtracting ? t('validate.reExtractWorking') : t('validate.reExtract')}
+                  </button>
                   {source?.secondary_enabled && (
                     <button disabled={busy} className="secondary" onClick={() => reExtract(true)}
                       title={t('validate.reExtractSecondaryTitle')}>{t('validate.reExtractSecondary')}</button>
