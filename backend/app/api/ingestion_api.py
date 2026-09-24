@@ -82,11 +82,17 @@ def get_ingestion(ingestion_id: int, db: Session = Depends(get_db), _: User = De
     if record is None:
         raise HTTPException(404, "Ingestion record not found")
     contract = db.get(Contract, record.contract_id) if record.contract_id else None
-    return ingestion_out(
-        record,
-        min_confidence=_min_confidence(contract.confidence) if contract else None,
-        completeness=contract_completeness(contract) if contract else None,
-    )
+    return {
+        **ingestion_out(
+            record,
+            min_confidence=_min_confidence(contract.confidence) if contract else None,
+            completeness=contract_completeness(contract) if contract else None,
+        ),
+        # Same flag the list carries, for the same reason: a screen offering
+        # "retry with the second AI" needs to know whether there is one before
+        # it draws the button, rather than finding out from a 400.
+        "secondary_enabled": get_setting(db, "secondary_extraction_enabled") == "true",
+    }
 
 
 @router.post("/{ingestion_id}/retry")

@@ -59,17 +59,23 @@ call sites and buys nothing against the 126th.
 
 ## 2. Accessibility — largely closed, one gap left (P2)
 
-Re-measured: **202 `aria-*` attributes** (was ~13), a shared `confirmDialog`
-modal, `Modal` with focus handling, and `aria-sort` on sortable headers.
+Re-measured: **202 `aria-*` attributes** (was ~13), `Modal` with focus handling,
+`aria-sort` on sortable headers, and accessible replacements for the native
+dialogs — `confirmDialog` **and** `promptDialog`, both in `src/confirm.js`,
+rendered by `ConfirmHost` as an `alertdialog` or a `dialog` respectively.
 
 Still open: **22 native browser dialogs remain** — 14 `prompt()`, 5 `alert()`,
 3 `confirm()`, across `AuthoringWorkspace`, `RedlineReview`, `Reviews`,
 `ContractDetail`, `Contracts`, `SignatureTracking`, `ServiceLevels` and
-`MfaSettings`. Phase 2 below was marked complete; it was not. Almost all of the
-remainder are `prompt()` calls capturing a rejection or void reason, which is
-the case the modal pattern does not yet cover — it confirms, but it does not
-collect a value. **The fix is one component**: a reason-capture dialog, after
-which the remaining call sites are mechanical.
+`MfaSettings`. Phase 2 below was marked complete; it was not.
+
+**Correction (2026-09-24).** This section previously said the remaining
+`prompt()` calls were blocked on a missing reason-capture component and
+estimated the work accordingly. That was wrong: `promptDialog` already exists
+and `ValidationQueue` already uses it for its reject reason. Nothing is
+blocked — these are 22 unmigrated call sites, which makes the work smaller and
+duller than the estimate implied. The error came from reading the call-site
+count and inferring a cause instead of looking for the component.
 
 ---
 
@@ -192,7 +198,8 @@ hardening ✅ · frontend test suite ✅ · PR CI ✅
 Small, and each item is a thing rather than a sweep.
 1. **A no-swallow lint rule** for `.catch(() => {})`, plus a pass over the 125
    call sites. _(M)_ — the regression above is why the rule comes first.
-2. **A reason-capture dialog**, then retire the last 22 native dialogs. _(M)_
+2. **Retire the last 22 native dialogs** onto the existing `confirmDialog` /
+   `promptDialog`. _(S)_ — nothing to build; see the correction in §2.
 3. **Playwright in CI.** _(S)_ — the suite exists and CI does not run it.
 4. **Fix the `deploy.sh` staleness check** to grep a string in the entry bundle,
    or compare a build hash. _(S)_

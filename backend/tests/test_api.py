@@ -567,6 +567,87 @@ class TestIngestionConfidence:
                    json={"values": {"secondary_extraction_enabled": "false"}})
 
 
+class TestWhatTheValidationScreenNeedsToOfferReExtraction:
+    """The re-extract button on a single contract's validation screen.
+
+    The action itself is the same `/ingestion/{id}/retry` the log and the bulk
+    queue already use; what is new is that one screen has to decide whether to
+    draw the button at all, from what the contract payload tells it. Both facts
+    it reads are asserted here, because a screen that guesses either one offers
+    a button that refuses.
+    """
+
+    def _seed(self, status="PENDING_VALIDATION"):
+        from app.database import SessionLocal
+        from app.models import Contract, ContractStatus, IngestionFile, IngestionStatus
+        db = SessionLocal()
+        c = Contract(vendor_name_raw="ReExtractVendor", status=ContractStatus[status],
+                     raw_extracted={}, confidence={"vendor": 0.3})
+        db.add(c); db.flush()
+        f = IngestionFile(path="/tmp/re.pdf", filename=f"re-{uuid.uuid4().hex[:6]}.pdf",
+                          sha256=uuid.uuid4().hex, status=IngestionStatus.PENDING_VALIDATION,
+                          contract_id=c.sr_no)
+        db.add(f); db.flush()
+        c.ingestion_file_id = f.id
+        db.commit()
+        fid, sr = f.id, c.sr_no
+        db.close()
+        return fid, sr
+
+    def test_the_contract_says_which_file_it_came_from(self, client, admin_headers):
+        fid, sr = self._seed()
+        body = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+        # Without this the screen cannot tell a extracted contract from a
+        # manually entered one, and there is nothing to re-extract for the second.
+        assert body["ingestion_file_id"] == fid
+
+    def test_a_manually_entered_contract_has_no_source(self, client, admin_headers):
+        r = client.post("/api/contracts", headers=admin_headers,
+                        json={"vendor_name_raw": "Typed In", "contract_service": "svc"})
+        assert r.status_code in (200, 201), r.text
+        sr = r.json()["sr_no"]
+        body = client.get(f"/api/contracts/{sr}", headers=admin_headers).json()
+        assert body["ingestion_file_id"] is None, \
+            "offering re-extraction on a hand-typed contract is a button that refuses"
+
+    def test_the_single_record_says_whether_a_second_model_exists(self, client, admin_headers):
+        fid, sr = self._seed()
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"secondary_extraction_enabled": "false"}})
+        off = client.get(f"/api/ingestion/{fid}", headers=admin_headers).json()
+        assert off["secondary_enabled"] is False
+
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"secondary_extraction_enabled": "true"}})
+        on = client.get(f"/api/ingestion/{fid}", headers=admin_headers).json()
+        # The list endpoint has carried this all along; the screen reads one
+        # record, so it has to be on that too or the button is drawn on a guess.
+        assert on["secondary_enabled"] is True
+        assert on["id"] == fid and on["contract_id"] == sr
+        client.put("/api/settings", headers=admin_headers,
+                   json={"values": {"secondary_extraction_enabled": "false"}})
+
+    def test_a_viewer_can_read_it_but_not_fire_it(self, client, admin_headers):
+        from app.auth import hash_password
+        from app.database import SessionLocal
+        from app.models import User, UserRole
+        fid, sr = self._seed()
+        db = SessionLocal()
+        email = f"reextract-viewer-{uuid.uuid4().hex[:6]}@example.com"
+        db.add(User(email=email, name="Viewer", role=UserRole.VIEWER,
+                    hashed_password=hash_password("quillcaper7731")))
+        db.commit(); db.close()
+
+        r = client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"})
+        client.cookies.clear()
+        headers = {"Authorization": f"Bearer {r.json()['token']}"}
+
+        assert client.get(f"/api/ingestion/{fid}", headers=headers).status_code == 200
+        # The screen hides the button from a viewer; the server is what makes
+        # that a rule rather than a decoration.
+        assert client.post(f"/api/ingestion/{fid}/retry", headers=headers).status_code == 403
+
+
 class TestVendorAutoAdd:
     def test_auto_create_and_dedupe_from_extraction(self, client, admin_headers):
         from app.database import SessionLocal

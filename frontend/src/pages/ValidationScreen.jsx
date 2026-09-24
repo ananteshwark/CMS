@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
+import { useAuth } from '../auth'
+import { confirmDialog } from '../confirm'
 import { useT } from '../i18n'
 import ContractForm, { useMandatoryFields } from '../components/ContractForm'
 import Modal from '../components/Modal'
@@ -48,7 +50,12 @@ export default function ValidationScreen() {
   const [doc, setDoc] = useState(null)  // { url, contentType } — fetched with auth
   const [suggest, setSuggest] = useState(null)   // { history_count, suggestions: [...] }
   const [applied, setApplied] = useState([])      // field names applied this session
+  // The source file this extraction came from, or null when there is none to
+  // re-run (a manually entered contract). Carries `secondary_enabled`, so the
+  // second-model button is only drawn when there is a second model.
+  const [source, setSource] = useState(null)
   const mandatory = useMandatoryFields()
+  const { canValidate } = useAuth()
 
   // A suggestion names the register field it is about and carries the server's
   // English label beside it. The field name is the key both this table and the
@@ -79,6 +86,9 @@ export default function ValidationScreen() {
       const f = {}
       FORM_FIELDS.forEach((k) => { f[k] = c[k] })
       setForm(f)
+      if (c.ingestion_file_id) {
+        api.get(`/ingestion/${c.ingestion_file_id}`).then(setSource).catch(() => setSource(null))
+      }
     }).catch((e) => setError(e.message))
     api.get(`/contracts/${srNo}/field-suggestions`).then(setSuggest).catch(() => {})
   }, [srNo])
@@ -134,6 +144,33 @@ export default function ValidationScreen() {
     try {
       await api.post(`/contracts/${srNo}/reject`, { reason: rejectReason })
       navigate('/validation')
+    } catch (e) {
+      setError(e.message)
+      setBusy(false)
+    }
+  }
+
+  /** Send the source document back through extraction.
+   *
+   * This does not refresh the fields on this page. The server supersedes the
+   * pending contract — soft-deletes it — and the worker files the fresh result
+   * as a *new* record with a new number. So the confirmation says that, and
+   * afterwards we leave for the queue rather than sitting on a row that no
+   * longer exists. Anything typed into the form and not saved goes with it,
+   * which is the part somebody would otherwise discover afterwards.
+   */
+  async function reExtract(secondary = false) {
+    const ok = await confirmDialog(
+      t(secondary ? 'validate.reExtractSecondaryConfirm' : 'validate.reExtractConfirm',
+        { sr: contract.sr_no }),
+      { title: t('validate.reExtract'), confirmLabel: t('validate.reExtract') })
+    if (!ok) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.post(`/ingestion/${contract.ingestion_file_id}/retry${secondary ? '?secondary=true' : ''}`)
+      setMessage(t('validate.reExtractQueued'))
+      setTimeout(() => navigate('/validation'), 900)
     } catch (e) {
       setError(e.message)
       setBusy(false)
@@ -255,6 +292,19 @@ export default function ValidationScreen() {
               <button disabled={busy} onClick={() => save(true)}>{t('validate.saveAndValidate')}</button>
               <button disabled={busy} className="secondary" onClick={() => save(false)}>{t('validate.saveDraft')}</button>
               <span className="spacer" />
+              {/* Only for a contract that still has a source document and has
+                  not been validated — the server refuses both, and a button
+                  that refuses is worse than no button. */}
+              {canValidate && contract.ingestion_file_id && contract.status === 'PENDING_VALIDATION' && (
+                <>
+                  <button disabled={busy} className="secondary" onClick={() => reExtract(false)}
+                    title={t('validate.reExtractTitle')}>{t('validate.reExtract')}</button>
+                  {source?.secondary_enabled && (
+                    <button disabled={busy} className="secondary" onClick={() => reExtract(true)}
+                      title={t('validate.reExtractSecondaryTitle')}>{t('validate.reExtractSecondary')}</button>
+                  )}
+                </>
+              )}
               <button disabled={busy} className="danger" onClick={() => setRejecting(true)}>{t('validate.reject')}</button>
             </div>
           </div>
