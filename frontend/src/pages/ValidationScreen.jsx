@@ -54,6 +54,9 @@ export default function ValidationScreen() {
   // re-run (a manually entered contract). Carries `secondary_enabled`, so the
   // second-model button is only drawn when there is a second model.
   const [source, setSource] = useState(null)
+  // The document's text, for a format the browser will not render. Fetched
+  // only when it is needed, because it runs to 200 KB.
+  const [docText, setDocText] = useState(null)
   // Set while a re-extraction is in flight, so the screen can say it is waiting
   // rather than looking like nothing happened.
   const [reExtracting, setReExtracting] = useState(false)
@@ -71,13 +74,42 @@ export default function ValidationScreen() {
 
   // The document endpoint requires auth, which an <iframe src> can't send, so
   // fetch it as an authenticated blob and preview the object URL instead.
+  //
+  // Both of these carry the number they were fetched for rather than being
+  // cleared when it changes. Clearing would be a synchronous setState inside an
+  // effect, and tagging says the same thing without one: anything stamped with
+  // another number is simply not this contract's.
   useEffect(() => {
     let objUrl = null
     api.blobUrl(`/contracts/${srNo}/file`)
-      .then(({ url, contentType }) => { objUrl = url; setDoc({ url, contentType }) })
-      .catch(() => setDoc(null))
+      .then(({ url, contentType }) => { objUrl = url; setDoc({ url, contentType, srNo }) })
+      .catch(() => setDoc({ srNo, failed: true }))
     return () => { if (objUrl) URL.revokeObjectURL(objUrl) }
   }, [srNo])
+
+  const settledDoc = doc && doc.srNo === srNo ? doc : null
+  const docFor = settledDoc && !settledDoc.failed ? settledDoc : null
+  const textFor = docText && docText.srNo === srNo ? docText : null
+
+  // A browser renders a PDF and an image and nothing else — not a Word file,
+  // which is most of what arrives on this screen after PDFs. For those, fetch
+  // the text so the pane has something to read instead of an apology.
+  //
+  // Also fetched when the file itself could not be served. A document can go
+  // missing from disk while the text read at filing is still in the register,
+  // and that text is then the only account of the contract anybody has; a
+  // screen that showed nothing in that case would be hiding the one thing left.
+  useEffect(() => {
+    if (!settledDoc) return
+    const renderable = !settledDoc.failed
+      && (settledDoc.contentType.startsWith('image/') || settledDoc.contentType.includes('pdf'))
+    if (renderable) return
+    let live = true
+    api.get(`/contracts/${srNo}/text`)
+      .then((r) => { if (live) setDocText({ ...r, srNo }) })
+      .catch(() => { if (live) setDocText({ text: '', readable: false, srNo }) })
+    return () => { live = false }
+  }, [srNo, settledDoc])
 
   useEffect(() => {
     api.get('/departments').then(setDepartments).catch(() => {})
@@ -257,15 +289,54 @@ export default function ValidationScreen() {
       {message && <div className="success">{message}</div>}
       <div className="split">
         <div className="pane">
-          {doc && doc.contentType.startsWith('image/') ? (
-            <img className="doc-preview" alt={t('validate.documentAlt')} src={doc.url} style={{ objectFit: 'contain', background: '#f4f6f8' }} />
-          ) : doc && doc.contentType.includes('pdf') ? (
-            <iframe className="doc-preview" title={t('validate.documentAlt')} src={doc.url} />
-          ) : doc ? (
-            // Anything else is NOT rendered inline: the iframe is same-origin,
-            // so an unexpected type (e.g. html) would execute in this origin.
-            <div className="doc-preview" style={{ display: 'grid', placeItems: 'center', color: '#7a8794' }}>
-              <span className="hint">{t('validate.noPreview')}</span>
+          {docFor && docFor.contentType.startsWith('image/') ? (
+            <img className="doc-preview" alt={t('validate.documentAlt')} src={docFor.url} style={{ objectFit: 'contain', background: '#f4f6f8' }} />
+          ) : docFor && docFor.contentType.includes('pdf') ? (
+            <iframe className="doc-preview" title={t('validate.documentAlt')} src={docFor.url} />
+          ) : settledDoc ? (
+            // Not a PDF and not an image, so the browser will not render it —
+            // a Word file, most often. Show the document's text, which is what
+            // the extraction read: where it disagrees with the form, that
+            // disagreement is the thing this screen exists to catch. The
+            // original is a download, not an iframe: an iframe here is
+            // same-origin, so an unexpected type would execute in this origin.
+            <div className="doc-preview" style={{ overflow: 'auto', padding: 10 }}>
+              <div className="toolbar" style={{ marginTop: 0 }}>
+                <strong>{t('validate.textView')}</strong>
+                <span className="spacer" />
+                {/* Nothing to download when the file could not be served. */}
+                {!settledDoc.failed && (
+                  <button type="button" className="secondary" style={{ padding: '2px 8px' }}
+                    onClick={() => api.download(`/contracts/${srNo}/file`,
+                      textFor?.filename || t('validate.documentFallbackName'))}>
+                    {t('validate.downloadOriginal')}
+                  </button>
+                )}
+              </div>
+              {/* No banner for the missing file here: when text survived it,
+                  the line below already says so, and when it did not, the empty
+                  state does. Saying "nothing to show" above text that is being
+                  shown is the kind of contradiction a reader stops trusting. */}
+              {!textFor && <p className="hint">{t('validate.loadingText')}</p>}
+              {textFor && (textFor.text || '').trim() ? (
+                <>
+                  <p className="hint" style={{ marginTop: 0 }}>
+                    {t(settledDoc.failed ? 'validate.textWithoutFile'
+                      : textFor.source === 'live' ? 'validate.textReadNow' : 'validate.textAsFiled')}
+                  </p>
+                  {/* Scrollable and focusable: a box a keyboard user can see
+                      the top of and nothing else is not readable. */}
+                  <div className="doc-render" tabIndex={0} role="region"
+                    aria-label={t('validate.textViewLabel')}>{textFor.text}</div>
+                </>
+              ) : textFor && (
+                <p className="hint">
+                  {textFor.missing_on_disk
+                    ? t('validate.fileMissingOnDisk')
+                    : t(textFor.readable ? 'validate.noTextYet' : 'validate.formatUnreadable',
+                        { ext: textFor.extension || '' })}
+                </p>
+              )}
             </div>
           ) : (
             <div className="doc-preview" style={{ display: 'grid', placeItems: 'center', color: '#7a8794' }}>

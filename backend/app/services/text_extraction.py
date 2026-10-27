@@ -287,6 +287,23 @@ def _extract_image(path: Path) -> tuple[str, dict | None]:
     return text, {"dpi": OCR_DPI, "pages": [layout]}
 
 
+#: Formats this module can read. Exported because callers need to answer "can
+#: this document be read at all" *before* trying — the document preview words
+#: its empty state differently for a format that has no text yet and one that
+#: can never have any. Kept beside the dispatcher below so the two cannot drift.
+#:
+#: Note the absence of .doc, the legacy binary Word format: nothing here parses
+#: it, and nothing available offline does. It is accepted as an attachment and
+#: as a manually uploaded document, so it can reach the register — and when it
+#: does, there is no text and the reader needs to be told that rather than shown
+#: an empty box.
+EXTRACTABLE_EXTS = frozenset({".pdf", ".docx", ".jpg", ".jpeg", ".png"})
+
+#: Of those, the ones a browser renders itself, so the viewer shows the real
+#: document rather than its text.
+BROWSER_RENDERABLE_EXTS = frozenset({".pdf", ".jpg", ".jpeg", ".png"})
+
+
 def extract_text_with_layout(path: str | Path) -> tuple[str, dict | None]:
     """Extract text and, for OCR'd documents, where each word sits on the page.
 

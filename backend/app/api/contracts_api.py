@@ -1025,6 +1025,62 @@ def get_contract_file(sr_no: int, db: Session = Depends(get_db), user: User = De
     )
 
 
+@router.get("/{sr_no}/text")
+def get_contract_text(sr_no: int, db: Session = Depends(get_db),
+                      user: User = Depends(require_viewer)):
+    """The document's text, for the formats a browser will not render.
+
+    No browser displays a Word file, so the validation screen showed nothing at
+    all for one — which is the screen whose entire job is reading the document
+    against the extracted fields. The text is the honest substitute: it is what
+    the extraction actually read, so where it disagrees with the form, the
+    disagreement is the thing worth seeing.
+
+    Served separately rather than on the contract payload because it runs to
+    200 KB, and every screen that fetches a contract would carry it.
+    """
+    from ..services.text_extraction import (
+        BROWSER_RENDERABLE_EXTS, EXTRACTABLE_EXTS,
+    )
+
+    contract = _get_contract(db, sr_no, user)
+    path = Path(contract.contract_link) if contract.contract_link else None
+    suffix = path.suffix.lower() if path else ""
+    text = contract.extracted_text or ""
+    source = "stored" if text.strip() else None
+
+    if not text.strip() and path is not None and path.exists() and suffix == ".docx":
+        # Read it now. Only for DOCX: it is a zip of XML and costs milliseconds,
+        # where doing this for a scanned PDF would start OCR on a GET. A
+        # document uploaded straight onto a manually created contract never went
+        # through extraction, so the stored text is empty and this is the only
+        # way the reader sees anything.
+        try:
+            from ..services.text_extraction import extract_text
+            text = extract_text(str(path))
+            source = "live"
+        except Exception:
+            # Best effort. A document we cannot read is a preview the reader
+            # does without, not a reason to fail the request they made.
+            log.exception("Could not read text from %s for contract %s", path, sr_no)
+
+    return {
+        "text": text[:200_000],
+        # "stored" = as read when the document was filed, "live" = read just
+        # now, null = there is none. The screen says which, because text read
+        # now and text the AI was given are different evidence.
+        "source": source,
+        "filename": path.name if path is not None else None,
+        "extension": suffix or None,
+        "missing_on_disk": path is not None and not path.exists(),
+        # Whether this format can ever yield text, which is not the same as
+        # whether it has any yet. A .doc can never, and the reader deserves to
+        # be told that rather than shown an empty box.
+        "readable": suffix in EXTRACTABLE_EXTS,
+        "browser_renderable": suffix in BROWSER_RENDERABLE_EXTS,
+    }
+
+
 @router.get("/{sr_no}/ocr-layout")
 def get_contract_ocr_layout(sr_no: int, db: Session = Depends(get_db),
                             user: User = Depends(require_viewer)):

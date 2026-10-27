@@ -10,6 +10,9 @@ import { expect, test } from '@playwright/test'
 import { login, waitForApi } from './helpers.js'
 
 const PENDING_VENDOR = 'E2E Pending Ltd'
+const WORD_VENDOR = 'E2E Word Ltd'
+// Its own row, not the one the spec above validates away.
+const PANE_PDF_VENDOR = 'E2E Pdf Pane Ltd'
 
 test.describe('validation queue', () => {
   test.beforeEach(async ({ page }) => {
@@ -43,4 +46,50 @@ test.describe('validation queue', () => {
     await waitForApi(page, '/contracts')
     await expect(page.getByText(PENDING_VENDOR).first()).toBeVisible({ timeout: 15_000 })
   })
+})
+
+test.describe('the document pane', () => {
+  // No browser renders a Word file, so this pane showed nothing at all for one
+  // — on the screen whose entire job is reading the document against the
+  // extracted fields, under a message pointing at a download link that was not
+  // on the page. These assert the fallback, because "it looked fine on a PDF"
+  // is how the Word case stayed broken.
+  test.beforeEach(async ({ page }) => {
+    await login(page)
+  })
+
+  test('a PDF is still shown as the document itself', async ({ page }) => {
+    await page.goto('/validation')
+    await waitForApi(page, '/contracts')
+    await page.locator('tr', { hasText: PANE_PDF_VENDOR }).first().getByRole('link').first().click()
+    await expect(page.locator('iframe.doc-preview')).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('a Word file falls back to the text of the document', async ({ page }) => {
+    await page.goto('/validation')
+    await waitForApi(page, '/contracts')
+    await page.locator('tr', { hasText: WORD_VENDOR }).first().getByRole('link').first().click()
+    await waitForApi(page, '/text')
+
+    const region = page.locator('.doc-render')
+    await expect(region).toBeVisible({ timeout: 15_000 })
+    await expect(region).toContainText('Notice period: 45 days.')
+    // The rate card, which is where a contract's commercial substance lives.
+    await expect(region).toContainText('450,000')
+    // Scrollable text that cannot take focus is text a keyboard user can see
+    // the top of and nothing else.
+    expect(await region.evaluate((el) => el.tabIndex)).toBe(0)
+  })
+
+  test('and offers the original to download, since it cannot be displayed',
+    async ({ page }) => {
+      await page.goto('/validation')
+      await waitForApi(page, '/contracts')
+      await page.locator('tr', { hasText: WORD_VENDOR }).first().getByRole('link').first().click()
+      await waitForApi(page, '/text')
+      // The old message told the reader to use a download link that did not
+      // exist anywhere on this screen.
+      await expect(page.getByRole('button', { name: /Download original/i }))
+        .toBeVisible({ timeout: 15_000 })
+    })
 })

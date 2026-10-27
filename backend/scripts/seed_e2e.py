@@ -144,6 +144,65 @@ p.validated_at = None
 db.commit()
 pending_sr = p.sr_no
 
+# A pending contract whose document is a Word file, for the document-preview
+# spec. Separate from the PDF one above because the two take different paths
+# through the viewer and the Word path is the one that showed nothing at all:
+# no browser renders a .docx, so the pane has to fall back to the text. The
+# file is written here with python-docx — the repository carries no binary
+# fixture, and the table is what makes the fallback worth asserting, since a
+# rate card flattened into a run of words stops being a rate for anything.
+docx_path = out / "e2e-word-contract.docx"
+if not docx_path.exists():
+    import docx as _docx
+    _d = _docx.Document()
+    _d.add_heading("E2E Word Agreement", level=1)
+    _d.add_paragraph("Notice period: 45 days.")
+    _t = _d.add_table(rows=2, cols=2)
+    _t.rows[0].cells[0].text = "Service"
+    _t.rows[0].cells[1].text = "Rate"
+    _t.rows[1].cells[0].text = "L2 support"
+    _t.rows[1].cells[1].text = "450,000"
+    _d.save(str(docx_path))
+
+w = db.query(Contract).filter(Contract.vendor_name_raw == "E2E Word Ltd").first()
+if w is None:
+    w = Contract(vendor_name_raw="E2E Word Ltd", contract_service="Word document service",
+                 contract_type="MSA", status=ContractStatus.PENDING_VALIDATION,
+                 lifecycle_status=LifecycleStatus.ACTIVE,
+                 signing_entity=SIGNING_ENTITY, department_id=dept.id,
+                 po_number="PO-E2E-0002",
+                 start_date=date(2026, 1, 1), end_date=date(2027, 1, 1),
+                 contract_link=str(docx_path), raw_extracted={}, confidence={})
+    db.add(w)
+w.contract_link = str(docx_path)
+w.extracted_text = extract_text(str(docx_path))
+w.status = ContractStatus.PENDING_VALIDATION
+w.validated_at = None
+db.commit()
+word_sr = w.sr_no
+
+# A second PDF-backed pending contract, for the document-pane spec's "a PDF is
+# still shown as the document itself" check. It cannot use the one above: the
+# validation spec validates that one, so by the time the pane spec runs it is
+# out of the queue. One describe depending on another's side effects is a test
+# that passes or fails on ordering rather than on the thing it names.
+pane = db.query(Contract).filter(Contract.vendor_name_raw == "E2E Pdf Pane Ltd").first()
+if pane is None:
+    pane = Contract(vendor_name_raw="E2E Pdf Pane Ltd", contract_service="Pane service",
+                    contract_type="NDA", status=ContractStatus.PENDING_VALIDATION,
+                    lifecycle_status=LifecycleStatus.ACTIVE,
+                    signing_entity=SIGNING_ENTITY, department_id=dept.id,
+                    po_number="PO-E2E-0003",
+                    start_date=date(2026, 1, 1), end_date=date(2027, 1, 1),
+                    contract_link=str(pdf_path), raw_extracted={}, confidence={},
+                    extracted_text=c.extracted_text)
+    db.add(pane)
+pane.contract_link = str(pdf_path)
+pane.status = ContractStatus.PENDING_VALIDATION
+pane.validated_at = None
+db.commit()
+pane_sr = pane.sr_no
+
 # Two business units on different letterheads, for the letterhead spec. Two
 # rather than one because the property worth asserting in a browser is that the
 # BU picks the paper — a single letterhead would pass even if the lookup were
@@ -222,6 +281,7 @@ approval.expires_at = None
 db.commit()
 db.close()
 print(json.dumps({"sr_no": sr, "pending_sr": pending_sr, "pdf": str(pdf_path),
+                  "word_sr": word_sr, "docx": str(docx_path), "pane_sr": pane_sr,
                   "signing_entity": SIGNING_ENTITY,
                   "reviewers": ["e2e-reviewer-one@example.com",
                                 "e2e-reviewer-two@example.com"],
