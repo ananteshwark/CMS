@@ -122,8 +122,17 @@ if [ "$WITH_WHEELS" = 1 ]; then
   # --only-binary :all: on purpose. An sdist on the far side would need a
   # compiler and headers the air-gapped box does not have, and would fail at
   # install time rather than here.
+  #
+  # `python3 -m pip`, never a bare `pip`. On a box with more than one Python
+  # the `pip` on PATH need not belong to the `python3` on PATH, and when they
+  # differ this vendors wheels for the wrong interpreter: a build here once
+  # produced 16 of 18 compiled wheels tagged cp313 — psycopg2, SQLAlchemy,
+  # pydantic_core, Pillow, lxml — while the manifest reported Python 3.11.
+  # `pip install --no-index` on the target would then find no usable wheel for
+  # any of them, which is the exact failure the wheelhouse exists to prevent,
+  # discovered at deploy time on a box with no way to fetch a replacement.
   mkdir -p "$SRC/backend/wheelhouse"
-  pip download --quiet --no-input --disable-pip-version-check \
+  python3 -m pip download --quiet --no-input --disable-pip-version-check \
       -r "$SRC/backend/requirements.lock.txt" \
       -d "$SRC/backend/wheelhouse" --only-binary :all: || {
     echo "!! could not download the wheels."
@@ -132,9 +141,25 @@ if [ "$WITH_WHEELS" = 1 ]; then
     exit 3
   }
   WHEELS="$(find "$SRC/backend/wheelhouse" -name '*.whl' | wc -l | tr -d ' ')"
-  echo "   $WHEELS wheels"
+
+  # Then check it, rather than trusting that the right pip ran. A pure-Python
+  # wheel (py3-none-any) installs anywhere; a compiled one carries the
+  # interpreter it was built for, and a single mismatch is a failed deploy.
+  ABI_TAG="$(python3 -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
+  WRONG_ABI="$(find "$SRC/backend/wheelhouse" -name '*.whl' -printf '%f\n' \
+    | grep -E -- '-cp[0-9]+-' | grep -v -- "-${ABI_TAG}-" || true)"
+  if [ -n "$WRONG_ABI" ]; then
+    echo "!! these wheels were not built for $ABI_TAG ($(python3 -V 2>&1)):"
+    echo "$WRONG_ABI" | sed 's/^/     /'
+    echo "   The target installs with --no-index and cannot fetch a replacement,"
+    echo "   so shipping these is a deploy that fails on the box. Build with the"
+    echo "   interpreter the target runs, or pass --no-wheels deliberately."
+    exit 3
+  fi
+  echo "   $WHEELS wheels ($ABI_TAG)"
 else
   WHEELS=0
+  ABI_TAG="$(python3 -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
 fi
 
 # ---- 4. say what this is -------------------------------------------------
@@ -154,7 +179,7 @@ fi
   echo "contains:"
   echo "  backend/                  source"
   if [ "$WHEELS" != 0 ]; then
-    echo "  backend/wheelhouse/       $WHEELS wheels (linux x86_64, cp311 — must match the target)"
+    echo "  backend/wheelhouse/       $WHEELS wheels (linux $(uname -m), $ABI_TAG — must match the target)"
   else
     echo "  backend/wheelhouse/       NOT INCLUDED (--no-wheels)"
   fi
