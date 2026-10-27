@@ -6,7 +6,7 @@ psycopg2-binary>=2.9 ; platform_system != "Windows"
 python-dotenv>=1.0
 pydantic[email]>=2.7
 # 2.13.0 fixes PYSEC-2026-175/177/179 — this signs every session token.
-PyJWT>=2.13.0
+PyJWT>=2.15.1
 anthropic>=0.116
 # Alternative extraction providers (optional; required only when selected in Admin Settings):
 openai>=1.40
@@ -16,9 +16,11 @@ APScheduler>=3.10
 python-dateutil>=2.9
 rapidfuzz>=3.9
 openpyxl>=3.1
-pypdf>=4.2
+# Floors raised to the fixed versions, not just the pins: a floor that still
+# admits a version with a known CVE says this project supports one.
+pypdf>=6.21.2
 python-docx>=1.1
-Pillow>=10.3
+Pillow>=13.0
 # OCR (optional at runtime; required for scanned PDFs/images):
 pytesseract>=0.3.10
 pdf2image>=1.17
