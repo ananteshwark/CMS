@@ -432,6 +432,41 @@ CRON
 Back the `/var/backups/cms` tree up **off this machine** as well. A backup that
 lives only on the box it protects does not survive the failure it exists for.
 
+### Pruning old backups
+
+`backup.sh` prunes as it goes, but only by age (`-mtime +$CMS_BACKUP_KEEP_DAYS`).
+Age-only retention has no floor: if nobody takes a backup for 31 days, the next
+run deletes **every** backup, because they are all older than 30 days. That
+happens at precisely the moment backups had stopped being taken.
+
+`prune-backups.sh` keeps a floor instead. The newest N survive whatever their
+age, and age only ever narrows what may go:
+
+```bash
+sudo bash /opt/cms/app/prune-backups.sh                        # report, delete nothing
+sudo bash /opt/cms/app/prune-backups.sh --keep 3 --delete      # keep the newest 3
+sudo bash /opt/cms/app/prune-backups.sh --keep 5 --older-than 30 --delete
+```
+
+It reports by default and needs `--delete` to remove anything. It refuses to
+delete at all if a backup it is *keeping* fails its check — "keep the newest
+three" is worthless if those three are truncated, and that is exactly when
+removing the older ones destroys the last restorable copy. Pass
+`--even-if-unverified` only after looking. Directories it cannot identify as
+backups (no manifest, no database file) are named and left alone rather than
+swept up by a glob, and symlinks are never followed.
+
+To use it from cron instead of `backup.sh`'s own pruning, set
+`CMS_BACKUP_KEEP_DAYS` high enough that `backup.sh` never prunes, and run this
+after the backup:
+
+```bash
+sudo tee /etc/cron.d/cms-backup >/dev/null <<'CRON'
+30 1 * * * root CMS_BACKUP_KEEP_DAYS=36500 bash /opt/cms/app/backup.sh /var/backups/cms >> /var/log/cms-backup.log 2>&1
+45 1 * * * root bash /opt/cms/app/prune-backups.sh /var/backups/cms --keep 7 --delete >> /var/log/cms-backup.log 2>&1
+CRON
+```
+
 ### Restoring
 
 ```bash
