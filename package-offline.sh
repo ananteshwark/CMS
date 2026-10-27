@@ -113,6 +113,7 @@ if [ "$WITH_NODE_MODULES" = 1 ]; then
 fi
 
 # ---- 3. the Python dependencies ------------------------------------------
+ABI_TAG="$(python3 -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
 if [ "$WITH_WHEELS" = 1 ]; then
   echo ">> vendoring Python wheels from requirements.lock.txt"
   # The lockfile, not requirements.txt: the floors in the latter resolve
@@ -142,24 +143,51 @@ if [ "$WITH_WHEELS" = 1 ]; then
   }
   WHEELS="$(find "$SRC/backend/wheelhouse" -name '*.whl' | wc -l | tr -d ' ')"
 
-  # Then check it, rather than trusting that the right pip ran. A pure-Python
-  # wheel (py3-none-any) installs anywhere; a compiled one carries the
-  # interpreter it was built for, and a single mismatch is a failed deploy.
-  ABI_TAG="$(python3 -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
-  WRONG_ABI="$(find "$SRC/backend/wheelhouse" -name '*.whl' -printf '%f\n' \
-    | grep -E -- '-cp[0-9]+-' | grep -v -- "-${ABI_TAG}-" || true)"
-  if [ -n "$WRONG_ABI" ]; then
-    echo "!! these wheels were not built for $ABI_TAG ($(python3 -V 2>&1)):"
-    echo "$WRONG_ABI" | sed 's/^/     /'
-    echo "   The target installs with --no-index and cannot fetch a replacement,"
-    echo "   so shipping these is a deploy that fails on the box. Build with the"
-    echo "   interpreter the target runs, or pass --no-wheels deliberately."
-    exit 3
-  fi
+  # Then check it, rather than trusting that the right pip ran. Three kinds of
+  # wheel tag, and only one of them is a problem:
+  #
+  #   py3-none-any    pure Python, installs on any interpreter.
+  #   cpXY-abi3       built against the stable ABI, works on CPython >= X.Y.
+  #                   protobuf ships one of these tagged cp38; it is correct on
+  #                   3.11, and a check that flagged it would be a check people
+  #                   learn to pass with --no-wheels.
+  #   cpXYZ-cpXYZ     built for exactly that interpreter. A mismatch here is a
+  #                   failed deploy.
+  python3 - "$SRC/backend/wheelhouse" <<'PY' || exit 3
+import re, sys
+from pathlib import Path
+
+major, minor = sys.version_info[:2]
+exact = f"cp{major}{minor}"
+bad = []
+for whl in sorted(Path(sys.argv[1]).glob("*.whl")):
+    tags = whl.stem.split("-")[2:]          # name-version-<python>-<abi>-<platform>
+    if not tags or tags[0].startswith("py"):
+        continue                            # pure Python
+    m = re.fullmatch(r"cp(\d)(\d+)", tags[0])
+    if not m:
+        continue
+    built = (int(m.group(1)), int(m.group(2)))
+    if len(tags) > 1 and tags[1] == "abi3":
+        # Stable ABI: forward compatible from the version it was built against.
+        if built <= (major, minor):
+            continue
+        bad.append((whl.name, f"stable ABI from {tags[0]}, newer than {exact}"))
+    elif tags[0] != exact:
+        bad.append((whl.name, f"built for {tags[0]}, not {exact}"))
+
+if bad:
+    print(f"!! these wheels do not fit Python {major}.{minor} ({exact}):")
+    for name, why in bad:
+        print(f"     {name}\n       {why}")
+    print("   The target installs with --no-index and cannot fetch a replacement,")
+    print("   so shipping these is a deploy that fails on the box. Build with the")
+    print("   interpreter the target runs, or pass --no-wheels deliberately.")
+    sys.exit(1)
+PY
   echo "   $WHEELS wheels ($ABI_TAG)"
 else
   WHEELS=0
-  ABI_TAG="$(python3 -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
 fi
 
 # ---- 4. say what this is -------------------------------------------------
