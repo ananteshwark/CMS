@@ -527,11 +527,19 @@ When the box can reach the repository, a release does not have to travel as a
 tarball at all. On the server:
 
 ```bash
-# first run only — tell it where the repository is
-sudo bash update-from-repo.sh --remote https://github.com/<owner>/<repo>.git --branch main
+# first run: clone, because the script lives in the repository it deploys
+sudo git clone https://github.com/<owner>/<repo>.git /opt/cms/src
+sudo bash /opt/cms/src/update-from-repo.sh
+
 # every time after
-sudo bash /opt/cms/src/update-from-repo.sh --branch main
+sudo bash /opt/cms/src/update-from-repo.sh
 ```
+
+With no `--branch` it follows the checkout's current branch, and on a fresh
+clone the remote's default branch. It does **not** assume `main`: this
+repository's default branch is not main, and deploying main would roll the box
+back past everything released since — which reads as a successful deploy until
+somebody notices the features are gone. Pass `--branch <name>` to be explicit.
 
 It keeps a checkout at `/opt/cms/src`, separate from the running app, builds the
 release from it and hands that to `deploy.sh` — so the backup, the locked

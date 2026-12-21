@@ -5,7 +5,8 @@
 #
 # Usage:  sudo bash update-from-repo.sh [options]
 #
-#   --branch <name>   branch to deploy (default: main, or CMS_BRANCH)
+#   --branch <name>   branch to deploy (default: the checkout's current branch,
+#                     or the remote's default branch on a first clone)
 #   --src <path>      where the checkout lives (default /opt/cms/src)
 #   --app-dir <path>  where the app runs  (default /opt/cms/app)
 #   --remote <url>    clone from here on the first run (or CMS_REMOTE)
@@ -45,7 +46,13 @@
 # that could also be deployed somewhere offline.
 set -euo pipefail
 
-BRANCH="${CMS_BRANCH:-main}"
+# Default to whatever the checkout is already on, and on a fresh clone to the
+# remote's own default branch — never a hardcoded "main". This repository's
+# default branch is not main, and main is 56 commits behind it; a script that
+# assumed otherwise would quietly roll a server backwards past everything
+# released since, which reads as a successful deploy right up until somebody
+# notices the features are gone.
+BRANCH="${CMS_BRANCH:-}"
 SRC="/opt/cms/src"
 APP="/opt/cms/app"
 REMOTE="${CMS_REMOTE:-}"
@@ -74,15 +81,26 @@ done
 [ -d "$APP/backend" ] || { echo "!! no app at $APP — is --app-dir right?"; exit 1; }
 
 # ---- 1. The checkout ------------------------------------------------------
+if [ -d "$SRC/.git" ] && [ -z "$BRANCH" ]; then
+  BRANCH="$(git -C "$SRC" rev-parse --abbrev-ref HEAD)"
+fi
+
 if [ ! -d "$SRC/.git" ]; then
   # First run. The app directory came from a tarball and is not a checkout, so
   # the source lives separately rather than being grafted onto a running app.
   [ -n "$REMOTE" ] || {
     echo "!! $SRC is not a checkout yet. Give the repository once:"
-    echo "     sudo bash $0 --remote https://github.com/<owner>/<repo>.git --branch $BRANCH"
+    echo "     sudo bash $0 --remote https://github.com/<owner>/<repo>.git"
     exit 1; }
   echo ">> cloning $REMOTE into $SRC (first run)"
-  git clone --branch "$BRANCH" "$REMOTE" "$SRC"
+  if [ -n "$BRANCH" ]; then
+    git clone --branch "$BRANCH" "$REMOTE" "$SRC"
+  else
+    # No --branch: take the remote's default rather than guessing a name.
+    git clone "$REMOTE" "$SRC"
+    BRANCH="$(git -C "$SRC" rev-parse --abbrev-ref HEAD)"
+    echo "   on the remote's default branch: $BRANCH"
+  fi
 else
   echo ">> fetching origin/$BRANCH"
   git -C "$SRC" fetch origin "$BRANCH"
