@@ -494,6 +494,33 @@ sudo tee /etc/cron.d/cms-backup >/dev/null <<'CRON'
 CRON
 ```
 
+### Uploading a certificate from the admin screen
+
+**Admin Settings → Certificates** shows what HTTPS is currently serving — the
+subject, the hostnames, the issuer, how many days are left, and whether the
+chain is complete or the leaf is being served alone — and accepts a replacement.
+
+It validates before storing anything: the key must match the certificate, the
+intermediate must be the one that issued it, and an expired certificate is
+refused. Those are the two mistakes this install has actually made, and they
+both produce a site that works in a browser and fails in Java, curl and older
+mobiles.
+
+**It does not install the certificate.** The service runs as `cms`: it cannot
+write to `/etc/nginx/ssl` and cannot reload nginx, and giving a web application
+the ability to replace its host's TLS certificate is not a trade worth making
+for the convenience. An upload is validated and staged under
+`TLS_STAGING_DIR` (default `backend/tls_staging`, mode 0700, the key 0600),
+and the screen prints the command that installs it:
+
+```bash
+sudo bash /opt/cms/app/setup-https.sh <staged leaf> <staged key> [<staged intermediate>]
+```
+
+The key is never returned by any endpoint, never logged, and never shown back.
+The audit log records that a certificate was uploaded, with its subject and
+expiry — not its key.
+
 ### Updating the server from the repository
 
 When the box can reach the repository, a release does not have to travel as a

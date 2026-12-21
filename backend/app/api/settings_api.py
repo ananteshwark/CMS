@@ -681,3 +681,84 @@ def signing_certificate_status(db: Session = Depends(get_db), _: User = Depends(
         "days_remaining": (expires - now).days,
         "chain_length": len(signer.chain),
     }
+
+
+# ---------------------------------------------------------------------------
+# TLS certificate (see services/tls_certs.py)
+# ---------------------------------------------------------------------------
+
+@router.get("/tls")
+def tls_status(_: User = Depends(require_admin)):
+    """What is being served, and what is waiting to be applied.
+
+    Two separate things, reported separately on purpose: conflating "uploaded"
+    with "installed" is how somebody concludes a renewal is done when nginx is
+    still serving the old certificate.
+    """
+    from ..services import tls_certs
+    return {
+        "live": tls_certs.live(),
+        "staged": tls_certs.staged(),
+        "live_path": str(tls_certs.LIVE_FULLCHAIN),
+    }
+
+
+@router.post("/tls")
+def tls_upload(
+    certificate: UploadFile = File(...),
+    private_key: UploadFile = File(...),
+    intermediate: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    """Validate an uploaded certificate and stage it for installation.
+
+    This does not install anything. The service runs as `cms`: it cannot write
+    to /etc/nginx/ssl or reload nginx, and giving a web application the ability
+    to replace its host's TLS certificate is not a trade worth making for the
+    convenience. The response carries the command that applies it.
+
+    Nothing about the key is returned or logged beyond whether it matches the
+    certificate.
+    """
+    from ..services import tls_certs
+    from ..services.upload_guard import read_upload
+
+    cert_pem = read_upload(certificate, allowed_exts=tls_certs.CERT_EXTS,
+                           max_bytes=tls_certs.MAX_BYTES)
+    key_pem = read_upload(private_key, allowed_exts=tls_certs.KEY_EXTS,
+                          max_bytes=tls_certs.MAX_BYTES)
+    inter_pem = None
+    if intermediate is not None and getattr(intermediate, "filename", ""):
+        inter_pem = read_upload(intermediate, allowed_exts=tls_certs.CERT_EXTS,
+                                max_bytes=tls_certs.MAX_BYTES)
+
+    try:
+        report = tls_certs.validate(cert_pem, key_pem, inter_pem)
+    except tls_certs.CertificateError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    if report["problems"]:
+        # Nothing is written when anything is wrong: a half-staged certificate
+        # that somebody later applies is worse than a rejected upload.
+        raise HTTPException(400, " ".join(report["problems"]))
+
+    staged = tls_certs.stage(cert_pem, key_pem, inter_pem)
+    # The subject and expiry, never the key. An audit reader needs to know a
+    # certificate was replaced and which one it was.
+    log_action(db, "settings", 0, "UPLOAD", user_id=user.id, field="tls_certificate",
+               new_value=f"{report['certificate']['subject']} "
+                         f"(expires {report['certificate']['not_after']})")
+    db.commit()
+    return {**report, **staged}
+
+
+@router.delete("/tls")
+def tls_discard(db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    """Throw away a staged upload — the wrong file, or one already applied."""
+    from ..services import tls_certs
+    if not tls_certs.discard():
+        raise HTTPException(404, "Nothing is staged.")
+    log_action(db, "settings", 0, "DELETE", user_id=user.id, field="tls_certificate")
+    db.commit()
+    return {"ok": True}

@@ -50,3 +50,8 @@ backend/app/addin_static/office-js-LICENSE.md
 *.jks
 # ...except the intermediate CA bundle shipped for the air-gapped install.
 !certs/*.crt
+
+# Staged TLS uploads. The private key lands here before somebody installs it;
+# *.key above already catches it, this covers the directory so a stray leaf or
+# intermediate cannot be committed either.
+backend/tls_staging/

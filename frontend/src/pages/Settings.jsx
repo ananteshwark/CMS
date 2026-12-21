@@ -654,6 +654,7 @@ export default function SettingsPage() {
 
       {tab === 'general' && (<>
       <BrandingCard onSaved={setMessage} onError={setError} />
+      <CertificatesCard onSaved={setMessage} onError={setError} />
       {systemStatus && (
         <div className="card">
           <div className="toolbar" style={{ margin: 0 }}>
@@ -2724,6 +2725,149 @@ function EmailTemplateEditor({ templates, onSaved, onError }) {
         {current?.customized && <button className="danger" onClick={reset}>{t('tpl.resetToDefault')}</button>}
         {current?.customized && <span className="badge">{t('authorPrompt.customized')}</span>}
       </div>
+    </div>
+  )
+}
+
+/** Certificates: what HTTPS is serving, and uploading a replacement.
+ *
+ * It uploads and validates; it does not install. The backend runs as `cms`,
+ * cannot write to /etc/nginx/ssl and cannot reload nginx — deliberately, since
+ * a web application able to replace its host's certificate is one whose worst
+ * day is much worse. So the card is explicit that applying is a separate
+ * privileged step, and hands over the exact command rather than implying the
+ * upload was the whole job.
+ */
+function CertificatesCard({ onSaved, onError }) {
+  const { t, fmt } = useI18n()
+  const [status, setStatus] = useState(null)
+  const [cert, setCert] = useState(null)
+  const [key, setKey] = useState(null)
+  const [inter, setInter] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+
+  const load = useCallback(() => {
+    api.get('/settings/tls').then(setStatus).catch(() => setStatus({ live: null, staged: null }))
+  }, [])
+  useEffect(load, [load])
+
+  async function upload() {
+    if (!cert || !key) return
+    setBusy(true); setResult(null)
+    try {
+      const form = new FormData()
+      form.append('certificate', cert)
+      form.append('private_key', key)
+      if (inter) form.append('intermediate', inter)
+      // Raw fetch: multipart, which the api layer would JSON-encode.
+      const res = await fetch('/api/settings/tls', {
+        method: 'POST', headers: api.uploadHeaders(), credentials: 'same-origin', body: form,
+      })
+      if (!res.ok) {
+        let detail = res.statusText
+        try { detail = (await res.json()).detail || detail } catch { /* not json */ }
+        throw new Error(detail)
+      }
+      setResult(await res.json())
+      setCert(null); setKey(null); setInter(null)
+      onSaved(t('tls.staged'))
+      load()
+    } catch (e) { onError(e.message) } finally { setBusy(false) }
+  }
+
+  async function discard() {
+    if (!await confirmDialog(t('tls.discardConfirm'))) return
+    try { await api.del('/settings/tls'); setResult(null); onSaved(t('tls.discarded')); load() }
+    catch (e) { onError(e.message) }
+  }
+
+  // Days remaining is the number somebody actually acts on, so it is coloured
+  // rather than buried in a date.
+  const expiryClass = (days) => (days == null ? '' : days < 0 ? 'error' : days < 21 ? 'warn' : 'success')
+
+  return (
+    <div className="card">
+      <h3>{t('tls.title')}</h3>
+      <p className="hint">{t('tls.intro')}</p>
+
+      <span className="field-label">{t('tls.nowServing')}</span>
+      {!status ? <p className="hint">{t('common.loading')}</p>
+        : !status.live ? (
+          <p className="hint">{t('tls.noneInstalled', { path: status.live_path })}</p>
+        ) : (
+          <table className="grid">
+            <tbody>
+              <tr><td>{t('tls.colSubject')}</td><td data-i18n="data">{status.live.subject}</td></tr>
+              <tr><td>{t('tls.colHostnames')}</td><td data-i18n="data">{(status.live.hostnames || []).join(', ') || '—'}</td></tr>
+              <tr><td>{t('tls.colIssuer')}</td><td data-i18n="data">{status.live.issuer}</td></tr>
+              <tr>
+                <td>{t('tls.colExpires')}</td>
+                <td>
+                  {status.live.expires_at ? fmt.date(status.live.expires_at) : '—'}
+                  {status.live.days_remaining != null && (
+                    <span className={expiryClass(status.live.days_remaining)} style={{ marginLeft: 8 }}>
+                      {status.live.days_remaining < 0
+                        ? t('tls.expiredAgo', { days: Math.abs(status.live.days_remaining) })
+                        : t('tls.daysLeft', { days: status.live.days_remaining })}
+                    </span>
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <td>{t('tls.colChain')}</td>
+                <td>
+                  {status.live.chain_complete
+                    ? t('tls.chainComplete', { count: status.live.chain_length })
+                    : <span className="error">{t('tls.chainLeafOnly')}</span>}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+
+      {status?.staged && (
+        <div className="card" style={{ background: 'var(--risk-bg, #fff6f4)', marginTop: 10 }}>
+          {/* Uploaded is not installed. Saying so is the point of showing it. */}
+          <strong>{t('tls.stagedHeading')}</strong>
+          <p className="hint" data-i18n="data">
+            {status.staged.certificate.subject} — {t('tls.stagedExpires', {
+              date: status.staged.certificate.not_after,
+            })}
+          </p>
+          <p className="hint">{t('tls.applyWith')}</p>
+          <pre className="doc-render" style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}
+            data-i18n="data">{status.staged.apply_command}</pre>
+          <button className="danger" onClick={discard}>{t('tls.discard')}</button>
+        </div>
+      )}
+
+      <div style={{ marginTop: 14, borderTop: '1px solid #e6ebf0', paddingTop: 12 }}>
+        <strong>{t('tls.uploadHeading')}</strong>
+        <p className="hint">{t('tls.uploadHint')}</p>
+        <label htmlFor="tls-cert">{t('tls.fileCertificate')}</label>
+        <input id="tls-cert" type="file" accept=".crt,.pem,.cer" onChange={(e) => setCert(e.target.files[0] || null)} />
+        <label htmlFor="tls-key" style={{ marginTop: 8 }}>{t('tls.fileKey')}</label>
+        <input id="tls-key" type="file" accept=".key,.pem,.txt" onChange={(e) => setKey(e.target.files[0] || null)} />
+        <p className="hint">{t('tls.keyHint')}</p>
+        <label htmlFor="tls-inter" style={{ marginTop: 8 }}>{t('tls.fileIntermediate')}</label>
+        <input id="tls-inter" type="file" accept=".crt,.pem,.cer,.ca-bundle" onChange={(e) => setInter(e.target.files[0] || null)} />
+        <p className="hint">{t('tls.intermediateHint')}</p>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <button disabled={!cert || !key || busy} onClick={upload}>
+            {busy ? t('tls.checking') : t('tls.upload')}
+          </button>
+        </div>
+      </div>
+
+      {result && (result.warnings || []).length > 0 && (
+        <div className="card" style={{ marginTop: 10 }}>
+          <strong>{t('tls.worthKnowing')}</strong>
+          <ul style={{ margin: '6px 0 0' }}>
+            {result.warnings.map((w, i) => <li key={i} className="hint" data-i18n="data">{w}</li>)}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
