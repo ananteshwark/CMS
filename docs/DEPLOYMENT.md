@@ -294,6 +294,23 @@ Things that bit us and are worth knowing:
   serve `leaf + intermediate` (`ssl_certificate` must point at a **fullchain**),
   or non-browser clients (Java, curl, some mobiles) fail chain validation. The
   intermediate ships with the cert as a `*.ca-bundle`/second `.crt`.
+- **Use the intermediate that came with *this* leaf.** DigiCert has more than one
+  generation of the RapidSSL intermediate in circulation — `RapidSSL TLS RSA CA
+  G1` and `RapidSSL G5 TLS RSA4096 SHA384 2022 CA1` among them — and they look
+  alike. Only the one that signed your leaf completes the chain; a newer one
+  downloaded from the CA's site is for newer leaves. Check before installing:
+
+  ```bash
+  openssl x509 -in star_ikshealth_com.crt -noout -issuer   # must name the
+  openssl x509 -in <intermediate>.crt     -noout -subject  # same CA
+  openssl verify -partial_chain -CAfile <intermediate>.crt star_ikshealth_com.crt
+  ```
+
+  `setup-https.sh` runs that last check itself and now **refuses** to install a
+  mismatched pair, leaving the live certificate alone. It used to warn and carry
+  on, which put a chain some clients reject into production behind a single
+  scrolled-past line — `nginx -t` does not validate chains, so nothing else
+  caught it. Override with `FORCE_CHAIN=1` only if you know why.
 - **The key is passphrase-encrypted** (`BEGIN ENCRYPTED PRIVATE KEY`). Decrypt it
   once with the passphrase — nginx cannot load an encrypted key without a
   password file:
