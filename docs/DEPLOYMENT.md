@@ -494,6 +494,30 @@ sudo tee /etc/cron.d/cms-backup >/dev/null <<'CRON'
 CRON
 ```
 
+### Releasing from the repository
+
+The box has no internet and no git remote, so there is no `git pull` on it. A
+release goes out from a machine that has both — your laptop or a jump host:
+
+```bash
+bash release-to-server.sh --box root@iksdc-078            # add --jump <host> if needed
+bash release-to-server.sh --box root@iksdc-078 --dry-run  # build + copy, stop short of deploying
+```
+
+It fetches the branch (fast-forward only, so it refuses rather than discarding
+anything local), builds the tarball, copies it, and runs `deploy.sh` on the box
+after asking. Two checks a hand-run pipeline cannot make, both of them failures
+this project has had:
+
+- **It asks the box which Python it runs and compares it before building.** A
+  build machine whose `python3` moved from 3.11 to 3.13 produces a wheelhouse
+  the box cannot install and cannot replace, because it cannot reach an index.
+  `package-offline.sh` refuses to ship that, but only after several minutes of
+  downloading; this costs one SSH round trip.
+- **It checksums the tarball on both sides after the copy.** A truncated
+  transfer onto an air-gapped box otherwise surfaces as a deploy that fails
+  halfway.
+
 ### Restoring
 
 ```bash
