@@ -494,6 +494,30 @@ sudo tee /etc/cron.d/cms-backup >/dev/null <<'CRON'
 CRON
 ```
 
+### Updating the server from the repository
+
+When the box can reach the repository, a release does not have to travel as a
+tarball at all. On the server:
+
+```bash
+# first run only — tell it where the repository is
+sudo bash update-from-repo.sh --remote https://github.com/<owner>/<repo>.git --branch main
+# every time after
+sudo bash /opt/cms/src/update-from-repo.sh --branch main
+```
+
+It keeps a checkout at `/opt/cms/src`, separate from the running app, builds the
+release from it and hands that to `deploy.sh` — so the backup, the locked
+dependency install, the health wait through the migrations, the bundle check and
+the rollback are the ones already tested, not a second implementation of them.
+The wheelhouse is skipped by default, because a connected box installs from the
+lockfile directly; pass `--with-wheels` to produce a tarball that could also be
+deployed somewhere offline.
+
+It stops rather than guessing: it refuses to fast-forward over anything the
+checkout has that the branch does not, and it does nothing at all when the box
+is already running the commit in question.
+
 ### Releasing from the repository
 
 The box has no internet and no git remote, so there is no `git pull` on it. A
