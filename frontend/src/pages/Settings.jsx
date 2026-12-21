@@ -2838,6 +2838,7 @@ function CertificatesCard({ onSaved, onError }) {
           <p className="hint">{t('tls.applyWith')}</p>
           <pre className="doc-render" style={{ whiteSpace: 'pre-wrap', margin: '4px 0' }}
             data-i18n="data">{status.staged.apply_command}</pre>
+          <p className="hint">{t('tls.applyAlso')}</p>
           <button className="danger" onClick={discard}>{t('tls.discard')}</button>
         </div>
       )}

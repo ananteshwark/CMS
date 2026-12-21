@@ -506,15 +506,55 @@ refused. Those are the two mistakes this install has actually made, and they
 both produce a site that works in a browser and fails in Java, curl and older
 mobiles.
 
-**It does not install the certificate.** The service runs as `cms`: it cannot
-write to `/etc/nginx/ssl` and cannot reload nginx, and giving a web application
-the ability to replace its host's TLS certificate is not a trade worth making
-for the convenience. An upload is validated and staged under
-`TLS_STAGING_DIR` (default `backend/tls_staging`, mode 0700, the key 0600),
-and the screen prints the command that installs it:
+**The upload does not install the certificate.** The service runs as `cms`: it
+cannot write to `/etc/nginx/ssl` and cannot reload nginx, and giving a web
+application the ability to replace its host's TLS certificate is not a trade
+worth making for the convenience. An upload is validated and staged under
+`TLS_STAGING_DIR` (default `backend/tls_staging`, mode 0700, the key 0600), and
+installing it is a privileged step somebody takes deliberately:
 
 ```bash
-sudo bash /opt/cms/app/setup-https.sh <staged leaf> <staged key> [<staged intermediate>]
+sudo bash /opt/cms/src/update-from-repo.sh --certs-only
+```
+
+That is the command the screen prints. The boundary being protected is "the web
+application must not install certificates", not "no script may" — and
+`update-from-repo.sh` already runs as root in order to restart the service, so
+**a regular update from the repository installs a staged certificate too**;
+`--certs-only` is that step on its own, deploying no code. `--skip-certs` is the
+opposite: deploy the code and leave the upload where it is.
+
+The install step reads `TLS_STAGING_DIR` out of the deployed `.env`, prints the
+subject and expiry before applying anything, and then hands the files to
+`setup-https.sh`, which still enforces everything it always has — the chain has
+to validate, the key has to match, nginx's config is backed up and restored if
+`nginx -t` fails. Four things it does around that:
+
+- **It names the certificate before applying it.** A certificate uploaded a
+  fortnight ago must not quietly replace what nginx is serving in the middle of
+  an unrelated code update.
+- **It does nothing when the staged certificate is already the live one** —
+  compared by SHA-256 fingerprint — and clears the upload instead of reloading
+  nginx for no change.
+- **It refuses an expired upload** and says so, without failing the code deploy
+  around it.
+- **It clears the staging directory on success, the key first**, so the next
+  update does not reinstall the same certificate and the key does not sit
+  indefinitely in a directory the application can read. A failed install leaves
+  the upload in place to retry.
+
+`deploy.sh` excludes `tls_staging/` from its `rsync --delete`, alongside the
+virtualenv, `.env`, the uploaded documents and the letterheads — without that,
+a deploy would delete an upload between the moment it was checked and the moment
+it was installed. `update-from-repo.sh` also copies the files to a root-only
+temporary directory before deploying, and removes that copy on the way out
+whatever happened, so the install does not depend on that exclude being right.
+
+To install from a shell without the checkout, the direct form still works; the
+screen reports the staged paths for it:
+
+```bash
+sudo bash setup-https.sh <staged leaf> <staged key> [<staged intermediate>]
 ```
 
 The key is never returned by any endpoint, never logged, and never shown back.
@@ -550,13 +590,21 @@ lockfile directly; pass `--with-wheels` to produce a tarball that could also be
 deployed somewhere offline.
 
 It stops rather than guessing: it refuses to fast-forward over anything the
-checkout has that the branch does not, and it does nothing at all when the box
-is already running the commit in question.
+checkout has that the branch does not, and when the box is already running the
+commit in question it builds nothing — the one thing it still finishes in that
+case is a certificate waiting to be installed, which is the reason somebody
+would run it twice in a row.
+
+It also installs a certificate uploaded from **Settings → Certificates** after
+the code deploy, which the section above describes in full. `--skip-certs`
+leaves such an upload alone; `--certs-only` installs it and deploys no code.
 
 ### Releasing from the repository
 
-The box has no internet and no git remote, so there is no `git pull` on it. A
-release goes out from a machine that has both — your laptop or a jump host:
+Where the box cannot reach the repository — or where releases are meant to go
+out from one place rather than be pulled on each server — a release travels from
+a machine that has both, your laptop or a jump host. (This box *can* reach the
+repository; the section above is the shorter route for it.)
 
 ```bash
 bash release-to-server.sh --box root@iksdc-078            # add --jump <host> if needed

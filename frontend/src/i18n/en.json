@@ -3107,6 +3107,7 @@
   "tls.stagedHeading": "Uploaded, waiting to be installed",
   "tls.stagedExpires": "expires {date}",
   "tls.applyWith": "Install it by running this on the server:",
+  "tls.applyAlso": "The next update from the repository installs it as well — this command runs only that step, without deploying code.",
   "tls.discard": "Discard this upload",
   "tls.discardConfirm": "Discard the uploaded certificate? The one in use is not affected.",
   "tls.discarded": "Upload discarded.",

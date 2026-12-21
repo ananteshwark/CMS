@@ -51,6 +51,18 @@ STAGING = Path(settings.TLS_STAGING_DIR)
 #: What nginx is actually serving, per setup-https.sh.
 LIVE_FULLCHAIN = Path("/etc/nginx/ssl/vendorcontracts.fullchain.crt")
 
+#: The command the screen prints, and the whole of the privileged half.
+#:
+#: It used to name setup-https.sh under /opt/cms/app, which deploy.sh does not
+#: install there — so the screen asked for a path that did not exist. What does
+#: exist on a box kept up to date from the repository is the checkout, and
+#: update-from-repo.sh --certs-only reads this directory out of the deployed
+#: .env, checks the upload against what nginx already serves, installs it
+#: through setup-https.sh and then clears the staging directory. The direct
+#: setup-https.sh form still works and is in docs/DEPLOYMENT.md, which is why
+#: the staged paths are reported alongside this.
+APPLY_COMMAND = "sudo bash /opt/cms/src/update-from-repo.sh --certs-only"
+
 CERT_EXTS = {".crt", ".pem", ".cer", ".ca-bundle"}
 KEY_EXTS = {".key", ".pem", ".txt"}
 MAX_BYTES = 128 * 1024          # a certificate is a few KB; a chain a few more
@@ -240,9 +252,7 @@ def stage(cert_pem: bytes, key_pem: bytes, inter_pem: bytes | None) -> dict:
         "leaf_path": str(leaf),
         "key_path": str(key),
         "intermediate_path": str(inter) if inter else None,
-        "apply_command": (
-            f"sudo bash /opt/cms/app/setup-https.sh {leaf} {key}"
-            + (f" {inter}" if inter else "")),
+        "apply_command": APPLY_COMMAND,
     }
 
 
@@ -262,9 +272,10 @@ def staged() -> dict | None:
         "has_key": key.exists(),
         "has_intermediate": inter.exists(),
         "staged_at": datetime.fromtimestamp(leaf.stat().st_mtime, timezone.utc).isoformat(),
-        "apply_command": (
-            f"sudo bash /opt/cms/app/setup-https.sh {leaf} {key}"
-            + (f" {inter}" if inter.exists() else "")),
+        "leaf_path": str(leaf),
+        "key_path": str(key),
+        "intermediate_path": str(inter) if inter.exists() else None,
+        "apply_command": APPLY_COMMAND,
     }
 
 

@@ -27,26 +27,42 @@ LEAF="${1:?usage: sudo bash setup-https.sh <leaf.crt> <key> [intermediate.crt]}"
 KEY_IN="${2:?missing key argument}"
 INTER="${3:-}"
 
+[ "$(id -u)" -eq 0 ] || { echo "!! run with sudo/root"; exit 1; }
+command -v openssl >/dev/null || { echo "!! openssl not found"; exit 1; }
+command -v nginx   >/dev/null || { echo "!! nginx not found";   exit 1; }
+[ -f "$LEAF" ]   || { echo "!! leaf cert not found: $LEAF"; exit 1; }
+[ -f "$KEY_IN" ] || { echo "!! key not found: $KEY_IN"; exit 1; }
+
 # No intermediate given: fall back to the one shipped in certs/ beside this
 # script. Forgetting it is the easy mistake — the chain then validates in a
 # browser and fails in Java, curl and older mobiles, so nothing obvious goes
 # wrong until a vendor integration does. The fallback is safe because the
 # verify gate below still has to pass: if the bundled intermediate did not
 # sign this leaf, the script stops rather than installing it.
+#
+# Unless the file already holds a chain. Many CAs email one PEM containing the
+# leaf and its intermediate, and the upload screen says to leave the
+# intermediate field empty for exactly that file. Adding the shipped
+# intermediate to it would duplicate a certificate at best, and at worst refuse
+# a perfectly good chain: the verify gate compares the shipped intermediate
+# against the leaf, so a bundle from a different generation of the CA would be
+# rejected for not matching a file nobody asked to use.
+LEAF_HAS_CHAIN=0
 if [ -z "$INTER" ]; then
-  BUNDLED="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs/RapidSSL_G5_TLS_RSA4096_SHA384_2022_CA1.crt"
-  if [ -f "$BUNDLED" ]; then
-    INTER="$BUNDLED"
-    echo ">> no intermediate given — using the one shipped with the release:"
-    echo "   $INTER"
+  CERTS_IN_LEAF="$(grep -c -- '-----BEGIN CERTIFICATE-----' "$LEAF" || true)"
+  if [ "${CERTS_IN_LEAF:-0}" -gt 1 ]; then
+    LEAF_HAS_CHAIN=1
+    echo ">> no intermediate given — this file already holds $CERTS_IN_LEAF certificates,"
+    echo "   so it is installed as the chain, as it is."
+  else
+    BUNDLED="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs/RapidSSL_G5_TLS_RSA4096_SHA384_2022_CA1.crt"
+    if [ -f "$BUNDLED" ]; then
+      INTER="$BUNDLED"
+      echo ">> no intermediate given — using the one shipped with the release:"
+      echo "   $INTER"
+    fi
   fi
 fi
-
-[ "$(id -u)" -eq 0 ] || { echo "!! run with sudo/root"; exit 1; }
-command -v openssl >/dev/null || { echo "!! openssl not found"; exit 1; }
-command -v nginx   >/dev/null || { echo "!! nginx not found";   exit 1; }
-[ -f "$LEAF" ]   || { echo "!! leaf cert not found: $LEAF"; exit 1; }
-[ -f "$KEY_IN" ] || { echo "!! key not found: $KEY_IN"; exit 1; }
 
 echo ">> validating the leaf certificate"
 openssl x509 -in "$LEAF" -noout -subject -dates
@@ -86,6 +102,9 @@ if [ -n "$INTER" ] && [ -f "$INTER" ]; then
     echo "   FORCE_CHAIN=1 — proceeding with a chain that does not validate."
   fi
   cat "$LEAF" "$INTER" > "$FULLCHAIN"
+elif [ "$LEAF_HAS_CHAIN" = 1 ]; then
+  echo ">> installing the supplied file as the chain ($CERTS_IN_LEAF certificates)"
+  cp "$LEAF" "$FULLCHAIN"
 else
   echo ">> NO intermediate supplied — installing the leaf ONLY."
   echo "   Re-run with the intermediate that came with the cert (a *.ca-bundle"
@@ -239,4 +258,6 @@ echo
 echo ">> done. HTTPS enabled for https://${DOMAIN}"
 echo "   Verify the full chain from a CLIENT machine with:"
 echo "     echo | openssl s_client -connect ${DOMAIN}:443 -servername ${DOMAIN} 2>/dev/null | grep 'Verify return code'"
-[ -z "$INTER" ] && echo "   (Remember to re-run with the intermediate for a complete chain.)"
+if [ -z "$INTER" ] && [ "$LEAF_HAS_CHAIN" = 0 ]; then
+  echo "   (Remember to re-run with the intermediate for a complete chain.)"
+fi

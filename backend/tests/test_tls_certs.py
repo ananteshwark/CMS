@@ -177,8 +177,15 @@ class TestStaging:
         monkeypatch.setattr(tls_certs, "STAGING", tmp_path / "stage")
         out = tls_certs.stage(read(pki / "good.crt"), read(pki / "good.key"),
                               read(pki / "g5.crt"))
-        assert "setup-https.sh" in out["apply_command"]
-        assert out["intermediate_path"] in out["apply_command"]
+        # The command has to be one that exists on the box. It names the script
+        # that runs as root and installs what was staged — not a path under
+        # /opt/cms/app, where deploy.sh installs no scripts at all.
+        assert out["apply_command"] == tls_certs.APPLY_COMMAND
+        assert "--certs-only" in out["apply_command"]
+        assert "/opt/cms/app/setup-https.sh" not in out["apply_command"]
+        # The paths are still reported, for the direct setup-https.sh route.
+        assert out["intermediate_path"].endswith("intermediate.crt")
+        assert tls_certs.staged()["key_path"] == out["key_path"]
 
     def test_staged_never_returns_key_material(self, pki, monkeypatch, tmp_path):
         monkeypatch.setattr(tls_certs, "STAGING", tmp_path / "stage")
@@ -235,7 +242,7 @@ class TestTheEndpoints:
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["problems"] == []
-        assert "setup-https.sh" in body["apply_command"]
+        assert body["apply_command"] == tls_certs.APPLY_COMMAND
         assert "PRIVATE KEY" not in r.text
 
     def test_a_mismatched_intermediate_is_refused(self, client, admin_headers, pki,

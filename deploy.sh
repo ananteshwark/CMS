@@ -24,6 +24,24 @@ STAMP="$(date +%Y-%m-%d-%H%M)"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
+# Runtime state that lives under backend/ but is no part of a release: the
+# virtualenv, secrets, uploaded documents, letterhead artwork, the database,
+# logs, and a TLS certificate staged from Settings → Certificates. `rsync
+# --delete` removes whatever the release does not carry, so each of these needs
+# an exclude. Leaving out `letterheads/` once put every business unit back on
+# plain paper; leaving out `tls_staging/` would delete an uploaded certificate
+# between the upload and the install step that is meant to pick it up.
+#
+# One list, used by both the deploy and the rollback below — they were two
+# copies of it, which is how one of them ends up a line behind the other.
+KEEP_RUNTIME=(
+  --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env'
+  --exclude '__pycache__/' --exclude '*.pyc'
+  --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/'
+  --exclude 'letterheads/' --exclude 'tls_staging/'
+  --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*'
+)
+
 echo ">> extracting $TARBALL"
 tar -xzf "$TARBALL" -C "$STAGE"
 SRC="$STAGE/cms-offline"
@@ -136,12 +154,7 @@ show_journal() {
 rollback() {
   echo "!! rolling back to ${OLD_COMMIT:-the previous release} ($APP.bak.$STAMP)"
   if [ -d "$APP.bak.$STAMP/backend" ]; then
-    rsync -a --delete \
-      --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env' \
-      --exclude '__pycache__/' --exclude '*.pyc' \
-      --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/' \
-  --exclude 'letterheads/' \
-      --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*' \
+    rsync -a --delete "${KEEP_RUNTIME[@]}" \
       "$APP.bak.$STAMP/backend/" "$APP/backend/"
   fi
   [ -d "$APP.bak.$STAMP/frontend/dist" ] && \
@@ -172,18 +185,9 @@ rollback() {
 }
 
 echo ">> copying backend + frontend/dist into place"
-# NEVER let --delete remove runtime state that isn't in the code bundle
-# (virtualenv, secrets, uploaded files, letterhead artwork, data, logs). This is
-# what took the service down once — excluding them makes the sync safe to
-# repeat. Letterheads default to backend/letterheads, so without that exclude
-# every deploy would quietly put all business units back on plain paper.
-rsync -a --delete \
-  --exclude 'venv/' --exclude '.venv/' --exclude '.env' --exclude '*.env' \
-  --exclude '__pycache__/' --exclude '*.pyc' \
-  --exclude 'manual_uploads/' --exclude 'attachments/' --exclude 'uploads/' \
-  --exclude 'letterheads/' \
-  --exclude 'data/' --exclude 'logs/' --exclude '*.log' --exclude '*.sqlite*' \
-  "$SRC/backend/" "$APP/backend/"
+# KEEP_RUNTIME (top of this file) is what stops --delete from taking runtime
+# state with it. Letting it do that is what took the service down once.
+rsync -a --delete "${KEEP_RUNTIME[@]}" "$SRC/backend/" "$APP/backend/"
 mkdir -p "$APP/frontend/dist"
 rsync -a --delete "$SRC/frontend/dist/" "$APP/frontend/dist/"
 # node_modules is only needed if you ever rebuild on the box; copy when shipped.
