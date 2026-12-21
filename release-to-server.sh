@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Build a release from this repository and deploy it to the air-gapped box.
+# Build a release from this repository and deploy it to the box.
 #
 # Run this ON A MACHINE WITH INTERNET that can reach the server over SSH — your
-# laptop or a jump host. Not on the server: it has no internet and no git
-# remote, which is the whole reason the tarball exists.
+# laptop or a jump host.
+#
+# This is the route for a box that cannot reach the repository, or for shipping
+# a release from one place rather than pulling it on each server. Where the box
+# *can* reach the repository — iksdc-078 can — update-from-repo.sh run on the
+# server itself is shorter and transfers nothing.
 #
 # Usage:  bash release-to-server.sh --box user@host [options]
 #
