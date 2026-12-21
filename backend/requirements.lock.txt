@@ -42,7 +42,7 @@ cffi==2.1.1
 charset-normalizer==3.5.1
 click==8.4.2
 cryptography==50.0.0
-dnspython==2.8.0
+dnspython==2.9.2
 docstring_parser==0.18.0
 email-validator==2.3.0
 et_xmlfile==2.0.0
@@ -77,7 +77,7 @@ pluggy==1.6.0
 proto-plus==1.28.2
 protobuf==5.29.6
 psycopg2-binary==2.9.12 ; platform_system != "Windows"
-pyasn1==0.6.4
+pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.0
 pydantic==2.13.4
@@ -85,7 +85,7 @@ pydantic_core==2.46.4
 Pygments==2.21.0
 PyJWT==2.15.1
 pyparsing==3.3.2
-pypdf==6.21.2
+pypdf==6.21.4
 pytesseract==0.3.13
 pytest==9.1.1
 python-dateutil==2.9.0.post0

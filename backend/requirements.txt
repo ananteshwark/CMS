@@ -18,7 +18,7 @@ rapidfuzz>=3.9
 openpyxl>=3.1
 # Floors raised to the fixed versions, not just the pins: a floor that still
 # admits a version with a known CVE says this project supports one.
-pypdf>=6.21.2
+pypdf>=6.21.4
 python-docx>=1.1
 Pillow>=13.0
 # OCR (optional at runtime; required for scanned PDFs/images):
