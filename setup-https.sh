@@ -27,6 +27,21 @@ LEAF="${1:?usage: sudo bash setup-https.sh <leaf.crt> <key> [intermediate.crt]}"
 KEY_IN="${2:?missing key argument}"
 INTER="${3:-}"
 
+# No intermediate given: fall back to the one shipped in certs/ beside this
+# script. Forgetting it is the easy mistake — the chain then validates in a
+# browser and fails in Java, curl and older mobiles, so nothing obvious goes
+# wrong until a vendor integration does. The fallback is safe because the
+# verify gate below still has to pass: if the bundled intermediate did not
+# sign this leaf, the script stops rather than installing it.
+if [ -z "$INTER" ]; then
+  BUNDLED="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/certs/RapidSSL_G5_TLS_RSA4096_SHA384_2022_CA1.crt"
+  if [ -f "$BUNDLED" ]; then
+    INTER="$BUNDLED"
+    echo ">> no intermediate given — using the one shipped with the release:"
+    echo "   $INTER"
+  fi
+fi
+
 [ "$(id -u)" -eq 0 ] || { echo "!! run with sudo/root"; exit 1; }
 command -v openssl >/dev/null || { echo "!! openssl not found"; exit 1; }
 command -v nginx   >/dev/null || { echo "!! nginx not found";   exit 1; }

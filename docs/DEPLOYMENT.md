@@ -280,9 +280,19 @@ RapidSSL/DigiCert `*.ikshealth.com` wildcard certificate. The
 install; copy it plus the three cert files to the box and run:
 
 ```bash
-# leaf cert, private key, and the intermediate CA (RapidSSL TLS RSA CA G1)
-sudo bash setup-https.sh star_ikshealth_com.crt ikspk.txt RapidSSLTLSRSACAG1.crt
+# leaf cert and private key; the intermediate is optional because the release
+# ships the current one in certs/ and setup-https.sh falls back to it.
+sudo bash setup-https.sh wildcard_ikshealth_com.crt wildcard_ikshealth_com.key
+
+# Pass one explicitly when the leaf was issued under a different intermediate:
+sudo bash setup-https.sh <leaf>.crt <key> <intermediate>.crt
 ```
+
+The release carries `certs/RapidSSL_G5_TLS_RSA4096_SHA384_2022_CA1.crt`, the
+intermediate that signs the current `*.ikshealth.com` wildcard. It is public and
+valid until 2032, and the box cannot download it, so it travels with the code.
+The **leaf and the key do not** — they expire every few months and the key must
+never be in a repository or a tarball. Copy those two to the box yourself.
 
 It decrypts the key (prompting for the passphrase — which never leaves the box),
 builds the full chain, verifies the key matches the certificate, writes the

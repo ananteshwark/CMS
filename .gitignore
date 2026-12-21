@@ -34,3 +34,19 @@ cms-offline-*
 # schedule, and a vendored copy in git goes stale silently.
 backend/app/addin_static/office.js
 backend/app/addin_static/office-js-LICENSE.md
+
+# TLS private keys and the bundles that carry them. Never committed: a key in
+# git is a key in every clone, every release tarball and every backup of the
+# repository, and rotating it does not remove it from the history.
+#
+# The leaf certificate is public but also not tracked — it expires every few
+# months, so a committed copy is stale for most of its life. The leaf and its
+# key travel out of band, straight to the box. Only the public intermediate
+# under certs/ is tracked; see certs/README.md.
+*.key
+*.pem
+*.pfx
+*.p12
+*.jks
+# ...except the intermediate CA bundle shipped for the air-gapped install.
+!certs/*.crt
