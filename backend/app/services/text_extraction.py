@@ -14,6 +14,8 @@ boxes is a flag that silently fails to place.
 import logging
 from pathlib import Path
 
+from .table_layout import render_ocr_block, render_table, tables_from_layout
+
 log = logging.getLogger(__name__)
 
 # Under this many characters, a PDF page is assumed to be scanned and OCR is tried
@@ -69,9 +71,22 @@ def _ocr_page(image) -> tuple[str, dict]:
         ) from exc
 
     words: list[dict] = []
-    lines: list[str] = []
-    current: list[str] = []
+    # Lines are kept as their words, not as joined strings: the word boxes are
+    # what make a scanned table recoverable at all, and joining first throws
+    # away the gaps that mark the column boundaries. Grouped by Tesseract's
+    # block, which is its own idea of a layout region — usually one per table.
+    blocks: list[tuple[int, list[list[dict]]]] = []
+    current: list[dict] = []
     key = None
+
+    def _flush_line(block_num: int) -> None:
+        if not current:
+            return
+        if not blocks or blocks[-1][0] != block_num:
+            blocks.append((block_num, []))
+        blocks[-1][1].append(list(current))
+        current.clear()
+
     for i in range(len(data.get("text") or [])):
         raw = (data["text"][i] or "").strip()
         try:
@@ -84,34 +99,60 @@ def _ocr_page(image) -> tuple[str, dict]:
         here = (data.get("block_num", [0] * (i + 1))[i],
                 data.get("par_num", [0] * (i + 1))[i],
                 data.get("line_num", [0] * (i + 1))[i])
-        if key is not None and here != key and current:
-            lines.append(" ".join(current))
-            current = []
+        if key is not None and here != key:
+            _flush_line(key[0])
         key = here
         if not raw or conf < _MIN_WORD_CONF:
             continue
-        current.append(raw)
-        words.append({
+        word = {
             "t": raw,
             "x": int(data["left"][i]), "y": int(data["top"][i]),
             "w": int(data["width"][i]), "h": int(data["height"][i]),
-        })
-    if current:
-        lines.append(" ".join(current))
+        }
+        current.append(word)
+        words.append(word)
+    if key is not None:
+        _flush_line(key[0])
 
     size = getattr(image, "size", None) or (0, 0)
-    return "\n".join(lines), {"w": int(size[0]), "h": int(size[1]), "words": words}
+    page_width = int(size[0]) or (max((w["x"] + w["w"]) for w in words) if words else 0)
+
+    parts = [render_ocr_block(lines, page_width) for _block_num, lines in blocks]
+    return "\n".join(p for p in parts if p), {"w": int(size[0]), "h": int(size[1]), "words": words}
 
 
 def _ocr_image(image) -> str:
     return _ocr_page(image)[0]
 
 
+def _pdf_page_text(page) -> str:
+    """One page's text, with its tables put back together.
+
+    A PDF has no tables — only glyphs at coordinates — so the columns have to be
+    recovered from where the text sits. `extraction_mode="layout"` reproduces
+    that spacing on a fixed-width grid, which is what makes the column
+    boundaries findable; `table_layout` then turns them into rows. Without this
+    a rate card arrives as an unpunctuated run of words and nothing can tell
+    which figure belongs to which service.
+
+    Falls back to the default mode: layout mode is more work and can fail on an
+    unusual page, and plain text is much better than no text.
+    """
+    try:
+        laid_out = page.extract_text(extraction_mode="layout") or ""
+    except Exception:  # unusual content stream, pypdf version without the mode
+        log.debug("Layout extraction failed for a page; using plain text", exc_info=True)
+        return page.extract_text() or ""
+    if not laid_out.strip():
+        return page.extract_text() or ""
+    return tables_from_layout(laid_out)
+
+
 def _extract_pdf(path: Path) -> tuple[str, dict | None]:
     from pypdf import PdfReader
 
     reader = PdfReader(str(path))
-    pages = [(page.extract_text() or "") for page in reader.pages]
+    pages = [_pdf_page_text(page) for page in reader.pages]
     text = "\n".join(pages)
 
     # Enough of a digital text layer -> use it directly. No layout is recorded:
@@ -168,14 +209,71 @@ def _extract_pdf(path: Path) -> tuple[str, dict | None]:
     return ocr_text, {"dpi": OCR_DPI, "pages": ocr_pages}
 
 
+def _docx_table_rows(table) -> list[list[str]]:
+    """A table's cells, with horizontally merged cells written once.
+
+    python-docx returns the same cell object for every column a merge spans, so
+    reading `row.cells` straight out repeats a merged heading across the row and
+    invents columns that are not there.
+    """
+    rows: list[list[str]] = []
+    for row in table.rows:
+        cells, seen = [], None
+        for cell in row.cells:
+            if cell._tc is seen:
+                continue
+            seen = cell._tc
+            # A cell can hold its own paragraphs (and tables); join its text on
+            # spaces so one cell stays one cell.
+            cells.append(" ".join(p.text.strip() for p in cell.paragraphs if p.text.strip()))
+        rows.append(cells)
+    return rows
+
+
+def _docx_heading_prefix(paragraph) -> str:
+    """Markdown heading marks for a Word heading, or "" for body text.
+
+    Heading level is the structure a contract actually carries — "3. Service
+    levels" owns everything under it until the next heading — and keeping it
+    marked is what lets a reader (and the extractor) tell a section title from
+    the sentence before it.
+    """
+    style = getattr(getattr(paragraph, "style", None), "name", "") or ""
+    if not style.lower().startswith("heading"):
+        return ""
+    try:
+        level = int(style.split()[-1])
+    except (ValueError, IndexError):
+        level = 1
+    return "#" * max(1, min(level, 6)) + " "
+
+
 def _extract_docx(path: Path) -> str:
+    """DOCX text in document order, with tables kept where they appear.
+
+    Previously this read every paragraph and then appended every table, so a
+    rate card in section 1 came out below the signature block with nothing to
+    say which section it belonged to. Word stores paragraphs and tables as
+    siblings in one body, so walking that body in order is what puts each table
+    back under its own heading.
+    """
     import docx
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
 
     document = docx.Document(str(path))
-    parts = [p.text for p in document.paragraphs]
-    for table in document.tables:
-        for row in table.rows:
-            parts.append(" | ".join(cell.text for cell in row.cells))
+    parts: list[str] = []
+    for child in document.element.body.iterchildren():
+        tag = child.tag.split("}")[-1]
+        if tag == "p":
+            paragraph = Paragraph(child, document)
+            text = paragraph.text.strip()
+            if text:
+                parts.append(_docx_heading_prefix(paragraph) + text)
+        elif tag == "tbl":
+            rendered = render_table(_docx_table_rows(Table(child, document)))
+            if rendered:
+                parts.append(rendered)
     return "\n".join(parts)
 
 
@@ -187,6 +285,23 @@ def _extract_image(path: Path) -> tuple[str, dict | None]:
     if not layout["words"]:
         return text, None
     return text, {"dpi": OCR_DPI, "pages": [layout]}
+
+
+#: Formats this module can read. Exported because callers need to answer "can
+#: this document be read at all" *before* trying — the document preview words
+#: its empty state differently for a format that has no text yet and one that
+#: can never have any. Kept beside the dispatcher below so the two cannot drift.
+#:
+#: Note the absence of .doc, the legacy binary Word format: nothing here parses
+#: it, and nothing available offline does. It is accepted as an attachment and
+#: as a manually uploaded document, so it can reach the register — and when it
+#: does, there is no text and the reader needs to be told that rather than shown
+#: an empty box.
+EXTRACTABLE_EXTS = frozenset({".pdf", ".docx", ".jpg", ".jpeg", ".png"})
+
+#: Of those, the ones a browser renders itself, so the viewer shows the real
+#: document rather than its text.
+BROWSER_RENDERABLE_EXTS = frozenset({".pdf", ".jpg", ".jpeg", ".png"})
 
 
 def extract_text_with_layout(path: str | Path) -> tuple[str, dict | None]:

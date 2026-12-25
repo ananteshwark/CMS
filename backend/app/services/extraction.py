@@ -12,6 +12,9 @@ from .extraction_common import (  # noqa: F401  (ExtractionError re-exported for
     ExtractionError,
     JSON_FORMAT_INSTRUCTION,
     build_extraction_prompt,
+    build_schema,
+    clean_custom_fields,
+    custom_field_guidance,
 )
 
 log = logging.getLogger(__name__)
@@ -71,7 +74,11 @@ def _resolve_config(secondary: bool = False):
         from .internal_entities import prompt_guidance
         org_entities = prompt_guidance(db, get_setting(db, "organization_entities"))
         classification = _classification_guidance(db, get_setting)
-        return provider, api_key, model, base_url, org_entities, classification
+        # Custom fields are defined at runtime, so both the prompt and the
+        # structured-output schema have to be built per call.
+        from .extraction_common import active_custom_fields
+        custom = active_custom_fields(db)
+        return provider, api_key, model, base_url, org_entities, classification, custom
     finally:
         db.close()
 
@@ -108,12 +115,21 @@ def extract_contract_data(document_text: str, prompt_template: str, use_secondar
     Returns {"data": {...}, "confidence": {...}, "model": "..."}.
     Raises ExtractionError on failure.
     """
-    provider, api_key, model, base_url, org_entities, classification = _resolve_config(use_secondary)
+    (provider, api_key, model, base_url, org_entities, classification,
+     custom_fields) = _resolve_config(use_secondary)
     prompt = build_extraction_prompt(prompt_template, document_text, org_entities)
     prompt += JSON_FORMAT_INSTRUCTION + classification
-    log.info("Extracting with %s provider=%s model=%s",
-             "secondary" if use_secondary else "primary", provider, model)
+    prompt += custom_field_guidance(custom_fields)
+    schema = build_schema(custom_fields)
+    log.info("Extracting with %s provider=%s model=%s custom_fields=%d",
+             "secondary" if use_secondary else "primary", provider, model, len(custom_fields))
     backend = _backend(provider)
     if provider == "custom":
-        return backend(prompt, model, api_key, base_url)
-    return backend(prompt, model, api_key)
+        result = backend(prompt, model, api_key, base_url, schema=schema)
+    else:
+        result = backend(prompt, model, api_key, schema=schema)
+    # Whatever the provider returned for the custom fields, only defined keys
+    # with a usable value reach the contract.
+    result["data"]["custom_fields"] = clean_custom_fields(
+        (result.get("data") or {}).get("custom_fields"), custom_fields)
+    return result

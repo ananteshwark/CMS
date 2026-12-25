@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
+from ..services import record_access
 from ..models import (
     Contract,
     ContractStatus,
@@ -127,12 +128,12 @@ def delete_payment(payment_id: int, db: Session = Depends(get_db), user: User = 
 
 
 @router.get("/summary")
-def spend_summary(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def spend_summary(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Portfolio spend: spend-under-management (total value of active contracts),
     scheduled/invoiced/paid/outstanding from the payment schedule, and negotiated
     savings. Amounts are grouped by currency (no FX conversion offline)."""
     active = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None))
         .all()
     )

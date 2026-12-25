@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 class TestWorkload:
     def _make_validator(self, client, admin_headers, email):
         return client.post("/api/auth/users", headers=admin_headers,
-                           json={"email": email, "name": "WL User", "password": "password123",
+                           json={"email": email, "name": "WL User", "password": "quillcaper7731",
                                  "role": "VALIDATOR"}).json()["id"]
 
     def test_groups_pending_by_assignee_with_stale(self, client, admin_headers):

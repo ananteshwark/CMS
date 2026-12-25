@@ -36,7 +36,7 @@ export async function loadDirectory() {
 }
 
 export default function MentionInput({
-  value, onChange, onSubmit, placeholder, disabled, rows = 0, className = '',
+  value, onChange, onSubmit, placeholder, disabled, rows = 0, className = '', id,
 }) {
   const [users, setUsers] = useState([])
   const [open, setOpen] = useState(false)
@@ -105,6 +105,7 @@ export default function MentionInput({
   return (
     <div className="mention-wrap">
       <Field
+        id={id}
         ref={inputRef}
         className={className}
         rows={rows || undefined}

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ..audit import log_action
 from ..auth import require_admin, require_super_admin
 from ..database import get_db
+from ..services import mfa
 from ..models import (
     Contract,
     ContractAttachment,
@@ -96,6 +97,12 @@ def restore(payload: RetentionAction, db: Session = Depends(get_db), user: User 
 def purge(payload: RetentionAction, db: Session = Depends(get_db), user: User = Depends(require_super_admin)):
     """Permanently delete a soft-deleted record and its dependent rows. Guarded
     so a vendor/department still referenced by a live contract cannot be purged."""
+    # Irreversible, and reachable from a session that may have been left open
+    # hours ago — so the second factor is asked for again at this moment.
+    try:
+        mfa.require_step_up(db, user, payload.mfa_code, "permanently deleting this record")
+    except mfa.MfaError as exc:
+        raise HTTPException(401, str(exc))
     et, eid = payload.entity_type, payload.id
     row = _get_deleted(db, et, eid)
 

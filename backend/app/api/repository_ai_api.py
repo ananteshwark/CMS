@@ -9,6 +9,7 @@ from ..audit import log_action
 from ..auth import require_admin, require_validator, require_viewer
 from ..database import get_db
 from ..models import Contract, ContractStatus, User
+from ..services import record_access
 
 router = APIRouter(prefix="/repo-ai", tags=["repo-ai"])
 
@@ -59,21 +60,29 @@ def reindex(summarize: bool = True, limit: int = 500, db: Session = Depends(get_
 
 
 @router.get("/index-status")
-def index_status(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def index_status(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Whether the search index is current — surfaced so a stale index after a
     provider change is visible instead of quietly returning nothing."""
     from ..services.contract_ai import stale_index_query
     from ..services.embeddings import active_provider, embedding_version
-    total = _validated(db).count()
+    total = _validated(db, user).count()
     stale = stale_index_query(db).filter(Contract.status == ContractStatus.VALIDATED).count()
     return {"provider": active_provider(db), "embedding_version": embedding_version(db),
             "total": total, "indexed": total - stale, "stale": stale}
 
 
-def _validated(db: Session):
-    return (
+def _validated(db: Session, user):
+    """Validated contracts this user may read.
+
+    Every candidate set in this router comes from here, which is the point:
+    retrieval feeds a model that quotes the text back, so a contract the reader
+    may not open must never reach the context window. `user` is positional and
+    required so a new query cannot quietly skip the filter.
+    """
+    return record_access.apply_visibility(
         db.query(Contract)
-        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None))
+        .filter(Contract.status == ContractStatus.VALIDATED, Contract.deleted_at.is_(None)),
+        db, user,
     )
 
 
@@ -93,7 +102,7 @@ _KEYWORD_FIELDS = ("extracted_text", "ai_summary", "contract_service",
                    "signing_entity", "po_number", "vendor_name_raw")
 
 
-def _keyword_ids(db: Session, query: str, cap: int = 60) -> list[int]:
+def _keyword_ids(db: Session, user, query: str, cap: int = 60) -> list[int]:
     """Contracts matching the query's significant terms, best match first.
 
     Matching the whole query as one substring only ever works for single-word
@@ -122,7 +131,7 @@ def _keyword_ids(db: Session, query: str, cap: int = 60) -> list[int]:
         like = f"%{t}%"
         clauses.extend([getattr(Contract, f).ilike(like) for f in _KEYWORD_FIELDS])
     # Over-fetch so the ranking has something to choose between, then cut to cap.
-    rows = (_validated(db)
+    rows = (_validated(db, user)
             .filter(or_(*clauses))
             .order_by(Contract.sr_no.desc())
             .limit(cap * 3)
@@ -139,7 +148,7 @@ def _keyword_ids(db: Session, query: str, cap: int = 60) -> list[int]:
     return [sr for _, _, sr in scored[:cap]]
 
 
-def _names_specific_contract(db: Session, query: str, max_docs: int = 3) -> bool:
+def _names_specific_contract(db: Session, user, query: str, max_docs: int = 3) -> bool:
     """Whether the question names a particular contract by identifier.
 
     Finding a contract someone asked for by reference is evidence in its own
@@ -164,7 +173,7 @@ def _names_specific_contract(db: Session, query: str, max_docs: int = 3) -> bool
             candidates.append(low)
     for t in candidates[:8]:
         like = f"%{t}%"
-        n = (_validated(db)
+        n = (_validated(db, user)
              .filter(or_(*[getattr(Contract, f).ilike(like) for f in _KEYWORD_FIELDS]))
              .limit(max_docs + 1).count())
         if 1 <= n <= max_docs:
@@ -174,7 +183,7 @@ def _names_specific_contract(db: Session, query: str, max_docs: int = 3) -> bool
 
 @router.get("/search")
 def semantic_search(q: str, limit: int = 10, db: Session = Depends(get_db),
-                    _: User = Depends(require_viewer)):
+                    user: User = Depends(require_viewer)):
     """Hybrid keyword + vector search over validated contracts (G3). The two
     rankings are fused by reciprocal rank, so an exact identifier and a
     paraphrase both surface without one signal's scale swamping the other."""
@@ -182,9 +191,9 @@ def semantic_search(q: str, limit: int = 10, db: Session = Depends(get_db),
     query = (q or "").strip()
     if not query:
         return {"results": []}
-    indexed = _validated(db).filter(Contract.embedding.isnot(None)).all()
+    indexed = _validated(db, user).filter(Contract.embedding.isnot(None)).all()
     hits = hybrid_search(db, query, limit=limit, candidates=indexed,
-                         keyword_ids=_keyword_ids(db, query))
+                         keyword_ids=_keyword_ids(db, user, query))
     results = [{
         "sr_no": h["contract"].sr_no, "score": h["score"],
         "vector_score": h.get("vector_score"), "keyword_hit": h.get("keyword_hit", False),
@@ -211,9 +220,9 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
     question = (payload.question or "").strip()
     if not question:
         raise HTTPException(400, "Ask a question")
-    indexed = _validated(db).filter(Contract.embedding.isnot(None)).all()
+    indexed = _validated(db, user).filter(Contract.embedding.isnot(None)).all()
     hits = hybrid_search(db, question, limit=min(payload.limit, 10), candidates=indexed,
-                         keyword_ids=_keyword_ids(db, question))
+                         keyword_ids=_keyword_ids(db, user, question))
     citations = [{
         "sr_no": h["contract"].sr_no, "score": h["score"],
         "vendor_name": h["contract"].counterparty_name,
@@ -235,7 +244,7 @@ def ask_contracts(payload: AskRequest, db: Session = Depends(get_db),
     from ..services.ai_audit import record, should_abstain
     vec_scores = [h.get("vector_score") or 0.0 for h in hits]
     if should_abstain(vec_scores, query=question,
-                      keyword_hit=_names_specific_contract(db, question)):
+                      keyword_hit=_names_specific_contract(db, user, question)):
         return {"answer": "Nothing in the repository looks close enough to this question "
                           "to answer from. Try different wording, or check that the "
                           "relevant contracts are indexed.",
@@ -293,6 +302,7 @@ def ask_one_contract(sr_no: int, payload: ContractAsk, db: Session = Depends(get
     c = db.get(Contract, sr_no)
     if c is None or c.deleted_at is not None:
         raise HTTPException(404, "Contract not found")
+    record_access.assert_can_view(db, user, c)
     question = (payload.question or "").strip()
     if not question:
         raise HTTPException(400, "Ask a question")
@@ -351,7 +361,7 @@ _COMPARE_FIELDS = {
 
 @router.post("/compare")
 def compare_contracts(payload: CompareRequest, db: Session = Depends(get_db),
-                      _: User = Depends(require_viewer)):
+                      user: User = Depends(require_viewer)):
     """Compare several contracts side by side on chosen attributes (G5).
 
     Structured attributes come straight off the record. Free-text attributes
@@ -360,8 +370,10 @@ def compare_contracts(payload: CompareRequest, db: Session = Depends(get_db),
     """
     if not payload.sr_nos:
         raise HTTPException(400, "Give at least one contract number")
+    # Scoped, not asserted: comparing a mixed list should return the readable
+    # rows rather than refuse the whole request and confirm the rest exist.
     rows = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.sr_no.in_(payload.sr_nos[:20]), Contract.deleted_at.is_(None))
         .all()
     )

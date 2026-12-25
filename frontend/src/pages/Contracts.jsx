@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import { useAuth } from '../auth'
 import MultiSelect from '../components/MultiSelect'
 import { TableSkeleton } from '../components/Skeleton'
@@ -11,6 +12,7 @@ import { clearPersisted } from '../usePersistedState'
 const STORAGE_KEY = 'cms_filters_contracts'
 
 export default function Contracts() {
+  const { t, fmt } = useI18n()
   const { canValidate, canAuthor, isSuperAdmin } = useAuth()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -82,10 +84,13 @@ export default function Contracts() {
 
   // Columns: [label, sortKey]. A null sortKey means the column isn't sortable.
   const COLUMNS = [
-    ['#', 'sr_no'], ['Counterparty', 'vendor'], ['Service', 'service'], ['Type', 'type'],
-    ['Business Unit', 'location'], ['Tags', null], ['Department', 'department'], ['PO', 'po'],
-    ['Start', 'start'], ['End', 'end'], ['Value', 'value'], ['Status', 'status'],
-    ['Lifecycle', 'lifecycle'], ['Risk', null], ['', null],
+    ['#', 'sr_no'], [t('contracts.colCounterparty'), 'vendor'], [t('contracts.colService'), 'service'],
+    [t('contracts.colType'), 'type'], [t('contracts.colBusinessUnit'), 'location'],
+    [t('contracts.colTags'), null], [t('contracts.colDepartment'), 'department'], [t('contracts.colPo'), 'po'],
+    [t('contracts.colStart'), 'start'], [t('contracts.colEnd'), 'end'], [t('contracts.colValue'), 'value'],
+    [t('contracts.colStatus'), 'status'], [t('contracts.colLifecycle'), 'lifecycle'],
+    [t('contracts.colRisk'), null], [t('contracts.colDocument'), null], [t('contracts.colValidatedBy'), null],
+    ['', null],
   ]
   function toggleSort(key) {
     if (!key) return
@@ -232,72 +237,80 @@ export default function Contracts() {
 
   return (
     <div>
-      <h2>Contracts</h2>
+      <h2>{t('contracts.title')}</h2>
       <div className="toolbar">
-        <span className="hint" style={{ fontWeight: 600 }}>Saved views:</span>
-        {savedFilters.length === 0 && <span className="hint">none yet</span>}
+        <span className="hint" style={{ fontWeight: 600 }}>{t('contracts.savedViews')}</span>
+        {savedFilters.length === 0 && <span className="hint">{t('contracts.noSavedViews')}</span>}
         {savedFilters.map((f) => (
           <span key={f.id} className="saved-view">
             <button className="secondary" style={{ borderRadius: '10px 0 0 10px' }} onClick={() => applyParams(f.params)}>{f.name}</button>
-            <button className="secondary" style={{ borderRadius: '0 10px 10px 0', padding: '7px 8px' }} title="Delete saved view" onClick={() => deleteSavedView(f.id)}>×</button>
+            <button className="secondary" style={{ borderRadius: '0 10px 10px 0', padding: '7px 8px' }}
+              title={t('contracts.deleteSavedView')} aria-label={t('contracts.deleteSavedView')}
+              onClick={() => deleteSavedView(f.id)}>×</button>
           </span>
         ))}
         <span className="spacer" />
-        <button className="secondary" disabled={!hasActiveFilter} onClick={clearFilters}>Clear filters</button>
-        <button className="secondary" disabled={!hasActiveFilter} onClick={saveCurrentView}>Save current view</button>
+        <button className="secondary" disabled={!hasActiveFilter} onClick={clearFilters}>{t('contracts.clearFilters')}</button>
+        <button className="secondary" disabled={!hasActiveFilter} onClick={saveCurrentView}>{t('contracts.saveCurrentView')}</button>
       </div>
       <div className="toolbar">
-        <MultiSelect allLabel="All statuses" value={status} onChange={setStatus}
-          options={['PENDING_VALIDATION', 'VALIDATED', 'REJECTED', 'ARCHIVED']} />
-        <MultiSelect allLabel="All lifecycles" value={lifecycle} onChange={setLifecycle}
-          options={['ACTIVE', 'EXPIRED', 'RENEWED', 'TERMINATED']} />
-        <MultiSelect allLabel="All departments" value={deptId} onChange={setDeptId}
+        {/* The status and lifecycle values are the server's own enum names.
+            The option a person reads is translated; the value sent back is
+            not, because the filter has to keep meaning the same thing. */}
+        <MultiSelect allLabel={t('contracts.allStatuses')} noun={t('contracts.statuses')} value={status} onChange={setStatus}
+          options={['PENDING_VALIDATION', 'VALIDATED', 'REJECTED', 'ARCHIVED']
+            .map((v) => ({ value: v, label: t(`status.${v}`) }))} />
+        <MultiSelect allLabel={t('contracts.allLifecycles')} noun={t('contracts.lifecycles')} value={lifecycle} onChange={setLifecycle}
+          options={['ACTIVE', 'EXPIRED', 'RENEWED', 'TERMINATED']
+            .map((v) => ({ value: v, label: t(`lifecycle.${v}`) }))} />
+        <MultiSelect allLabel={t('contracts.allDepartments')} noun={t('contracts.departments')} value={deptId} onChange={setDeptId}
           options={departments.map((d) => ({ value: String(d.id), label: d.name }))} />
-        <MultiSelect allLabel="All types" value={ctype} onChange={setCtype} options={types} />
-        <MultiSelect allLabel="All signing entities" value={entity} onChange={setEntity} options={entities} />
-        <MultiSelect allLabel="All tags" value={tagId} onChange={setTagId}
-          options={tags.map((t) => ({ value: String(t.id), label: t.name }))} />
-        <select value={phi} onChange={(e) => setPhi(e.target.value)} title="Filter by PHI shared">
-          <option value="">PHI: any</option>
-          <option value="true">PHI: Yes</option>
-          <option value="false">PHI: No</option>
+        <MultiSelect allLabel={t('contracts.allTypes')} noun={t('contracts.types')} value={ctype} onChange={setCtype} options={types} />
+        <MultiSelect allLabel={t('contracts.allEntities')} noun={t('contracts.entities')} value={entity} onChange={setEntity} options={entities} />
+        <MultiSelect allLabel={t('contracts.allTags')} noun={t('contracts.tags')} value={tagId} onChange={setTagId}
+          options={tags.map((tag) => ({ value: String(tag.id), label: tag.name }))} />
+        <select aria-label={t('contracts.phiAny')} value={phi} onChange={(e) => setPhi(e.target.value)} title={t('contracts.phiTitle')}>
+          <option value="">{t('contracts.phiAny')}</option>
+          <option value="true">{t('contracts.phiYes')}</option>
+          <option value="false">{t('contracts.phiNo')}</option>
         </select>
-        <MultiSelect allLabel="Any risk" value={riskLevel} onChange={setRiskLevel}
-          options={[{ value: 'high', label: 'High risk' }, { value: 'medium', label: 'Medium risk' }, { value: 'low', label: 'Low risk' }]} />
-        <select value={hold} onChange={(e) => setHold(e.target.value)} title="Filter by legal hold">
-          <option value="">Hold: any</option>
-          <option value="true">On legal hold</option>
-          <option value="false">Not held</option>
+        <MultiSelect allLabel={t('contracts.anyRisk')} noun={t('contracts.risks')} value={riskLevel} onChange={setRiskLevel}
+          options={[{ value: 'high', label: t('contracts.riskHigh') }, { value: 'medium', label: t('contracts.riskMedium') }, { value: 'low', label: t('contracts.riskLow') }]} />
+        <select aria-label={t('contracts.holdAny')} value={hold} onChange={(e) => setHold(e.target.value)} title={t('contracts.holdTitle')}>
+          <option value="">{t('contracts.holdAny')}</option>
+          <option value="true">{t('contracts.holdOn')}</option>
+          <option value="false">{t('contracts.holdOff')}</option>
         </select>
-        <input placeholder="Search vendor / PO / service…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input placeholder={t('contracts.searchPlaceholder')} aria-label={t('contracts.searchPlaceholder')}
+          value={q} onChange={(e) => setQ(e.target.value)} />
         <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400, whiteSpace: 'nowrap' }}>
-          <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> in document text
+          <input type="checkbox" style={{ width: 'auto' }} checked={inText} onChange={(e) => setInText(e.target.checked)} /> {t('contracts.inDocumentText')}
         </label>
         {expiringDays && (
-          <span className="tag-chip" style={{ cursor: 'pointer' }} title="Clear expiry filter"
+          <button type="button" className="as-button tag-chip" title={t('contracts.clearExpiry')}
             onClick={() => setExpiringDays('')}>
-            Expiring ≤ {expiringDays} days ✕
-          </span>
+            {t('contracts.expiringChip', { days: expiringDays })}
+          </button>
         )}
-        <span className="hint">{data.total} contract(s)</span>
+        <span className="hint">{t('contracts.totalCount', { count: data.total })}</span>
         <span className="spacer" />
-        <button className="secondary" title="Export current view (respects filters + sort) as Excel" onClick={() => {
+        <button className="secondary" title={t('contracts.exportXlsxTitle')} onClick={() => {
           const p = buildParams(); p.set('sort', sort); p.set('order', order)
           api.download(`/contracts/export?${p}`, 'contracts_export.xlsx')
-        }}>Export XLSX</button>
-        <button className="secondary" title="Export current view as CSV" onClick={() => {
+        }}>{t('contracts.exportXlsx')}</button>
+        <button className="secondary" title={t('contracts.exportCsvTitle')} onClick={() => {
           const p = buildParams(); p.set('sort', sort); p.set('order', order); p.set('fmt', 'csv')
           api.download(`/contracts/export?${p}`, 'contracts_export.csv')
-        }}>CSV</button>
-        <button className="secondary" title="Download expirations as an iCalendar file" onClick={() => {
+        }}>{t('contracts.exportCsv')}</button>
+        <button className="secondary" title={t('contracts.calendarTitle')} onClick={() => {
           api.download(`/contracts/calendar.ics?${buildParams()}`, 'contract_expirations.ics')
-        }}>Calendar</button>
-        {canValidate && <Link className="btn secondary" to="/contracts/import">Import</Link>}
+        }}>{t('contracts.calendar')}</button>
+        {canValidate && <Link className="btn secondary" to="/contracts/import">{t('contracts.import')}</Link>}
         {canValidate && (
-          <button onClick={() => setStarting({ title: 'New contract', context: {} })}>+ New contract</button>
+          <button onClick={() => setStarting({ title: t('contracts.newContract'), context: {} })}>+ {t('contracts.newContract')}</button>
         )}
         {/* Recording an already-signed contract is not authoring, so it keeps its own form. */}
-        {canValidate && <Link className="btn secondary" to="/contracts/new" title="Record an already-signed contract straight into the register">Record signed contract</Link>}
+        {canValidate && <Link className="btn secondary" to="/contracts/new" title={t('contracts.recordSignedTitle')}>{t('contracts.recordSigned')}</Link>}
       </div>
       {error && <div className="error">{error}</div>}
       <table className="grid">
@@ -307,7 +320,7 @@ export default function Contracts() {
               <th key={i}
                   onClick={() => toggleSort(key)}
                   className={key ? 'sortable' : undefined}
-                  title={key ? 'Click to sort' : undefined}
+                  title={key ? t('contracts.clickToSort') : undefined}
                   aria-sort={key && sort === key ? (order === 'asc' ? 'ascending' : 'descending') : (key ? 'none' : undefined)}
                   style={key ? { cursor: 'pointer', whiteSpace: 'nowrap' } : undefined}>
                 {label}{key && sort === key ? (order === 'asc' ? ' ▲' : ' ▼') : ''}
@@ -315,7 +328,7 @@ export default function Contracts() {
             ))}
           </tr>
         </thead>
-        {loading && data.items.length === 0 && <TableSkeleton rows={10} cols={14} />}
+        {loading && data.items.length === 0 && <TableSkeleton rows={10} cols={16} />}
         <tbody>
           {data.items.map((c) => (
             <tr key={c.sr_no}>
@@ -326,8 +339,8 @@ export default function Contracts() {
               <td>{c.location || '—'}</td>
               <td>
                 {(c.tags && c.tags.length)
-                  ? c.tags.map((t) => (
-                      <span key={t.id} className="tag-chip" style={t.color ? { borderColor: t.color, color: t.color } : undefined}>{t.name}</span>
+                  ? c.tags.map((tag) => (
+                      <span key={tag.id} className="tag-chip" style={tag.color ? { borderColor: tag.color, color: tag.color } : undefined}>{tag.name}</span>
                     ))
                   : '—'}
               </td>
@@ -335,21 +348,28 @@ export default function Contracts() {
               <td>{c.po_number || '—'}</td>
               <td>{c.start_date}</td>
               <td>{c.end_date}</td>
-              <td>{c.contract_value != null ? c.contract_value.toLocaleString('en-IN') : '—'}</td>
-              <td><span className={`badge ${c.status}`}>{c.status}</span></td>
-              <td><span className={`badge ${c.lifecycle_status}`}>{c.lifecycle_status}</span></td>
+              <td>{c.contract_value != null ? fmt.number(c.contract_value) : '—'}</td>
+              <td><span className={`badge ${c.status}`}>{t(`status.${c.status}`)}</span></td>
+              <td><span className={`badge ${c.lifecycle_status}`}>{t(`lifecycle.${c.lifecycle_status}`)}</span></td>
               <td style={{ whiteSpace: 'nowrap' }}>
                 {c.risk_level
                   ? <span className={`badge ${c.risk_level === 'high' ? 'REJECTED' : c.risk_level === 'medium' ? 'warn' : 'VALIDATED'}`}
-                          title={`Playbook risk score ${c.risk_score}`}>{c.risk_level}</span>
+                          title={t('contracts.riskScoreTitle', { score: c.risk_score })}>{t(`risk.${c.risk_level}`)}</span>
                   : <span className="hint">—</span>}
-                {c.legal_hold && <span className="badge REJECTED" title="Under legal hold" style={{ marginLeft: 4 }}>🔒</span>}
+                {c.legal_hold && <span className="badge REJECTED" title={t('contracts.underLegalHold')} style={{ marginLeft: 4 }}>🔒</span>}
               </td>
+              {/* The source document's own file name — how people refer to a
+                  contract before it has a vendor and a number. Truncated in the
+                  cell, full name on hover. */}
+              <td className="filename-cell" title={c.document_filename || undefined}>
+                {c.document_filename || <span className="hint">—</span>}
+              </td>
+              <td>{c.validated_by_name || <span className="hint">—</span>}</td>
               <td>
                 <div className="toolbar" style={{ margin: 0 }}>
-                  <Link className="btn secondary" to={`/contracts/${c.sr_no}`}>View details</Link>
-                  {canAuthor && <button className="secondary" onClick={() => renew(c)} title="Open a renewal copy in the editor with the term rolled forward">Renew</button>}
-                  {isSuperAdmin && <button className="danger" onClick={() => deleteContract(c.sr_no)} title="Delete this contract (super admin only)">Delete</button>}
+                  <Link className="btn secondary" to={`/contracts/${c.sr_no}`}>{t('contracts.viewDetails')}</Link>
+                  {canAuthor && <button className="secondary" onClick={() => renew(c)} title={t('contracts.renewTitle')}>{t('contracts.renew')}</button>}
+                  {isSuperAdmin && <button className="danger" onClick={() => deleteContract(c.sr_no)} title={t('contracts.deleteTitle')}>{t('action.delete')}</button>}
                 </div>
               </td>
             </tr>
@@ -357,9 +377,9 @@ export default function Contracts() {
         </tbody>
       </table>
       <div className="toolbar" style={{ marginTop: 12 }}>
-        <button className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>← Prev</button>
-        <span className="hint">Page {page + 1} of {maxPage + 1}</span>
-        <button className="secondary" disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)}>Next →</button>
+        <button className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>{t('contracts.prev')}</button>
+        <span className="hint">{t('contracts.pageOf', { page: page + 1, total: maxPage + 1 })}</span>
+        <button className="secondary" disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)}>{t('contracts.next')}</button>
       </div>
 
       {starting && (

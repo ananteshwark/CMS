@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..auth import require_viewer
+from ..auth import get_current_user, require_viewer
 from ..database import get_db
+from ..services import record_access
 from ..models import (
     Contract,
     ContractStatus,
@@ -20,8 +21,15 @@ from ..serializers import contract_out, ingestion_out
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+def _visible(db, user):
+    """Contracts this user may see. Dashboard tiles are counts over the whole
+    register, so an unfiltered count tells a reader how many contracts exist
+    that they cannot open — a smaller leak than the text, but still one."""
+    return record_access.apply_visibility(db.query(Contract), db, user)
+
+
 @router.get("/upcoming-milestones")
-def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Pending contract milestones that are overdue or due within `days`."""
     from ..models import ContractMilestone, MilestoneStatus
     today = date.today()
@@ -52,14 +60,14 @@ def upcoming_milestones(days: int = 30, db: Session = Depends(get_db), _: User =
 
 
 @router.get("/workload")
-def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def workload(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Validator workload: pending-validation contracts grouped by assignee,
     with the count aging past 7 days, plus the unassigned backlog."""
     today = date.today()
     stale_before = today - timedelta(days=7)
 
     pending = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status == ContractStatus.PENDING_VALIDATION)
         .filter(Contract.deleted_at.is_(None))
         .all()
@@ -99,7 +107,7 @@ def workload(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
 
 @router.get("")
 def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
-             _: User = Depends(require_viewer)):
+             user: User = Depends(require_viewer)):
     today = date.today()
     # By default the dashboard reflects VALIDATED contracts; the toggle widens it
     # to also include those still PENDING_VALIDATION.
@@ -107,7 +115,7 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
     if include_pending:
         statuses.append(ContractStatus.PENDING_VALIDATION)
     active = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status.in_(statuses))
         .filter(Contract.deleted_at.is_(None))
         .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
@@ -197,7 +205,7 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
     )
 
     return {
-        "pending_validation": db.query(Contract)
+        "pending_validation": _visible(db, user)
         .filter(Contract.status == ContractStatus.PENDING_VALIDATION, Contract.deleted_at.is_(None))
         .count(),
         "total_validated": active.count(),
@@ -217,7 +225,7 @@ def dashboard(include_pending: bool = False, db: Session = Depends(get_db),
         # F3: four phases of work were invisible here. Surface the live state of
         # obligations, playbook risk and spend alongside the ingestion view.
         "obligations": _obligation_summary(db, today),
-        "risk": _risk_summary(db, statuses),
+        "risk": _risk_summary(db, user, statuses),
         "spend": _spend_summary(db, statuses),
     }
 
@@ -245,9 +253,10 @@ def _obligation_summary(db: Session, today: date) -> dict:
     }
 
 
-def _risk_summary(db: Session, statuses) -> dict:
+def _risk_summary(db: Session, user, statuses) -> dict:
     rows = (
-        db.query(Contract.risk_level, func.count(Contract.sr_no))
+        record_access.apply_visibility(
+            db.query(Contract.risk_level, func.count(Contract.sr_no)), db, user)
         .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
                 Contract.risk_level.isnot(None))
         .group_by(Contract.risk_level)
@@ -255,13 +264,13 @@ def _risk_summary(db: Session, statuses) -> dict:
     )
     counts = {lvl: n for lvl, n in rows}
     unscored = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
                 Contract.risk_scored_at.is_(None))
         .count()
     )
     on_hold = (
-        db.query(Contract)
+        _visible(db, user)
         .filter(Contract.status.in_(statuses), Contract.deleted_at.is_(None),
                 Contract.legal_hold.is_(True))
         .count()
@@ -286,3 +295,76 @@ def _spend_summary(db: Session, statuses) -> dict:
         if conv is not None:
             total += conv
     return {"base_currency": base_currency(db), "under_management": round(total, 2)}
+
+
+@router.get("/my-approvals")
+def approvals_mine(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Approvals this person can decide right now.
+
+    Until this existed there was no queue anywhere: pending approvals were on no
+    dashboard and in no task list, and the only route to one was the emailed
+    link. A missed email meant a draft sat indefinitely with nothing surfacing
+    it, which is the failure mode the SLA sweep now chases and this prevents.
+
+    It lives on the dashboard router rather than with the other approval
+    endpoints, which sit behind require_page("signatures"): an approver whose
+    role cannot open the signatures page would otherwise have been served an
+    empty queue instead of their own work.
+
+    "Right now" is doing real work. A stage whose earlier band is still open is
+    not this person's problem yet and is left out — a queue that lists work
+    nobody can action teaches its reader to ignore it.
+    """
+    from ..api.esign_api import _approvals_state, _stage_role
+    from ..models import Approval, ApprovalStatus, ContractDraft, UserRole
+    from ..services.approval_sla import is_overdue
+
+    # Including roles lent by somebody who is away: a stand-in who cannot see
+    # the queue has been given the authority and not the work.
+    from ..services.delegation import effective_roles
+    mine, _borrowed = effective_roles(db, user)
+    is_admin = bool(mine & {UserRole.ADMIN, UserRole.SUPER_ADMIN})
+
+    # Same reason a blocked stage is left out: under separation of duties the
+    # contracts this person worked on are not theirs to decide, and offering
+    # them would be offering a button that refuses.
+    from ..services.approval_rules import disqualified, separation_mode
+    mode = separation_mode(db)
+
+    rows = []
+    pending = db.query(Approval).filter(Approval.status == ApprovalStatus.PENDING).all()
+    by_draft: dict[int, list[Approval]] = {}
+    for a in pending:
+        by_draft.setdefault(a.draft_id, []).append(a)
+
+    for draft_id, approvals in by_draft.items():
+        draft = db.get(ContractDraft, draft_id)
+        if draft is None:
+            continue
+        if user.id in disqualified(db, draft, mode):
+            continue
+        state = {x["gate"]: x for x in _approvals_state(db, draft)["required"]}
+        for appr in approvals:
+            stage = state.get(appr.gate)
+            if stage is None or not stage.get("active"):
+                continue
+            if not (is_admin or _stage_role(stage.get("approver_role") or "APPROVER") in mine):
+                continue
+            rows.append({
+                "approval_id": appr.id,
+                "draft_id": draft.id,
+                "draft_title": draft.title,
+                "gate": appr.gate,
+                "stage_name": stage.get("name") or appr.gate,
+                "approver_role": stage.get("approver_role"),
+                "requested_at": appr.created_at.isoformat() if appr.created_at else None,
+                "due_at": appr.due_at.isoformat() if appr.due_at else None,
+                "overdue": is_overdue(appr),
+            })
+
+    # Overdue first, then by deadline, then the undated. Somebody working down
+    # this list should meet the thing that is already late before the thing that
+    # is due next week.
+    rows.sort(key=lambda r: (not r["overdue"], r["due_at"] or "9999"))
+    return {"rows": rows, "count": len(rows),
+            "overdue": sum(1 for r in rows if r["overdue"])}

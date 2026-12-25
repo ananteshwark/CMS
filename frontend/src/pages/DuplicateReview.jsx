@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import { useAuth } from '../auth'
 
 const FIELDS = ['vendor_name', 'signing_entity', 'po_number', 'contract_service', 'start_date', 'end_date', 'contract_value']
 
 export default function DuplicateReview() {
+  const { t } = useI18n()
   const { canValidate } = useAuth()
   const [rows, setRows] = useState([])
   const [filter, setFilter] = useState('PENDING')
@@ -28,31 +30,31 @@ export default function DuplicateReview() {
 
   return (
     <div>
-      <h2>Duplicate Review</h2>
+      <h2>{t('duplicates.title')}</h2>
       <div className="toolbar">
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="PENDING">Pending</option>
-          <option value="CONFIRMED_DUPLICATE">Confirmed duplicates</option>
-          <option value="RENEWAL">Renewals</option>
-          <option value="NOT_DUPLICATE">Not duplicates</option>
-          <option value="ALL">All</option>
+        <select aria-label={t('duplicates.filterLabel')} value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="PENDING">{t('duplicates.pending')}</option>
+          <option value="CONFIRMED_DUPLICATE">{t('duplicates.confirmed')}</option>
+          <option value="RENEWAL">{t('duplicates.renewals')}</option>
+          <option value="NOT_DUPLICATE">{t('duplicates.notDuplicates')}</option>
+          <option value="ALL">{t('duplicates.all')}</option>
         </select>
-        <span className="hint">{rows.length} candidate(s)</span>
+        <span className="hint">{t('duplicates.count', { count: rows.length })}</span>
       </div>
       {error && <div className="error">{error}</div>}
-      {rows.length === 0 && <p className="hint">Nothing to review.</p>}
+      {rows.length === 0 && <p className="hint">{t('duplicates.empty')}</p>}
       {rows.map((d) => (
         <div className="card" key={d.id}>
           <p>
             <Link to={`/contracts/${d.contract_id}`}>#{d.contract_id}</Link> vs{' '}
             <Link to={`/contracts/${d.matched_contract_id}`}>#{d.matched_contract_id}</Link>
-            {' — '}{d.reason} <span className="badge warn">score {d.score.toFixed(0)}</span>
-            {' '}<span className={`badge ${d.resolution === 'PENDING' ? 'warn' : 'VALIDATED'}`}>{d.resolution}</span>
+            {' — '}{d.reason} <span className="badge warn">{t('duplicates.score', { score: d.score.toFixed(0) })}</span>
+            {' '}<span className={`badge ${d.resolution === 'PENDING' ? 'warn' : 'VALIDATED'}`}>{t(`resolution.${d.resolution}`)}</span>
           </p>
           <div className="compare">
-            <div className="head">Field</div>
-            <div className="head">New #{d.contract_id}</div>
-            <div className="head">Existing #{d.matched_contract_id}</div>
+            <div className="head">{t('duplicates.colField')}</div>
+            <div className="head">{t('duplicates.colNew', { sr: d.contract_id })}</div>
+            <div className="head">{t('duplicates.colExisting', { sr: d.matched_contract_id })}</div>
             {FIELDS.map((f) => {
               const a = d.contract?.[f] ?? '—'
               const b = d.matched_contract?.[f] ?? '—'
@@ -67,10 +69,10 @@ export default function DuplicateReview() {
           {d.resolution === 'PENDING' && canValidate && (
             <div className="toolbar" style={{ marginTop: 12 }}>
               <button className="danger" onClick={() => resolve(d.id, 'CONFIRMED_DUPLICATE')}>
-                Confirm duplicate (link + archive)
+                {t('duplicates.confirmDuplicate')}
               </button>
-              <button onClick={() => resolve(d.id, 'RENEWAL')}>Renewal / amendment</button>
-              <button className="secondary" onClick={() => resolve(d.id, 'NOT_DUPLICATE')}>Not a duplicate</button>
+              <button onClick={() => resolve(d.id, 'RENEWAL')}>{t('duplicates.renewal')}</button>
+              <button className="secondary" onClick={() => resolve(d.id, 'NOT_DUPLICATE')}>{t('duplicates.notDuplicate')}</button>
             </div>
           )}
         </div>

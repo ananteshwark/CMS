@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
 from ..models import Contract, ContractStatus, IngestionFile, IngestionStatus, User, utcnow
@@ -81,11 +82,17 @@ def get_ingestion(ingestion_id: int, db: Session = Depends(get_db), _: User = De
     if record is None:
         raise HTTPException(404, "Ingestion record not found")
     contract = db.get(Contract, record.contract_id) if record.contract_id else None
-    return ingestion_out(
-        record,
-        min_confidence=_min_confidence(contract.confidence) if contract else None,
-        completeness=contract_completeness(contract) if contract else None,
-    )
+    return {
+        **ingestion_out(
+            record,
+            min_confidence=_min_confidence(contract.confidence) if contract else None,
+            completeness=contract_completeness(contract) if contract else None,
+        ),
+        # Same flag the list carries, for the same reason: a screen offering
+        # "retry with the second AI" needs to know whether there is one before
+        # it draws the button, rather than finding out from a 400.
+        "secondary_enabled": get_setting(db, "secondary_extraction_enabled") == "true",
+    }
 
 
 @router.post("/{ingestion_id}/retry")
@@ -118,5 +125,35 @@ def retry_ingestion(
     db.commit()
     if secondary:
         request_secondary_retry(record.id)
+    extraction_queue.put(record.id)
+    return ingestion_out(record)
+
+
+@router.post("/{ingestion_id}/process-anyway")
+def process_anyway(
+    ingestion_id: int, db: Session = Depends(get_db), user: User = Depends(require_validator),
+):
+    """Extract an archived file despite it looking unsigned.
+
+    The signature check is a heuristic, and the person who has opened the
+    document knows better than it does — a faint scan or an unusual signature
+    block is exactly the case it gets wrong. Without this, a wrongly archived
+    contract could only be fixed by turning the check off for everyone.
+    """
+    from ..services.extraction_worker import request_force
+
+    record = db.get(IngestionFile, ingestion_id)
+    if record is None:
+        raise HTTPException(404, "Ingestion record not found")
+    if record.status != IngestionStatus.ARCHIVED:
+        raise HTTPException(400, "Only an archived file can be processed anyway")
+
+    log_action(db, "ingestion", record.id, "PROCESS_ANYWAY", user_id=user.id,
+               old_value=record.error, new_value="Queued despite looking unsigned")
+    record.status = IngestionStatus.QUEUED
+    record.error = None
+    record.processed_at = None
+    db.commit()
+    request_force(record.id)
     extraction_queue.put(record.id)
     return ingestion_out(record)

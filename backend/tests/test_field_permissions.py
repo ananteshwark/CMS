@@ -4,8 +4,8 @@
 def _author_token(client, admin_headers, role="AUTHOR"):
     email = f"{role.lower()}_fp@example.com"
     client.post("/api/auth/users", headers=admin_headers,
-                json={"email": email, "name": role, "password": "password12345", "role": role})
-    return client.post("/api/auth/login", json={"email": email, "password": "password12345"}).json()["token"]
+                json={"email": email, "name": role, "password": "quillcaper7731", "role": role})
+    return client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"}).json()["token"]
 
 
 def _set_restricted(client, admin_headers, value):

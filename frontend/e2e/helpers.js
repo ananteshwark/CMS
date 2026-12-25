@@ -4,14 +4,14 @@ import { expect } from '@playwright/test'
 export const EMAIL = process.env.E2E_EMAIL || 'admin@example.com'
 export const PASSWORD = process.env.E2E_PASSWORD || 'adminpass123'
 
-// The login form's <label>s are not associated with their inputs (no htmlFor /
-// id), and the inputs carry no placeholder, so neither getByLabel nor
-// getByPlaceholder can find them — the original specs used getByPlaceholder
-// and could never have matched. The input types are unambiguous on this page.
+// Addressed by label, which is also the assertion that matters: if getByLabel
+// stops finding these, a screen reader has stopped announcing them too. The
+// specs used to reach for the input types because the labels were tied to
+// nothing; `accessibility.spec.js` now guards the association.
 export async function login(page) {
   await page.goto('/')
-  await page.locator('input[type=email]').fill(EMAIL)
-  await page.locator('input[type=password]').fill(PASSWORD)
+  await page.getByLabel(/email/i).fill(EMAIL)
+  await page.getByLabel(/password/i).fill(PASSWORD)
   await page.getByRole('button', { name: /sign in/i }).click()
   // The app shell only renders once authenticated.
   await expect(page.locator('nav').first()).toBeVisible({ timeout: 15_000 })

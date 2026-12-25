@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MODEL = "gemini-2.5-pro"
 
 
-def run_gemini(prompt: str, model: str, api_key: str | None) -> dict:
+def run_gemini(prompt: str, model: str, api_key: str | None, schema: dict | None = None) -> dict:
     """Call Gemini requesting JSON; returns {"data", "confidence", "model"}."""
     try:
         import google.generativeai as genai

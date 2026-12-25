@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api'
+import { useT } from '../../i18n'
 import { confirmDialog } from '../../confirm'
 
 export default function TemplateLibrary() {
+  const t = useT()
   const navigate = useNavigate()
   const [templates, setTemplates] = useState([])
   const [types, setTypes] = useState([])
@@ -29,77 +31,84 @@ export default function TemplateLibrary() {
         description: form.description || null,
       })
       setForm({ name: '', contract_type: 'MSA', department_id: '', description: '' })
-      setMessage('Template created — open it in the workspace to edit its body.')
+      setMessage(t('templates.created'))
       load()
     } catch (e) { setError(e.message) }
   }
 
-  async function editBody(t) {
+  async function editBody(tpl) {
     // Author the template body by creating a draft from it, editing, then re-promoting.
     try {
-      const d = await api.post('/authoring/drafts', { origin: 'template', template_id: t.id, title: `Edit template: ${t.name}` })
+      const d = await api.post('/authoring/drafts', {
+        origin: 'template', template_id: tpl.id, title: t('templates.editTitle', { name: tpl.name }),
+      })
       navigate(`/authoring/drafts/${d.id}`)
     } catch (e) { setError(e.message) }
   }
 
   async function remove(id) {
-    if (!await confirmDialog('Delete this template?')) return
+    if (!await confirmDialog(t('templates.deleteConfirm'))) return
     try { await api.del(`/authoring/templates/${id}`); load() } catch (e) { setError(e.message) }
   }
 
   return (
     <div>
-      <h2>Template Library</h2>
+      <h2>{t('templates.title')}</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       <div className="card">
-        <h3>New template</h3>
+        <h3>{t('templates.newTemplate')}</h3>
         <div className="split">
           <div className="pane">
-            <label>Name</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Standard MSA (India)" />
-            <label>Contract type</label>
-            <input list="tpl-types" value={form.contract_type} onChange={(e) => setForm({ ...form, contract_type: e.target.value })} />
+            <label htmlFor="templatelibrary-name">{t('templates.colName')}</label>
+            <input id="templatelibrary-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('templates.namePlaceholder')} />
+            <label htmlFor="templatelibrary-contract-type">{t('start.contractType')}</label>
+            {/* Contract types are the register's own values, not labels. */}
+            <input id="templatelibrary-contract-type" list="tpl-types" value={form.contract_type} onChange={(e) => setForm({ ...form, contract_type: e.target.value })} />
             <datalist id="tpl-types">
               {['MSA', 'SOW', 'NDA', 'Service Agreement', 'Purchase Agreement', 'Amendment', 'Renewal', ...types]
-                .filter((v, i, a) => a.indexOf(v) === i).map((t) => <option key={t} value={t} />)}
+                .filter((v, i, a) => a.indexOf(v) === i).map((kind) => <option key={kind} value={kind} />)}
             </datalist>
           </div>
           <div className="pane">
-            <label>Department (optional)</label>
-            <select value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value })}>
-              <option value="">Any</option>
+            <label htmlFor="templatelibrary-department-optional">{t('templates.departmentOptional')}</label>
+            <select id="templatelibrary-department-optional" value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value })}>
+              <option value="">{t('templates.any')}</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
-            <label>Description</label>
-            <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label htmlFor="templatelibrary-description">{t('templates.colDescription')}</label>
+            <input id="templatelibrary-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
         </div>
         <div style={{ marginTop: 10 }}>
-          <button onClick={create} disabled={!form.name.trim()}>Create template</button>
-          <span className="hint" style={{ marginLeft: 10 }}>The body is seeded from the type's standard skeleton; edit it in the workspace.</span>
+          <button onClick={create} disabled={!form.name.trim()}>{t('templates.createTemplate')}</button>
+          <span className="hint" style={{ marginLeft: 10 }}>{t('templates.seedHint')}</span>
         </div>
       </div>
 
       <div className="card">
-        <h3>Templates</h3>
+        <h3>{t('templates.heading')}</h3>
         <table className="grid">
-          <thead><tr><th>Name</th><th>Type</th><th>Dept</th><th>Version</th><th>Description</th><th /></tr></thead>
+          <thead><tr><th>{t('templates.colName')}</th><th>{t('templates.colType')}</th>
+            <th>{t('templates.colDept')}</th><th>{t('templates.colVersion')}</th>
+            <th>{t('templates.colDescription')}</th><th /></tr></thead>
           <tbody>
-            {templates.map((t) => (
-              <tr key={t.id}>
-                <td>{t.name}</td><td>{t.contract_type || '—'}</td><td>{t.department_name || 'Any'}</td>
-                <td>v{t.version}</td><td className="hint">{t.description || '—'}</td>
+            {templates.map((tpl) => (
+              <tr key={tpl.id}>
+                <td>{tpl.name}</td><td>{tpl.contract_type || '—'}</td>
+                <td>{tpl.department_name || t('templates.any')}</td>
+                <td>{t('templates.version', { n: tpl.version })}</td>
+                <td className="hint">{tpl.description || '—'}</td>
                 <td>
                   <div className="toolbar" style={{ margin: 0 }}>
-                    <button className="secondary" onClick={() => editBody(t)}>Edit body</button>
-                    <button className="danger" onClick={() => remove(t.id)}>×</button>
+                    <button className="secondary" onClick={() => editBody(tpl)}>{t('templates.editBody')}</button>
+                    <button className="danger" aria-label={t('action.delete')} onClick={() => remove(tpl.id)}>×</button>
                   </div>
                 </td>
               </tr>
             ))}
-            {templates.length === 0 && <tr><td colSpan="6" className="hint">No templates yet.</td></tr>}
+            {templates.length === 0 && <tr><td colSpan="6" className="hint">{t('templates.noTemplates')}</td></tr>}
           </tbody>
         </table>
       </div>

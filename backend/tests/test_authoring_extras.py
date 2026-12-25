@@ -14,9 +14,9 @@ class TestApprovalNotifications:
         # A dedicated Approver user who should be notified of a finance request.
         email = f"appr-{uuid.uuid4().hex[:6]}@example.com"
         uid = client.post("/api/auth/users", headers=admin_headers,
-                          json={"email": email, "name": "Fin", "password": "password123",
+                          json={"email": email, "name": "Fin", "password": "quillcaper7731",
                                 "role": "APPROVER"}).json()["id"]
-        tok = client.post("/api/auth/login", json={"email": email, "password": "password123"}).json()["token"]
+        tok = client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"}).json()["token"]
         appr_h = {"Authorization": f"Bearer {tok}"}
 
         d = _draft(client, admin_headers)
@@ -28,8 +28,8 @@ class TestApprovalNotifications:
     def test_legal_gate_notifies_legal_not_approver(self, client, admin_headers):
         legal_email = f"legal-{uuid.uuid4().hex[:6]}@example.com"
         client.post("/api/auth/users", headers=admin_headers,
-                    json={"email": legal_email, "name": "Legal", "password": "password123", "role": "LEGAL"})
-        legal_h = {"Authorization": f"Bearer {client.post('/api/auth/login', json={'email': legal_email, 'password': 'password123'}).json()['token']}"}
+                    json={"email": legal_email, "name": "Legal", "password": "quillcaper7731", "role": "LEGAL"})
+        legal_h = {"Authorization": f"Bearer {client.post('/api/auth/login', json={'email': legal_email, 'password': 'quillcaper7731'}).json()['token']}"}
         d = _draft(client, admin_headers)
         client.post(f"/api/esign/drafts/{d['id']}/request-approval?gate=legal", headers=admin_headers)
         assert any(n["type"] == "approval" for n in client.get("/api/notifications", headers=legal_h).json())

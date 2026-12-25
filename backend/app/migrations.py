@@ -7,6 +7,7 @@ pick it up on boot. New/empty databases get the column from `create_all` and
 these statements simply no-op.
 """
 import logging
+from contextlib import contextmanager
 
 from sqlalchemy import inspect, text
 
@@ -96,6 +97,57 @@ _ADD_COLUMNS = [
     ("contracts", "risk_scored_at", "TIMESTAMP"),
     ("vendors", "risk_rating", "VARCHAR(20)"),
     ("vendors", "risk_notes", "TEXT"),
+    # Record-level visibility (R1). The default matters: every contract already
+    # in the register becomes STANDARD, so switching the feature on changes
+    # nobody's access until somebody deliberately classifies something.
+    ("contracts", "confidentiality", "VARCHAR(20) DEFAULT 'STANDARD'"),
+    ("contracts", "classified_by_id", "INTEGER"),
+    ("contracts", "classified_at", "TIMESTAMP"),
+    ("users", "department_id", "INTEGER"),
+    # Multi-factor authentication (R3). Off for every existing account, so an
+    # upgrade never locks anybody out; enrolment is what turns it on.
+    ("users", "mfa_secret", "VARCHAR(64)"),
+    # DEFAULT FALSE, not DEFAULT 0. Postgres will not coerce an integer to a
+    # boolean in a DEFAULT clause, and this one statement took a production
+    # deployment down: see the savepoint comment in _run_migrations for why a
+    # single bad DDL cost all 93 of the others.
+    ("users", "mfa_enabled", "BOOLEAN DEFAULT FALSE"),
+    ("users", "mfa_confirmed_at", "TIMESTAMP"),
+    ("users", "mfa_last_counter", "INTEGER"),
+    # Audit hash chain (R12). Rows written before this stay unhashed and the
+    # verifier reports them as "unsealed" rather than as tampering — they
+    # genuinely predate the chain, and calling that corruption would make the
+    # first verification useless.
+    ("audit_log", "prev_hash", "VARCHAR(64)"),
+    ("audit_log", "entry_hash", "VARCHAR(64)"),
+    # Document integrity (R12): the hash of the file as filed, so what is
+    # served can be checked against what was stored.
+    ("contracts", "document_sha256", "VARCHAR(64)"),
+    ("contracts", "document_verified_at", "TIMESTAMP"),
+    # Master-agreement hierarchy (R7).
+    ("contracts", "parent_sr_no", "INTEGER"),
+    # API token scopes (R8). NULL on every existing token, which reads as
+    # read-only — adding writes must not grant them to tokens already issued.
+    ("api_tokens", "scopes", "JSON"),
+    # Directory sync and deprovisioning (R9). NULL directory_dn means the
+    # account is not governed by the directory, which is the safe reading for
+    # every account that exists before the first sync runs.
+    ("users", "directory_dn", "VARCHAR(512)"),
+    ("users", "directory_synced_at", "TIMESTAMP"),
+    ("users", "last_login_at", "TIMESTAMP"),
+    # Approval SLA (see services/approval_sla.py). Every existing pending
+    # approval gets a NULL activation, which reads as "clock not started" —
+    # the daily job stamps it on the next run, so an upgrade never back-dates
+    # somebody into a breach they had no chance to avoid.
+    ("approvals", "activated_at", "TIMESTAMP"),
+    ("approvals", "due_at", "TIMESTAMP"),
+    ("approvals", "reminded_at", "TIMESTAMP"),
+    ("approvals", "escalated_at", "TIMESTAMP"),
+    ("approvals", "decided_on_behalf_of_id", "INTEGER"),
+    # Why the approver was eligible (see services/approval_rules.py). NULL on
+    # every decision taken before this column existed, which is honest: the
+    # basis was not recorded then and must not be guessed at now.
+    ("approvals", "decided_basis", "VARCHAR(20)"),
 ]
 
 # (table, column, Postgres type) column-type widenings applied on Postgres only.
@@ -256,10 +308,70 @@ def _retire_withdrawn_models() -> None:
                 log.exception("Migration failed retiring %s=%s", key, old)
 
 
+# A second advisory key, distinct from the background-services one: several
+# workers booting together would otherwise run the same ALTERs at the same
+# moment. The statements are individually idempotent, but concurrent DDL on the
+# same table is how a deploy turns into a lock wait nobody expected.
+_MIGRATION_LOCK_KEY = 0x434D534D          # "CMSM"
+
+
+@contextmanager
+def _migration_lock():
+    """Serialise schema changes across workers. A no-op on SQLite, which has
+    one writer by construction."""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    conn = engine.connect()
+    try:
+        # Blocking, not try-: a worker that skipped the migrations because
+        # another was mid-flight would start serving against a schema that is
+        # not there yet.
+        conn.execute(text("SELECT pg_advisory_lock(:key)"), {"key": _MIGRATION_LOCK_KEY})
+        conn.commit()
+        yield
+    finally:
+        try:
+            conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": _MIGRATION_LOCK_KEY})
+            conn.commit()
+        except Exception:
+            pass          # closing the connection releases it regardless
+        conn.close()
+
+
+def prepare_schema() -> None:
+    """Create any missing tables, then apply the additive migrations.
+
+    One function and one lock, because the two are one operation. `create_all`
+    is not concurrency-safe — it checks whether each table exists and then
+    creates it, so two workers starting together both decide a table is missing
+    and the loser dies on `CREATE TYPE userrole ... already exists`. That is
+    exactly what happens on the first boot after a deploy, which is the worst
+    moment for a worker to fail to start.
+    """
+    from .database import Base
+
+    with _migration_lock():
+        Base.metadata.create_all(bind=engine)
+        _run_migrations()
+
+
 def run_migrations() -> None:
+    """Migrations only, for callers that have already created the tables."""
+    with _migration_lock():
+        _run_migrations()
+
+
+def _run_migrations() -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     is_postgres = engine.dialect.name == "postgresql"
+
+    # Columns the models require and the database could not be given. Collected
+    # rather than raised on the spot, so one broken statement does not hide the
+    # rest — an operator wants the whole list, once.
+    missing: list[str] = []
+
     with engine.begin() as conn:
         for table, column, ddl in _ADD_COLUMNS:
             if table not in tables:
@@ -267,19 +379,32 @@ def run_migrations() -> None:
             existing = {c["name"] for c in inspector.get_columns(table)}
             if column in existing:
                 continue
+            # Every statement gets its own savepoint. These used to share the
+            # outer transaction, and on Postgres one failure aborts it: each
+            # later statement then fails too, and the commit rolls back
+            # everything that had succeeded. The `except` below made that look
+            # survivable while the database in fact gained no columns at all —
+            # a deployment came up with none of these and died on the first
+            # query for one. A savepoint confines a failure to its own
+            # statement, which is what this error handling always claimed.
             try:
-                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+                with conn.begin_nested():
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
                 log.info("Migration: added %s.%s", table, column)
             except Exception:
                 log.exception("Migration failed adding %s.%s", table, column)
+                missing.append(f"{table}.{column} ({ddl})")
 
         for name, table, columns in _ADD_INDEXES:
             if table not in tables:
                 continue  # create_all will build it from the model
             try:
-                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
+                with conn.begin_nested():
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
                 log.info("Migration: ensured index %s", name)
             except Exception:
+                # Not fatal: an index is how fast a query is, not whether it
+                # answers. The application is correct without it.
                 log.exception("Migration failed creating index %s", name)
 
         if is_postgres:
@@ -287,10 +412,25 @@ def run_migrations() -> None:
                 if table not in tables:
                     continue
                 try:
-                    conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {pg_type}"))
+                    with conn.begin_nested():
+                        conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE {pg_type}"))
                     log.info("Migration: widened %s.%s to %s", table, column, pg_type)
                 except Exception:
+                    # Also not fatal: the column is there, just narrower than
+                    # the model would like, so writes that fit still work.
                     log.exception("Migration failed widening %s.%s", table, column)
+
+    # A column the models select is not optional. Booting without it means
+    # crashing on the first query that names it, with an UndefinedColumn
+    # traceback a long way from the cause — which is exactly how this was found.
+    if missing:
+        raise RuntimeError(
+            "Refusing to start — the database is missing columns the "
+            "application requires and they could not be added:\n  "
+            + "\n  ".join(missing)
+            + "\n\nThe log above has the database's own error for each. "
+            "Fix the cause, or add the columns by hand, then restart."
+        )
 
     # Full-text / substring search indexes for scale (Postgres only). Trigram GIN
     # indexes make the clause-library `ILIKE '%q%'` search and the contract

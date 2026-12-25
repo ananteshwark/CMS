@@ -59,6 +59,10 @@ class IngestionStatus(str, enum.Enum):
     PENDING_VALIDATION = "PENDING_VALIDATION"
     VALIDATED = "VALIDATED"
     DUPLICATE = "DUPLICATE"
+    # Not an executed contract — an unsigned draft, a template, or a document
+    # with no signature at all. Kept and retrievable rather than deleted, and a
+    # validator can send it through anyway when the check got it wrong.
+    ARCHIVED = "ARCHIVED"
     FAILED = "FAILED"
 
 
@@ -98,7 +102,34 @@ class User(Base):
     # Additional roles beyond the primary `role`, so one person can hold several
     # (e.g. VALIDATOR + LEGAL). Stored as a list of role-name strings.
     extra_roles: Mapped[list | None] = mapped_column(JSON, default=list)
+    # Home department. Drives record-level visibility of CONFIDENTIAL contracts
+    # (R1) — a user with no department simply sees none of them, which is the
+    # safe reading for the accounts that exist before anyone fills this in.
+    department_id: Mapped[int | None] = mapped_column(
+        ForeignKey("departments.id"), nullable=True, index=True
+    )
+    department: Mapped["Department | None"] = relationship(foreign_keys=[department_id])
+    # Multi-factor authentication (R3). The secret exists from the moment
+    # enrolment starts but `mfa_enabled` only becomes true once a code has been
+    # proved — otherwise an abandoned enrolment locks the account out.
+    mfa_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    mfa_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Highest TOTP counter already accepted. A code stays valid for its whole
+    # 30-second step, so without this one read over a shoulder can be replayed.
+    mfa_last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Directory sync (R9). `directory_dn` is set the first time the account is
+    # matched to a directory entry, and it is what makes the account *governed*:
+    # only governed accounts are ever deprovisioned by a sync, so turning sync on
+    # cannot close the local break-glass administrator. The DN rather than the
+    # email because people are renamed and remarried and the DN survives it.
+    directory_dn: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
+    directory_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When a session was last issued for this account. An access review needs to
+    # separate "in use" from "opened once in 2023 and forgotten", and the second
+    # is the account an attacker wants.
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -375,12 +406,35 @@ class Contract(Base):
     legal_hold_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     legal_hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # Record-level visibility (R1). STANDARD is open to anyone who can reach the
+    # register; CONFIDENTIAL adds the owning department; RESTRICTED is explicit
+    # grants and the assignee only. See services/record_access.py — this column
+    # is meaningless without the filter that reads it.
+    confidentiality: Mapped[str] = mapped_column(
+        String(20), default="STANDARD", server_default="STANDARD", index=True
+    )
+    # Document integrity (R12): the hash of the file as filed. Checked when the
+    # document is served, so what a reader receives can be shown to be what was
+    # stored — the question that decides a disputed contract.
+    document_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    document_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    classified_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    classified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Validation
     validated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Who is responsible for validating/owning this contract
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+
+    # Master-agreement hierarchy (R7): an SOW or work order points at the MSA it
+    # sits under. Distinct from the renewal chain below, which is time-successive
+    # — this is containment, and it is what lets an SOW inherit the master's
+    # terms and a vendor's total exposure roll up.
+    parent_sr_no: Mapped[int | None] = mapped_column(
+        ForeignKey("contracts.sr_no"), nullable=True, index=True)
 
     # Renewal chain: renewals point at the contract they renew; thread_id groups the chain
     renews_contract_id: Mapped[int | None] = mapped_column(
@@ -419,6 +473,9 @@ class Contract(Base):
     recipients: Mapped[list["ContractRecipient"]] = relationship(back_populates="contract")
     tags: Mapped[list["Tag"]] = relationship(secondary="contract_tags")
     assignee: Mapped["User | None"] = relationship(foreign_keys=[assignee_id])
+    # Who signed off on the record. Shown on the contracts list, so it is eager-
+    # loaded there with the other list relations (see _with_list_relations).
+    validated_by: Mapped["User | None"] = relationship(foreign_keys=[validated_by_id])
 
     @property
     def counterparty_name(self) -> str | None:
@@ -469,6 +526,58 @@ class ContractAttachment(Base):
     uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ContractAmendment(Base):
+    """A signed change to a contract that is already in the register.
+
+    Amendments used to be one of two things, and neither answered the question
+    anybody actually asks. Uploaded as an attachment they changed nothing: the
+    register went on showing the original value and the original end date, and
+    "what is this contract worth after three amendments" had no answer short of
+    opening the PDFs. Authored in the drafting module they became a *second
+    contract* in the same renewal thread, which double-counts the money in every
+    portfolio total and leaves two rows where the organisation has one agreement.
+
+    An amendment is neither of those. It is a dated record of which terms it
+    changed, belonging to the contract it amends.
+
+    See services/amendments.py for the three judgements that shape this table:
+    why the change is applied to the contract rather than resolved on every
+    read, why the effective date rather than the signature date decides when
+    that happens, and what voiding one may and may not undo.
+    """
+    __tablename__ = "contract_amendments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    # "Amendment No. 2" — per contract, assigned on creation and never reused,
+    # so a void leaves a gap rather than renumbering the ones after it. People
+    # cite these numbers in correspondence; renumbering would invalidate the
+    # citation.
+    number: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the change takes effect, which is not when it was signed: an
+    # amendment agreed in March to take effect in April is not true in March.
+    effective_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
+    signed_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    # {field: {"from": <as it was when applied>, "to": <new>}}. `from` is
+    # captured at apply time rather than at drafting time, because the contract
+    # may have moved in between and a stale `from` would misreport the history.
+    changes: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    # DRAFT | EXECUTED | VOID. A plain string rather than an Enum: a Postgres
+    # enum type is painful to add a value to later, and this list will grow.
+    status: Mapped[str] = mapped_column(String(20), default="DRAFT", index=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The signed amendment document, kept as an ordinary contract attachment so
+    # it shows up everywhere attachments already do.
+    attachment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("contract_attachments.id"), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ContractNote(Base):
@@ -545,6 +654,96 @@ class PaymentScheduleItem(Base):
     contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
 
 
+class ClaimStatus(str, enum.Enum):
+    """Where a service-credit stands.
+
+    CLAIMABLE is the state that costs money: the credit was earned and nobody
+    has asked for it. EXPIRED is the same credit after its claim window closed —
+    kept separate because one is still recoverable and the other is the loss
+    this feature exists to make visible.
+    """
+    NONE = "NONE"
+    CLAIMABLE = "CLAIMABLE"
+    CLAIMED = "CLAIMED"
+    WAIVED = "WAIVED"
+    EXPIRED = "EXPIRED"
+
+
+class ServiceLevel(Base):
+    """One measurable commitment a contract makes, and what it costs to miss it (R14).
+
+    The register knew a contract promised 99.5% uptime only as a sentence in the
+    text. That is enough to search and not enough to act: nobody could say
+    whether the promise was kept, and the credit due when it was not went
+    unclaimed because no number anywhere said it was owed.
+    """
+    __tablename__ = "service_levels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    metric: Mapped[str] = mapped_column(String(60), default="uptime_pct")
+    unit: Mapped[str] = mapped_column(String(20), default="%")
+    target: Mapped[float] = mapped_column(Float)
+    # "at_least" for uptime, "at_most" for a response time. Without it, a
+    # four-hour response target would read as a breach whenever it was met.
+    direction: Mapped[str] = mapped_column(String(10), default="at_least")
+    period: Mapped[str] = mapped_column(String(20), default="monthly")
+    # [{"threshold": 99.0, "credit_pct": 10}, …] — the worst tier the reading
+    # falls into wins, which is how service-credit tables are written.
+    credit_tiers: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # What a percentage is a percentage *of*. A credit expressed as "5% of the
+    # monthly fee" is not money until this says what the monthly fee is.
+    period_fee: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(String(10), default="INR")
+    # Most service-credit clauses require the claim within N days of the period
+    # closing. Miss it and the money is gone, which makes this the field that
+    # turns a report into a deadline.
+    claim_window_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_generated: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    contract: Mapped["Contract"] = relationship("Contract", foreign_keys=[contract_id])
+
+
+class ServiceLevelReading(Base):
+    """What the vendor actually delivered in one period, and what that earned.
+
+    The verdict and the credit are *stored*, not recomputed on read. A service
+    credit is a claim against a counterparty: it has to be the number that was
+    calculated when the period closed, not one that quietly changes because
+    somebody corrected the tier table afterwards.
+    """
+    __tablename__ = "service_level_readings"
+    __table_args__ = (UniqueConstraint("service_level_id", "period_start"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    service_level_id: Mapped[int] = mapped_column(ForeignKey("service_levels.id"), index=True)
+    period_start: Mapped[date] = mapped_column(Date, index=True)
+    period_end: Mapped[date] = mapped_column(Date)
+    value: Mapped[float] = mapped_column(Float)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    met: Mapped[bool] = mapped_column(Boolean, default=True)
+    credit_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    credit_amount: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    claim_status: Mapped[ClaimStatus] = mapped_column(
+        Enum(ClaimStatus), default=ClaimStatus.NONE, index=True)
+    claim_by: Mapped[date | None] = mapped_column(Date, nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    claim_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    waived_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    service_level: Mapped["ServiceLevel"] = relationship(foreign_keys=[service_level_id])
+
+
 class CustomFieldDef(Base):
     """An admin-defined custom field for contracts (G7). Applies to all contract
     types, or only to a specific type. Values are stored on Contract.custom_fields
@@ -598,12 +797,19 @@ class FxRate(Base):
 
 
 class ApiToken(Base):
-    """A hashed API token for the documented read-only REST API (G17). The raw
-    token is shown once at creation; only its SHA-256 hash is stored."""
+    """A hashed API token for the documented REST API. The raw token is shown
+    once at creation; only its SHA-256 hash is stored.
+
+    `scopes` decides what it may do (R8). It defaults to read-only, and a token
+    created before scopes existed has none recorded — both are treated as read,
+    so adding writes cannot retrospectively grant them to a token somebody
+    issued for reporting two years ago.
+    """
     __tablename__ = "api_tokens"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    scopes: Mapped[list | None] = mapped_column(JSON, nullable=True)
     prefix: Mapped[str] = mapped_column(String(16), index=True)   # first chars, for display/lookup
     token_hash: Mapped[str] = mapped_column(String(128), index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -612,6 +818,114 @@ class ApiToken(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AddinPairing(Base):
+    """A short-lived code that pairs a Word task pane with one person's account.
+
+    The add-in runs in a webview inside Word, which does not share the
+    browser's session cookie, so it has to be given its own credential. Asking
+    somebody to paste a password into a task pane teaches exactly the habit
+    that phishing relies on, and an org-level API token would let one person's
+    Word see every contract in the register.
+
+    So: the person signs in to the CMS as usual, asks for a code, and types
+    that code into the task pane once. It is six characters, lives for a few
+    minutes, and can be spent once.
+    """
+    __tablename__ = "addin_pairings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Hashed like every other credential here. A pairing code is short-lived
+    # but it is still a bearer token for the minutes it exists.
+    code_hash: Mapped[str] = mapped_column(String(128), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AddinToken(Base):
+    """The credential a paired Word task pane holds, hashed.
+
+    Separate from ApiToken on purpose. An ApiToken belongs to the
+    organisation and carries scopes; this belongs to one person, acts as that
+    person, and sees exactly what they see — record-level access included. It
+    is listed and revocable per device on the account page, because "my laptop
+    was taken" needs an answer narrower than "change your password".
+    """
+    __tablename__ = "addin_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # What the person will recognise in the list: "Word on LAPTOP-7".
+    label: Mapped[str] = mapped_column(String(200))
+    prefix: Mapped[str] = mapped_column(String(16), index=True)
+    token_hash: Mapped[str] = mapped_column(String(128), index=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MfaRecoveryCode(Base):
+    """One single-use recovery code, hashed (R3).
+
+    Stored one per row rather than as a list on the user so that spending one
+    is a delete rather than a read-modify-write of a JSON column — two devices
+    racing on the same list would otherwise restore a code that was just used.
+    """
+    __tablename__ = "mfa_recovery_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ContractAccessGrant(Base):
+    """One person explicitly allowed to read one classified contract (R1).
+
+    The escape hatch that makes classification usable: without it, marking a
+    contract RESTRICTED would put it out of reach of the very people handling
+    it. `reason` is required by the API rather than the schema — an access
+    grant with no stated reason is the one an auditor asks about.
+    """
+    __tablename__ = "contract_access_grants"
+    __table_args__ = (UniqueConstraint("contract_sr_no", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_sr_no: Mapped[int] = mapped_column(ForeignKey("contracts.sr_no"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    granted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped["User"] = relationship(foreign_keys=[user_id])
+    granted_by: Mapped["User | None"] = relationship(foreign_keys=[granted_by_id])
+
+
+class ApiIdempotencyKey(Base):
+    """One remembered write, so a retry does not act twice (R8).
+
+    An integration that times out cannot tell whether its request arrived. Left
+    to itself it retries, and without this that means two contract requests, or
+    a milestone closed twice. The stored response is replayed instead, so the
+    caller sees exactly what the first attempt returned.
+    """
+    __tablename__ = "api_idempotency_keys"
+    __table_args__ = (UniqueConstraint("token_id", "key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("api_tokens.id"), index=True)
+    key: Mapped[str] = mapped_column(String(128), index=True)
+    endpoint: Mapped[str] = mapped_column(String(160))
+    # Hash of the request body. The same key with a *different* body is a
+    # client bug, and replaying the first response would hide it.
+    request_hash: Mapped[str] = mapped_column(String(64))
+    response_json: Mapped[str] = mapped_column(Text)
+    status_code: Mapped[int] = mapped_column(Integer, default=200)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ContractRecipient(Base):
@@ -813,6 +1127,11 @@ class AuditLog(Base):
     new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Hash chain (R12). Each entry's hash covers the previous entry's, so
+    # altering or removing any row breaks every hash after it. The log called
+    # itself immutable; this is what makes that checkable rather than asserted.
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    entry_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
 
 class PromptTemplate(Base):
@@ -1333,6 +1652,35 @@ class AiRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class ApprovalDelegation(Base):
+    """Cover for one approver while they are away.
+
+    Approval gates are decided by *role*, so an organisation with two people in
+    Legal already has cover — either can answer. The gap this closes is the
+    common one of exactly one holder per role: that person goes on leave and
+    every draft stops at their gate until they come back.
+
+    Granting them a second role permanently would be the easy fix and the wrong
+    one — the cover outlives the absence, and nothing afterwards records that a
+    decision was taken by a stand-in. A delegation is dated, revocable, and
+    named in the audit trail of every decision made under it.
+    """
+    __tablename__ = "approval_delegations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Whose authority is being lent, and to whom.
+    delegator_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    delegate_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Ending it early is a revoke, not a delete: the decisions taken under it
+    # are still explained by it, and a deleted row leaves them unexplained.
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ApprovalToken(Base):
     """A single-use, no-login token letting a named approver decide an approval
     gate straight from the notification email (H4). Scoped to exactly one draft
@@ -1465,3 +1813,24 @@ class Approval(Base):
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When this gate became decidable — every stage before it approved. The SLA
+    # clock starts here and not at created_at, because a stage in a later order
+    # band cannot be answered while an earlier one is open, and holding somebody
+    # to a deadline they were not yet able to meet makes the measure worthless.
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stamped from the stage's sla_days at activation rather than computed on
+    # read: editing the policy later must not move the deadline under approvals
+    # already in flight. The SLA somebody was given is the one they are held to.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when the decision was taken by a delegate rather than by somebody who
+    # holds the role themselves. The audit answer to "was this person allowed to
+    # approve it" is worth nothing if it cannot say on whose authority.
+    decided_on_behalf_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True)
+    # Why this approver was eligible: "role" (they hold the stage's own role),
+    # "admin" (an administrator may decide any gate) or "delegation" (cover for
+    # somebody away, named above). Three different events that the audit trail
+    # previously recorded as one indistinguishable row.
+    decided_basis: Mapped[str | None] = mapped_column(String(20), nullable=True)

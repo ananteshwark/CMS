@@ -16,7 +16,10 @@ SECRET_KEYS = {
     "slack_webhook_url", "teams_webhook_url",
     "event_webhook_url", "event_webhook_secret",
     "docusign_private_key", "docusign_webhook_secret",
+    "dsc_certificate_b64", "dsc_certificate_password", "dsc_token_pin",
+    "mailbox_password",
     "oidc_client_secret",
+    "directory_bind_password",
 }
 
 # Internal runtime state stored in AppSetting but NOT admin-editable — kept out
@@ -33,6 +36,12 @@ INTERNAL_KEYS = {
     "master_currencies", "master_business_units",
     # Snapshot of ingestion switches before a "pause all" (internal state).
     "ingestion_prepause",
+    # Where the brand logo and its favicon rendition are on disk, and a version
+    # bumped on every replacement. Written by the upload endpoint, never typed
+    # into the settings form.
+    "brand_logo_file", "brand_favicon_file", "brand_logo_version",
+    # Result of the last directory sync (R9), written by the run itself.
+    "directory_last_sync",
 }
 
 DEFAULTS = {
@@ -42,6 +51,22 @@ DEFAULTS = {
     # Master switch for AI extraction. When "false", queued files wait (are not
     # extracted) until it is turned back on — nothing is lost.
     "extraction_enabled": "true",
+    # Only put executed contracts into the register. A file with no evidence of
+    # a signature is archived instead of extracted — it stays in the ingestion
+    # log and can be processed anyway from there, so nothing is lost and no
+    # tokens are spent on an unsigned draft.
+    "require_signed_documents": "true",
+    # Roles that see every contract regardless of its confidentiality class
+    # (R1), on top of SUPER_ADMIN and ADMIN which always do. LEGAL by default:
+    # a legal team that cannot read the sensitive contracts cannot advise on
+    # them. Comma-separated role names; unknown names are ignored, so a typo
+    # narrows access rather than widening it.
+    "confidentiality_bypass_roles": "LEGAL",
+    # Roles whose members must hold a second factor (R3). Empty by default, so
+    # switching the feature on never locks an organisation out of its own
+    # system; an administrator turns it on for the roles that need it. Users in
+    # these roles are prompted to enrol, not refused at the door.
+    "mfa_required_roles": "",
     # Auto-create renewal drafts N days before a validated contract expires.
     "auto_renewal_enabled": "false",
     "auto_renewal_lead_days": "60",
@@ -133,6 +158,23 @@ DEFAULTS = {
     "gdrive_credentials_json": "",        # service-account JSON (write-only secret)
     "gdrive_poll_seconds": "300",
     "gdrive_staging_dir": settings.GDRIVE_STAGING,
+    # Mailbox ingestion (R6). Executed contracts arrive as email attachments
+    # almost everywhere, and somebody was saving them to a folder by hand.
+    "mailbox_enabled": "false",
+    "mailbox_host": "",
+    "mailbox_port": "993",
+    "mailbox_ssl": "true",
+    "mailbox_starttls": "false",
+    "mailbox_username": "",
+    "mailbox_password": "",                # write-only secret
+    "mailbox_folder": "INBOX",
+    "mailbox_poll_seconds": "300",
+    "mailbox_staging_dir": "./mail_staging",
+    # Who may deposit contracts by email. Blank accepts anyone who knows the
+    # address, which is an open door onto the extraction pipeline; an entry is
+    # a full address or a domain written as @example.com.
+    "mailbox_allowed_senders": "",
+    "mailbox_max_attachment_mb": "25",
     # E-signature (Module E). Provider: 'mock' (default) | 'docusign'.
     "esign_provider": "mock",
     "docusign_base_url": "https://demo.docusign.net",
@@ -142,6 +184,30 @@ DEFAULTS = {
     "docusign_user_id": "",
     "docusign_private_key": "",           # RSA private key (write-only secret)
     "docusign_webhook_secret": "",        # optional HMAC for DocuSign Connect
+    # Digital Signature Certificate signing (R2) — the offline path, and the
+    # form the IT Act 2000 recognises. 'server' signs here with the
+    # organisation's own certificate; 'token' leaves signing to the person
+    # holding the USB token and verifies what they upload.
+    "dsc_mode": "server",
+    "dsc_certificate_b64": "",            # the .pfx, base64 (write-only secret)
+    "dsc_certificate_password": "",       # its passphrase (write-only secret)
+    "dsc_pkcs11_module": "",              # e.g. /usr/lib/libeToken.so
+    "dsc_token_pin": "",                  # write-only secret
+    "dsc_token_label": "",
+    # Password policy (see services/password_policy.py). The minimum cannot be
+    # configured below the 8 the system shipped with; the composition rules are
+    # off because they mostly teach people to write Password1!, and exist for
+    # organisations required to have them. Rotation is deliberately not here.
+    "password_min_length": "8",
+    "password_require_lower": "false",
+    "password_require_upper": "false",
+    "password_require_digit": "false",
+    "password_require_symbol": "false",
+    # On by default: refusing "password" and somebody's own name catches more
+    # real weakness than every composition rule together, and cannot lock
+    # anybody out — it applies when a password is set, never when one is used.
+    "password_block_common": "true",
+    "password_block_reuse": "true",
     # Approval gates (Module F): require Legal sign-off, and Finance sign-off
     # above a contract-value threshold, before sending for signature.
     "approval_require_legal": "false",
@@ -151,6 +217,14 @@ DEFAULTS = {
     #   {key,name,approver_role,order,condition:{type,value},sla_days}
     # condition.type ∈ always | value_gte | contract_type | department.
     "approval_policy": "",
+    # Separation of duties on approvals: off | author | strict.
+    #   author — whoever created the draft may not decide its gates
+    #   strict — nor may anybody who edited it, inserted a clause, accepted a
+    #            redline, finalised it or asked for the approvals
+    # Administrators are not exempt: exempting them would leave the rule true of
+    # everybody except the person most able to raise and clear a contract alone.
+    # Ships off so an upgrade cannot strand drafts nobody present may clear.
+    "approval_separation": "off",
     # Require the approval gates to be satisfied before a draft may be shared
     # externally (not only before signature).
     "require_approval_before_share": "false",
@@ -206,6 +280,39 @@ DEFAULTS = {
     "oidc_allowed_domain": "",           # optional email-domain allowlist
     "oidc_auto_provision": "false",      # create unknown users on first login
     "oidc_default_role": "VIEWER",
+    # Directory sync and deprovisioning (R9). Accounts were created by three
+    # routes and removed by none, so a leaver kept working access until somebody
+    # remembered. These point at the internal LDAP/AD the organisation already
+    # runs; nothing here reaches the internet.
+    "directory_enabled": "false",
+    "directory_server_uri": "",           # ldaps://dc01.internal:636
+    "directory_bind_dn": "",              # read-only service account
+    "directory_bind_password": "",        # write-only secret (masked on read)
+    "directory_base_dn": "",              # OU=Staff,DC=example,DC=com
+    "directory_user_filter": "(&(objectClass=user)(objectCategory=person))",
+    "directory_attr_email": "mail",
+    "directory_attr_name": "displayName",
+    "directory_attr_department": "department",
+    "directory_attr_groups": "memberOf",
+    # group DN → CMS role, as JSON. First match wins, read in listed order.
+    "directory_group_map": "[]",
+    "directory_default_role": "VIEWER",
+    # Accounts the directory no longer lists: "disable" closes them, "report"
+    # only names them. Never "delete" — a user is referenced by the contracts
+    # they validated and by every audit row they wrote.
+    "directory_deprovision": "disable",
+    # A run that would close more than this share of the governed accounts stops
+    # and asks. A wrong base DN otherwise locks everybody out of a box with no
+    # password reset and no network. 0 turns the guard off.
+    "directory_max_disable_percent": "20",
+    "directory_sync_enabled": "false",    # nightly run
+    "directory_sync_time": "02:30",
+    # What this deployment calls itself. Empty means "use the application's own
+    # name", which is translated; anything set here is a brand, so it is shown
+    # verbatim in every language. The short name is what the sidebar has room
+    # for, and falls back to the full one when it is left blank.
+    "brand_name": "",
+    "brand_short_name": "",
 }
 
 # Per-feature prompt/model override keys (I3). Registered here so the settings

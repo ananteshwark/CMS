@@ -1,4 +1,6 @@
 """Manual serializers for API responses."""
+from pathlib import PurePath
+
 from .models import Contract, DuplicateCandidate, IngestionFile, User, Vendor
 
 # Register fields counted toward a contract's completeness score (vendor is
@@ -27,6 +29,9 @@ def user_out(u: User) -> dict:
         "name": u.name,
         "role": u.role.value,
         "roles": [u.role.value] + extras,
+        # Home department: which confidential contracts this person can read.
+        "department_id": u.department_id,
+        "department_name": u.department.name if getattr(u, "department", None) else None,
         "is_active": u.is_active,
         "created_at": u.created_at.isoformat() if u.created_at else None,
     }
@@ -103,6 +108,17 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "payment_term": c.payment_term,
         "notice_period": c.notice_period,
         "contract_link": c.contract_link,
+        # The file's own name, taken off the stored path here rather than in the
+        # browser: contract_link is a path on the server, and which separator it
+        # uses is the server's business, not the client's.
+        "document_filename": PurePath(c.contract_link).name if c.contract_link else None,
+        # Who validated the record, for the contracts list. Eager-loaded with the
+        # other list relations, so this costs no extra query per row.
+        "validated_by_name": c.validated_by.name if c.validated_by else None,
+        # Who may read this record (R1). On the list payload, not just detail:
+        # a reader needs to see at a glance which rows are classified, and the
+        # badge is how somebody notices a contract is wrongly left open.
+        "confidentiality": getattr(c, "confidentiality", None) or "STANDARD",
         "contract_type": c.contract_type,
         "location": c.location,
         "phi_shared": c.phi_shared,
@@ -115,6 +131,9 @@ def contract_out(c: Contract, detail: bool = False) -> dict:
         "derived_fields": c.derived_fields or [],
         "learned_fields": c.learned_fields or [],
         "confidence": c.confidence or {},
+        # The master agreement this contract sits under (R7), so a list row can
+        # show that an SOW is not a standalone commitment.
+        "parent_sr_no": c.parent_sr_no,
         "renews_contract_id": c.renews_contract_id,
         "thread_id": c.thread_id,
         "group_id": c.group_id,

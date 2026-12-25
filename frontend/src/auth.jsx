@@ -22,7 +22,19 @@ export function AuthProvider({ children }) {
   }
 
   async function login(email, password) {
-    persist(await api.post('/auth/login', { email, password }))
+    const res = await api.post('/auth/login', { email, password })
+    // A second factor is owed: no session yet, just a short-lived challenge the
+    // login page exchanges for one. Returned rather than thrown so the caller
+    // can show the code field instead of an error.
+    if (res.mfa_required) return { mfaRequired: true, challenge: res.challenge }
+    persist(res)
+    return { mfaRequired: false, enrolmentRequired: !!res.mfa_enrolment_required }
+  }
+
+  async function completeMfa(challenge, code) {
+    const res = await api.post('/auth/mfa/verify', { challenge, code })
+    persist(res)
+    return res
   }
 
   async function loginWithGoogle(credential) {
@@ -79,7 +91,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, login, loginWithGoogle, adoptServerSession, logout, isAdmin, isSuperAdmin, canValidate, canAuthor, isLegal, isApprover, canSeePage }}>
+    <AuthContext.Provider value={{ user, login, completeMfa, loginWithGoogle, adoptServerSession, logout, isAdmin, isSuperAdmin, canValidate, canAuthor, isLegal, isApprover, canSeePage }}>
       {children}
     </AuthContext.Provider>
   )

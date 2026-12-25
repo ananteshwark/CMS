@@ -161,6 +161,24 @@ def extract_attributes(text: str) -> dict:
     return merged
 
 
+def attribute_value(attributes: dict, key: str, default=None):
+    """One attribute's value, whatever shape the column is in.
+
+    Each attribute is stored as `{"value": …, "evidence": …}` — the evidence is
+    the point of the feature, since an unverifiable number in a compliance
+    filter is worse than no number. Callers reading the column directly kept
+    getting the wrapper back and silently comparing a dict, so the read lives
+    here once. A bare value is accepted too, for fixtures and for anything
+    written before the wrapper existed.
+    """
+    entry = (attributes or {}).get(key)
+    if entry is None:
+        return default
+    if isinstance(entry, dict) and "value" in entry:
+        return entry["value"]
+    return entry
+
+
 def matches_filter(attributes: dict, key: str, op: str, value) -> bool:
     """Evaluate one attribute filter against a contract's extracted attributes."""
     entry = (attributes or {}).get(key)

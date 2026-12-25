@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import { confirmDialog } from '../confirm'
 
+// The key is the server's, the label is the reader's — as everywhere else
+// here, translating one must not translate the other.
 const TYPES = [
-  { key: 'contract', label: 'Contracts' },
-  { key: 'vendor', label: 'Vendors' },
-  { key: 'department', label: 'Departments' },
+  { key: 'contract', labelKey: 'retention.contracts' },
+  { key: 'vendor', labelKey: 'retention.vendors' },
+  { key: 'department', labelKey: 'retention.departments' },
 ]
 
 export default function Retention() {
+  const { t, fmt } = useI18n()
   const [summary, setSummary] = useState({})
   const [entityType, setEntityType] = useState('contract')
   const [items, setItems] = useState([])
@@ -37,51 +41,48 @@ export default function Retention() {
   }
 
   async function purge(id, label) {
-    if (!await confirmDialog(`Permanently delete ${entityType} "${label}"? This cannot be undone.`)) return
+    if (!await confirmDialog(t('retention.purgeConfirm', { type: t(`retention.${entityType}s`), label }))) return
     setError(null); setMessage(null)
     try {
       await api.post('/retention/purge', { entity_type: entityType, id })
-      setMessage(`Purged ${entityType} #${id}`)
+      setMessage(t('retention.purged', { type: t(`retention.${entityType}s`), id }))
       load(); loadSummary()
     } catch (e) { setError(e.message) }
   }
 
   return (
     <div>
-      <h2>Data Retention</h2>
-      <p className="hint">
-        Soft-deleted records are kept until an administrator restores or permanently
-        purges them. Purging is irreversible; a vendor or department still referenced
-        by a live contract cannot be purged.
-      </p>
+      <h2>{t('retention.title')}</h2>
+      <p className="hint">{t('retention.intro')}</p>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       <div className="toolbar">
-        {TYPES.map((t) => (
-          <button key={t.key} className={entityType === t.key ? '' : 'secondary'} onClick={() => setEntityType(t.key)}>
-            {t.label} ({summary[t.key] ?? 0})
+        {TYPES.map((kind) => (
+          <button key={kind.key} className={entityType === kind.key ? '' : 'secondary'} onClick={() => setEntityType(kind.key)}>
+            {t(kind.labelKey)} ({summary[kind.key] ?? 0})
           </button>
         ))}
       </div>
 
       <table className="grid">
-        <thead><tr><th>ID</th><th>Record</th><th>Deleted at</th><th></th></tr></thead>
+        <thead><tr><th>{t('retention.colId')}</th><th>{t('retention.colRecord')}</th>
+          <th>{t('retention.colDeletedAt')}</th><th></th></tr></thead>
         <tbody>
           {items.map((it) => (
             <tr key={it.id}>
               <td>{it.id}</td>
               <td>{it.label}</td>
-              <td>{it.deleted_at ? new Date(it.deleted_at).toLocaleString() : '—'}</td>
+              <td>{fmt.dateTime(it.deleted_at)}</td>
               <td>
                 <div className="toolbar" style={{ margin: 0 }}>
-                  <button className="secondary" onClick={() => restore(it.id)}>Restore</button>
-                  <button className="danger" onClick={() => purge(it.id, it.label)}>Purge</button>
+                  <button className="secondary" onClick={() => restore(it.id)}>{t('retention.restore')}</button>
+                  <button className="danger" onClick={() => purge(it.id, it.label)}>{t('retention.purge')}</button>
                 </div>
               </td>
             </tr>
           ))}
-          {items.length === 0 && <tr><td colSpan={4} className="hint">No soft-deleted {entityType}s.</td></tr>}
+          {items.length === 0 && <tr><td colSpan={4} className="hint">{t('retention.empty')}</td></tr>}
         </tbody>
       </table>
     </div>

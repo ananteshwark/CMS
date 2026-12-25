@@ -382,6 +382,57 @@ def send_contract_reminder(
             )
 
 
+def due_contracts(
+    db: Session,
+    today: date,
+    *,
+    rule_for=None,
+) -> list[tuple[Contract, ReminderRule | None, int]]:
+    """Every contract whose reminder fires on `today`, with its rule and the
+    days remaining.
+
+    `run_daily_check` sends these; the rehearsal in `services/rehearsal.py`
+    displays them without sending. Both go through here on purpose. A preview
+    that reimplements the selection is only honest until somebody changes one
+    copy, and the whole value of this preview is that an administrator can
+    trust it before letting mail go to a counterparty.
+
+    `rule_for` substitutes the rule resolution, which is how the rehearsal
+    answers "what would happen if I saved this rule" without saving it. It
+    takes a contract and returns a rule or None.
+    """
+    resolve = rule_for or (lambda contract: resolve_rule(db, contract))
+    contracts = (
+        db.query(Contract)
+        .filter(Contract.status.in_(reminder_statuses(db)))
+        .filter(Contract.deleted_at.is_(None))
+        .filter(Contract.end_date.isnot(None))
+        # Renewed/terminated contracts stop reminding automatically
+        .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
+        .all()
+    )
+    due: list[tuple[Contract, ReminderRule | None, int]] = []
+    for contract in contracts:
+        # Snoozed contracts are skipped until their snooze date passes
+        if contract.reminders_snoozed_until and today < contract.reminders_snoozed_until:
+            continue
+
+        days_remaining = (contract.end_date - today).days
+        if days_remaining < 0 and contract.reminders_acknowledged:
+            continue
+
+        rule = resolve(contract)
+        offsets = contract.custom_offsets or (rule.offsets if rule else None)
+        if not offsets:
+            continue
+        periodicity = rule.periodicity_days if rule else None
+        post_expiry = rule.post_expiry_days if rule else None
+
+        if is_reminder_due(days_remaining, offsets, periodicity, post_expiry):
+            due.append((contract, rule, days_remaining))
+    return due
+
+
 def run_daily_check(db: Session, today: date | None = None) -> int:
     """Evaluate every eligible contract; returns the number of reminders fired."""
     if today is None:
@@ -411,50 +462,38 @@ def run_daily_check(db: Session, today: date | None = None) -> int:
     except Exception:
         log.exception("Auto-renewal drafting failed")
 
-    contracts = (
+    fired = 0
+    for contract, rule, days_remaining in due_contracts(db, today):
+        send_contract_reminder(db, contract, rule, days_remaining)
+        fired += 1
+        # In-app notification for the contract's owner, if assigned
+        if contract.assignee_id:
+            from .user_notifications import create_notification
+            when = (
+                f"expires in {days_remaining} day(s)" if days_remaining >= 0
+                else f"expired {-days_remaining} day(s) ago"
+            )
+            create_notification(
+                db, contract.assignee_id, "reminder",
+                f"Contract #{contract.sr_no} {when}", f"/contracts/{contract.sr_no}",
+            )
+
+    # Keep lifecycle status in sync. This used to sit inside the evaluation
+    # loop; it covers every in-scope contract rather than only the ones that
+    # fired, so it needs its own query. The status filter is the same one the
+    # loop ran under — `sweep_expired` above only handles VALIDATED, and which
+    # statuses remind is an admin setting.
+    expired_today = (
         db.query(Contract)
         .filter(Contract.status.in_(reminder_statuses(db)))
         .filter(Contract.deleted_at.is_(None))
         .filter(Contract.end_date.isnot(None))
-        # Renewed/terminated contracts stop reminding automatically
-        .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
+        .filter(Contract.end_date < today)
+        .filter(Contract.lifecycle_status == LifecycleStatus.ACTIVE)
         .all()
     )
-    fired = 0
-    for contract in contracts:
-        # Snoozed contracts are skipped until their snooze date passes
-        if contract.reminders_snoozed_until and today < contract.reminders_snoozed_until:
-            continue
-
-        days_remaining = (contract.end_date - today).days
-        if days_remaining < 0 and contract.reminders_acknowledged:
-            continue
-
-        rule = resolve_rule(db, contract)
-        offsets = contract.custom_offsets or (rule.offsets if rule else None)
-        if not offsets:
-            continue
-        periodicity = rule.periodicity_days if rule else None
-        post_expiry = rule.post_expiry_days if rule else None
-
-        if is_reminder_due(days_remaining, offsets, periodicity, post_expiry):
-            send_contract_reminder(db, contract, rule, days_remaining)
-            fired += 1
-            # In-app notification for the contract's owner, if assigned
-            if contract.assignee_id:
-                from .user_notifications import create_notification
-                when = (
-                    f"expires in {days_remaining} day(s)" if days_remaining >= 0
-                    else f"expired {-days_remaining} day(s) ago"
-                )
-                create_notification(
-                    db, contract.assignee_id, "reminder",
-                    f"Contract #{contract.sr_no} {when}", f"/contracts/{contract.sr_no}",
-                )
-
-        # Keep lifecycle status in sync
-        if days_remaining < 0 and contract.lifecycle_status == LifecycleStatus.ACTIVE:
-            contract.lifecycle_status = LifecycleStatus.EXPIRED
+    for contract in expired_today:
+        contract.lifecycle_status = LifecycleStatus.EXPIRED
     db.commit()
 
     # Obligation reminders (F2): the register's due dates chase themselves too.

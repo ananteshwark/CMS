@@ -58,10 +58,10 @@ class TestProviderTest:
 
     def test_only_admins_can_probe(self, client, admin_headers):
         client.post("/api/auth/users", headers=admin_headers, json={
-            "email": "viewer-ai@example.com", "name": "V", "password": "password123",
+            "email": "viewer-ai@example.com", "name": "V", "password": "quillcaper7731",
             "roles": ["VIEWER"]})
         tok = client.post("/api/auth/login", json={
-            "email": "viewer-ai@example.com", "password": "password123"}).json()["token"]
+            "email": "viewer-ai@example.com", "password": "quillcaper7731"}).json()["token"]
         r = client.post("/api/settings/ai-test", headers={"Authorization": f"Bearer {tok}"})
         assert r.status_code == 403
 

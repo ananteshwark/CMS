@@ -92,3 +92,25 @@ def export_audit(
 def entity_types(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     rows = db.query(AuditLog.entity_type).distinct().all()
     return sorted({r[0] for r in rows})
+
+
+@router.get("/verify")
+def verify_audit_chain(limit: int | None = None, db: Session = Depends(get_db),
+                       _: User = Depends(require_admin)):
+    """Check the audit log's hash chain (R12).
+
+    The log has always described itself as immutable; this is what makes that
+    checkable. A `broken` result means an entry was changed or removed after it
+    was written — which is the thing the chain exists to make visible.
+    """
+    from ..services.integrity import verify_chain
+    return verify_chain(db, limit=limit)
+
+
+@router.get("/documents/verify")
+def verify_documents(limit: int = 500, db: Session = Depends(get_db),
+                     _: User = Depends(require_admin)):
+    """Re-hash every stored contract document and report any that have changed
+    on disk since they were filed."""
+    from ..services.integrity import sweep_documents
+    return sweep_documents(db, limit=limit)

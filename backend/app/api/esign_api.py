@@ -181,6 +181,29 @@ def required_gates(db, draft: ContractDraft) -> list[str]:
     return [s["key"] for s in required_stages(db, draft)]
 
 
+def _is_overdue(approval) -> bool:
+    from ..services.approval_sla import is_overdue
+    return bool(approval is not None and is_overdue(approval))
+
+
+def _start_clocks(db, draft: ContractDraft) -> None:
+    """Stamp the SLA clock on every gate that is decidable as of now.
+
+    Called after the two events that can open one — requesting the approvals,
+    and a decision that clears the band in front. The nightly sweep does the
+    same thing, so a gate opened by neither (a policy edit, say) is picked up
+    within a day; doing it here as well means the common case is exact rather
+    than up to twenty-four hours late.
+    """
+    from ..services.approval_sla import stamp_activation
+
+    rows = {a.gate: a for a in db.query(Approval).filter(Approval.draft_id == draft.id).all()}
+    for stage in _approvals_state(db, draft)["required"]:
+        appr = rows.get(stage["gate"])
+        if appr is not None and appr.status == ApprovalStatus.PENDING and stage.get("active"):
+            stamp_activation(db, appr, stage.get("sla_days"))
+
+
 def _approvals_state(db, draft: ContractDraft) -> dict:
     stages = required_stages(db, draft)
     rows = db.query(Approval).filter(Approval.draft_id == draft.id).all()
@@ -203,11 +226,37 @@ def _approvals_state(db, draft: ContractDraft) -> dict:
             "approver_role": s["approver_role"], "sla_days": s.get("sla_days"),
             "status": status, "approval_id": a.id if a else None,
             "reason": a.reason if a else None,
+            # Why the approver was eligible — "role", "admin" or "delegation".
+            # Null on decisions taken before the basis was recorded, which is
+            # honest: it was not captured then and must not be guessed at now.
+            "decided_basis": a.decided_basis if a else None,
+            "decided_on_behalf_of": (
+                (db.get(User, a.decided_on_behalf_of_id).name
+                 if db.get(User, a.decided_on_behalf_of_id) else None)
+                if a and a.decided_on_behalf_of_id else None),
             "requested": a is not None,
             "active": prior_all_approved,  # can be decided now (sequential)
+            # The deadline as stamped when this gate opened, so the screen shows
+            # the commitment that was actually made rather than one recomputed
+            # from a policy that may have been edited since.
+            "due_at": a.due_at.isoformat() if a and a.due_at else None,
+            "overdue": _is_overdue(a),
         })
     satisfied = all(x["status"] == "APPROVED" for x in out)
     return {"required": out, "satisfied": satisfied}
+
+
+@router.get("/approvals/overdue")
+def approvals_overdue(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+    """Every approval past its deadline, worst first.
+
+    Read by the dashboard card and available on its own for a report. Not
+    restricted to the caller's own gates on purpose: an approval nobody has
+    answered is an organisational problem, and hiding it from everyone but the
+    person already not answering it is how it stays unanswered.
+    """
+    from ..services.approval_sla import overdue_report
+    return {"rows": overdue_report(db)}
 
 
 @router.get("/drafts/{draft_id}/approvals")
@@ -225,6 +274,7 @@ def request_approval(draft_id: int, gate: str, db: Session = Depends(get_db),
     appr = Approval(draft_id=draft_id, gate=gate, status=ApprovalStatus.PENDING)
     db.add(appr)
     db.flush()
+    _start_clocks(db, draft)
     _notify_approvers(db, draft, gate, requested_by=user)
     log_action(db, "contract_draft", draft_id, "REQUEST_APPROVAL", user_id=user.id, new_value=gate)
     db.commit()
@@ -312,6 +362,7 @@ def request_all_approvals(draft_id: int, db: Session = Depends(get_db),
     if created:
         log_action(db, "contract_draft", draft_id, "REQUEST_APPROVALS", user_id=user.id,
                    new_value=f"{created} stage(s)")
+    _start_clocks(db, draft)
     db.commit()
     return _approvals_state(db, draft)
 
@@ -324,45 +375,27 @@ def decide_approval(approval_id: int, payload: ApprovalDecision, db: Session = D
         raise HTTPException(404, "Approval not found")
     if payload.status not in ("APPROVED", "REJECTED"):
         raise HTTPException(400, "status must be APPROVED or REJECTED")
-    from ..models import UserRole
-    from ..auth import user_roles
-    draft0 = db.get(ContractDraft, appr.draft_id)
-    # Find this gate's stage in the (policy or legacy) approval workflow to get its
-    # required approver role and whether it's active yet under sequential ordering.
-    stage = next((s for s in _approvals_state(db, draft0)["required"] if s["gate"] == appr.gate), None) if draft0 else None
-    role_name = (stage or {}).get("approver_role", "APPROVER")
-    allowed = {UserRole.ADMIN, UserRole.SUPER_ADMIN, _stage_role(role_name)}
-    if user_roles(user).isdisjoint(allowed):
-        raise HTTPException(403, f"The “{(stage or {}).get('name', appr.gate)}” approval must be "
-                                 f"decided by {role_name.title()} (or an admin).")
-    if payload.status == "APPROVED" and stage is not None and not stage.get("active", True):
-        raise HTTPException(409, "An earlier approval stage is still pending — approve those first.")
-    appr.status = ApprovalStatus(payload.status)
-    appr.approver_id = user.id
-    appr.reason = payload.reason
-    appr.decided_at = utcnow()
-    draft = db.get(ContractDraft, appr.draft_id)
-    if draft and payload.status == "APPROVED":
-        state = _approvals_state(db, draft)
-        if state["satisfied"] and draft.status in (DraftStatus.NEGOTIATION, DraftStatus.INTERNAL_REVIEW, DraftStatus.DRAFT):
-            draft.status = DraftStatus.INTERNAL_APPROVED
-    log_action(db, "contract_draft", appr.draft_id, "DECIDE_APPROVAL", user_id=user.id,
-               field=appr.gate, new_value=payload.status)
+    result = _record_decision(db, appr.draft_id, appr.gate, user, payload.status,
+                              payload.reason, approval=appr, channel="in the app")
     db.commit()
-    return {"approval_id": appr.id, "status": appr.status.value}
+    return {"approval_id": result["approval_id"], "status": result["status"]}
 
 
 def _record_decision(db, draft_id: int, stage_key: str, user: User,
-                     decision: str, note: str | None) -> dict:
+                     decision: str, note: str | None, approval: Approval | None = None,
+                     channel: str = "in the app") -> dict:
     """Apply an approval decision on behalf of `user` for one stage (H4).
 
-    Shared by the in-app endpoint and the one-tap email link so both paths go
-    through the same role check, sequencing rule and status transition.
+    The one place an approval is decided. The in-app endpoint and the one-tap
+    email link both come through here, which the docstring used to claim while
+    the two had in fact drifted: the email path kept its own role check, missed
+    delegation, never started the next stage's clock and wrote a second audit
+    entry. A rule enforced in one of two paths is a path somebody will find.
     """
     draft = db.get(ContractDraft, draft_id)
     if draft is None or draft.deleted_at is not None:
         raise HTTPException(404, "Draft not found")
-    appr = (
+    appr = approval or (
         db.query(Approval)
         .filter(Approval.draft_id == draft_id, Approval.gate == stage_key)
         .order_by(Approval.id.desc())
@@ -373,27 +406,37 @@ def _record_decision(db, draft_id: int, stage_key: str, user: User,
     if appr.status != ApprovalStatus.PENDING:
         raise HTTPException(409, f"This approval was already {appr.status.value.lower()}")
 
-    from ..auth import user_roles
-    from ..models import UserRole
+    from ..services.approval_rules import eligibility
+
     stage = next((s for s in _approvals_state(db, draft)["required"]
                   if s["gate"] == stage_key), None)
-    role_name = (stage or {}).get("approver_role", "APPROVER")
-    allowed = {UserRole.ADMIN, UserRole.SUPER_ADMIN, _stage_role(role_name)}
-    if user_roles(user).isdisjoint(allowed):
-        raise HTTPException(403, f"The “{(stage or {}).get('name', stage_key)}” approval must be "
-                                 f"decided by {role_name.title()} (or an admin).")
+    # Role, cover and separation of duties in one answer, so the two callers
+    # cannot come to different conclusions about what the rule is.
+    verdict = eligibility(db, draft, {**(stage or {}), "gate": stage_key}, user)
+    if not verdict.allowed:
+        raise HTTPException(verdict.status, verdict.refusal)
     if decision == "APPROVED" and stage is not None and not stage.get("active", True):
         raise HTTPException(409, "An earlier approval stage is still pending — approve those first.")
 
     appr.status = ApprovalStatus(decision)
     appr.approver_id = user.id
+    appr.decided_on_behalf_of_id = verdict.on_behalf_of
+    appr.decided_basis = verdict.basis
     appr.reason = note
     appr.decided_at = utcnow()
     if decision == "APPROVED":
+        # This approval may have cleared the band in front of a later stage,
+        # which starts that stage's clock now rather than at the next sweep.
+        _start_clocks(db, draft)
         state = _approvals_state(db, draft)
         if state["satisfied"] and draft.status in (
                 DraftStatus.NEGOTIATION, DraftStatus.INTERNAL_REVIEW, DraftStatus.DRAFT):
             draft.status = DraftStatus.INTERNAL_APPROVED
+    detail = f"{decision} ({channel}, as {verdict.basis}"
+    if verdict.on_behalf_of:
+        detail += f" for #{verdict.on_behalf_of}"
+    log_action(db, "contract_draft", draft_id, "DECIDE_APPROVAL", user_id=user.id,
+               field=stage_key, new_value=detail + ")")
     return {"approval_id": appr.id, "status": appr.status.value,
             "draft_status": draft.status.value}
 

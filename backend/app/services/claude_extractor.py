@@ -44,8 +44,12 @@ def _client(api_key: str | None) -> anthropic.Anthropic:
     return anthropic.Anthropic()
 
 
-def run_claude(prompt: str, model: str, api_key: str | None) -> dict:
-    """Call Claude with structured output; returns {"data", "confidence", "model"}."""
+def run_claude(prompt: str, model: str, api_key: str | None, schema: dict | None = None) -> dict:
+    """Call Claude with structured output; returns {"data", "confidence", "model"}.
+
+    `schema` is accepted for signature parity with the providers that enforce
+    one; Claude is steered by the prompt, which already describes the shape.
+    """
     client = _client(api_key)
 
     def do_call() -> dict:

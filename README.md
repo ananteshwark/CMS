@@ -87,6 +87,274 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
 
 ## Key behaviors
 
+- **Extraction keeps the document's shape.** A contract's commercial substance is
+  in its tables — the rate card, the service levels, the payment schedule — and
+  flattened to a run of words "450,000" stops being the monthly rate for L2
+  support and becomes a number somewhere in the document. Tables come out as
+  pipe-delimited rows in the position they occupy, and Word heading levels are
+  marked (`## 1. Charges`) so a section title stays distinguishable from the
+  sentence before it. Each source loses the structure differently, so each is
+  handled on its own terms: **DOCX** is walked in body order (it previously read
+  every paragraph and *then* appended every table, so a rate card in section 1
+  came out below the signature block), **PDF** is read in pypdf's layout mode and
+  the columns recovered from the resulting grid, and a **scan** is reconstructed
+  from the per-word boxes OCR already records. Wrapped cells are rejoined to
+  their row. Detection is deliberately conservative — numbered clause lists,
+  signature blocks and page footers stay prose, because a false table invents a
+  header row and claims the first line labels everything beneath it.
+- **Only executed contracts enter the register.** An unsigned draft, template or
+  covering note arriving in the watched folder used to become a row somebody
+  validated and then rejected — and it looked exactly like a real contract until
+  they opened it. Files with no evidence of a signature are archived instead,
+  before the model is called, so an unsigned file costs no tokens. The check is
+  the hard part: an unsigned template contains the whole signature block, so what
+  counts is a *completed* block, a PDF signature object, or an e-sign artefact
+  (DocuSign/Adobe envelope, "Digitally signed by", `/s/`). It leans towards
+  processing when uncertain, because a false "unsigned" hides a real obligation
+  while a false "signed" only leaves a draft in the queue where a person sees it.
+  Archived files stay on disk and in the ingestion log, and a validator can
+  **Process anyway** when the check got it wrong. Turn the gate off entirely with
+  `require_signed_documents`.
+- **Master agreements and what sits under them.** The register had renewal
+  chains — time-successive, this year's contract replacing last year's — and
+  amendments as attachments, but no way to say one contract *operates under*
+  another. An SOW can now sit under its MSA, and two things follow. Terms flow
+  down: an SOW rarely restates the master's payment terms or notice period, so
+  those are resolved from the master **at read time and labelled as inherited**,
+  rather than copied at link time — a copy goes stale the moment the master is
+  amended, silently, which is the worst way for a contract term to be wrong.
+  And exposure rolls up: a master's real commitment is its own value plus
+  everything beneath it, which is what makes "our total exposure to this vendor"
+  answerable. Currencies are reported separately and never summed, because this
+  install has no FX rate and one number mixing rupees and dollars is worse than
+  two honest ones. Loops and excessive nesting are refused with a reason; a
+  child the reader may not open appears in neither the list nor the roll-up.
+- **Contracts that arrive by email.** There were two ingestion sources — a
+  watched folder and Google Drive — and executed contracts arrive as email
+  attachments almost everywhere, so somebody was saving them to a folder by
+  hand. That is exactly the manual step the pipeline exists to remove, and the
+  point at which contracts go missing. A monitored mailbox (IMAP, so an internal
+  Exchange server works) now feeds attachments into the same pipeline, recording
+  **who sent it and under what subject** against each file — "where did this
+  contract come from" is the first question asked about one nobody recognises.
+
+  An email address is an open door in a way a watched folder is not: anyone who
+  knows it can put a file in front of the extraction pipeline. So there is a
+  sender allowlist (a full address, or a domain as `@example.com`), attachments
+  are filtered by extension and size before anything is written to disk, and the
+  filename — which the sender controls — is reduced to a safe basename. Each
+  attachment is imported exactly once, keyed on Message-ID, with a content hash
+  fallback for the scanners and fax gateways that omit it.
+- **Measuring whether search actually finds the right clause — and what that
+  measurement found.** There was already an eval for retrieval and it asked the
+  wrong question: on eleven hand-picked pairs, does a paraphrase outscore
+  unrelated text? That is separability, and a system can pass every pair while
+  burying the answer at rank forty, because ranking against one distractor is
+  not ranking against a corpus. So retrieval is now measured the way the
+  literature measures it — **recall@k and MRR over a corpus of contract
+  passages**, asked in the words a person types rather than the contract's, with
+  a word-overlap baseline alongside so the numbers can be read at all.
+
+  The first run was not flattering. On realistic questions the configured
+  provider returned the right passage first **11% of the time** and missed the
+  top five on 14 of 18 questions — worse than plain word overlap at recall@5.
+  The separability eval had been passing throughout.
+
+  The obvious fix was to teach the lexicon the everyday phrasings people use,
+  and it looked spectacular: recall@1 went from 0.11 to 0.67 and every question
+  found its answer in the top five. **It was almost entirely overfitting.** On a
+  second set of questions, written afterwards and never used to change anything,
+  the additions moved the numbers *not at all* — identical recall and MRR before
+  and after. The lexicon helps exactly the phrasings written into it and
+  generalises to none of the others, which is the honest case for carrying a
+  neural encoder rather than an assertion that one would be better.
+
+  So the admin screen shows **both** sets and says which is which, because
+  showing only the tuned number is how a search engine comes to look excellent
+  and feel poor. One bug surfaced while building it: an absent neural model does
+  not fail, it silently falls back to the default provider — right for serving,
+  wrong for measuring, because the comparison would have shown the two scoring
+  identically and concluded the encoder was not worth installing when it had
+  never run. Availability is now checked before a provider is measured.
+- **What we actually know about a counterparty, in one place.** The pieces
+  existed and never met: spend concentration was a report, uncapped liability
+  was a portfolio filter, service-level breaches were a tab on one contract, an
+  expired insurance certificate was a row on another screen, and the supplier's
+  risk rating was a word somebody typed two years ago. "What is our exposure to
+  this supplier, and what is the evidence" took five pages and a good memory —
+  and it is asked at exactly two moments, before a renewal and after something
+  has gone wrong, when an impression is a poor substitute for a list of facts.
+
+  Six factors now assemble into one view: share of our spend (per currency,
+  never summed), contracts carrying terms in their favour, service levels they
+  missed, compliance documents expired or absent, obligations they owe us that
+  are overdue, and how much is up for renewal soon. **Every point is
+  attributable** — each factor carries the sentence that earned it and links to
+  the contracts behind it, because a score nobody can interrogate is either
+  ignored or over-trusted, and both are worse than no score.
+
+  Three deliberate refusals. A counterparty **nobody measures scores zero
+  rather than well**: absence of evidence is not evidence of good delivery, and
+  rewarding it would tell people to stop measuring. **Our own** overdue
+  obligations never count against them. And the **rating a person typed is never
+  overwritten** — their judgement may rest on a site visit or a regulator's
+  letter this system will never hold, so the two are shown side by side and a
+  disagreement is surfaced rather than resolved. The report also states what it
+  is not: there is no credit rating, sanctions screening or view of their
+  finances here, because this installation has no network and inventing them
+  from contract data would be worse than leaving them out.
+- **A copy of a contract that is safe to hand over.** Contracts get shared
+  outside the people who signed them — with an auditor, an insurer, a regulator,
+  the other side of a dispute. What the recipient must not see is usually a
+  small part of the document: the pricing, the individuals named, the account
+  numbers. The options were send all of it or send none, and the first happens
+  more often than anybody admits.
+
+  The decision that shapes this is how the copy is *made*. Drawing black
+  rectangles over the original PDF is the approach that has embarrassed
+  governments and law firms repeatedly: the text is still in the file underneath
+  and a reader can select, copy or extract it. It looks right on screen and
+  leaks completely. So nothing is drawn over anything — the copy is **built from
+  scratch** out of text that never contained the sensitive spans, which makes
+  that failure structurally impossible rather than merely avoided. Every copy is
+  checked before it is handed over: the produced PDF is read back and the
+  download is refused if any redacted passage can still be found in it. The cost
+  is stated plainly rather than hidden: the copy carries the words, not the
+  signatures and the original layout.
+
+  Detection proposes and **a person decides** — automatic redaction that
+  silently misses a name is worse than none, because it gets trusted. Money
+  amounts, email addresses, phone numbers however they are grouped, PAN/GSTIN
+  and other identifiers, bank details and names after the phrases contracts use
+  to introduce them are each shown in their own sentence with a tick beside
+  them, and any other term can be added. The copy carries a manifest — what was
+  removed, how much of each kind, by whom and why — because a document with
+  unexplained gaps proves nothing, and producing one is recorded in the audit
+  log: it is a contract leaving the building.
+- **Service credits, and the money a portfolio quietly loses.** A contract's
+  service levels were text. The register could find "99.5% uptime" in a document
+  and could not answer the question that follows it: did the vendor deliver, and
+  if not, what do they owe us? Nobody asked, because asking meant reading the
+  clause, working the credit out by hand, and then finding the claim window had
+  closed three weeks ago. That is value leakage — money the contract already
+  entitles you to, lost because nothing was counting.
+
+  A contract's commitments are now records: the metric, the target, whether it
+  must be met *at least* or *at most*, the credit table, the fee a percentage is
+  a percentage of, and the days the contract allows for claiming. Somebody
+  records what the vendor delivered each period and the register says what it
+  earned. Three details carry it. The **worst** matching tier wins, because
+  credit tables are a ladder and a bad month satisfies every rung — taking the
+  first match under-claims by exactly the amount worth claiming for. A
+  percentage with **no fee behind it stays a percentage**, reported as such
+  rather than as a number nobody can invoice. And exactly on target is a promise
+  kept, not a breach — the alternative invents claims that get argued and lost.
+
+  A breach raises an **obligation with the claim deadline on it**. That is the
+  step that actually recovers the money: a report is read quarterly at best,
+  while an obligation is chased by the reminder run that already exists. A
+  credit whose window closes moves to lost, recorded as a state change so "we
+  lost this much last year" stays the same number next quarter.
+
+  The **Value Leakage** page reads across the portfolio for four more patterns
+  already latent in the data: credits unclaimed and credits lost, auto-renewals
+  that rolled because the notice window passed with no decision recorded,
+  payments made against a contract that had ended and no renewal covers, and
+  billing above the value the contract was signed for. As much care went into
+  what it must *not* report — the contract that was properly renewed, the final
+  invoice inside a 45-day trailing window, a currency that cannot be compared to
+  the contract's — because a report that flags every well-managed contract is
+  read once. Nothing is estimated, currencies are never summed, and each finding
+  names the invoice and the date rather than offering a modelled total.
+- **Accounts that close when somebody leaves.** Accounts arrived here three ways
+  — an administrator typing them in, Google sign-in, OIDC auto-provision — and
+  left by none. When somebody resigned their account stayed open until a person
+  remembered to switch it off, and because local password login always remains
+  available, disabling them in Active Directory did not close this door. On an
+  air-gapped box that *is* the control: there is no cloud IdP session to revoke.
+
+  Directory sync (LDAP/AD, over the internal network) now matches the register of
+  accounts against the directory and proposes a set of changes. The dangerous
+  part of that is the fix itself, so five decisions shape it. **Nothing is
+  deleted, only closed** — a user is referenced by the contracts they validated
+  and every audit row they wrote, and a closure is reversible. **Only governed
+  accounts are deprovisioned**: an account becomes governed the first time it
+  matches a directory entry, so the break-glass administrator and the service
+  account are reported as unmanaged and never touched. **An empty result does
+  nothing at all**, because "no users found" is a wrong base DN far more often
+  than a company with no staff. **A run that would close more than a set share of
+  accounts stops and asks.** And **the directory cannot grant or remove Super
+  Admin**, or whoever administers the AD groups would own this application.
+
+  The panel runs test → preview → sync in that order, and the preview is a list
+  of names; the server recomputes the plan when you press Run, so the browser can
+  never hand back an edited one. An account closed by a sync stops working at
+  once rather than when its token expires, because every request re-checks it.
+  `ldap3` is an optional dependency, imported only when this is switched on.
+
+  Alongside it, an **access review export**: every person and every API token in
+  one CSV, with the flags a reviewer actually chases — dormant for 90 days or
+  never used, privileged, no second factor, governed by no directory, a token
+  that can write, a token with no expiry. One table rather than three, because a
+  separate export is the one that gets skimmed. The export is itself audited.
+- **An API that can be written to, not only read.** Integration ran one way: an
+  ERP or purchasing system could see the register but could not raise a contract
+  request, attach a signed copy or close a milestone. Cloud SaaS connectors are
+  rightly out of scope for an air-gapped install, which makes the open API the
+  *only* integration route — and half of it was missing. Four writes now exist
+  (`POST /api/v1/contract-requests`, `POST /api/v1/contracts/{sr_no}/documents`,
+  `PATCH /api/v1/obligations/{id}`, `POST /api/v1/contracts/{sr_no}/notes`), and
+  two things had to be right before offering them.
+
+  *A token gains nothing retrospectively.* Each write names the scope it needs,
+  an administrator ticks scopes when issuing a token (or changes them later, and
+  the change is audited with what it was), and **an absent scope list reads as
+  read-only**. Every token issued before scopes existed has no list recorded, and
+  the other reading — "no restriction, so allow everything" — would have handed
+  write access to every integration in the field on the day this shipped,
+  including the reporting token somebody created two years ago and forgot.
+
+  *A retry does not act twice.* An integration whose request times out cannot
+  tell whether it arrived, so it retries; without protection that is a second
+  contract request or a milestone closed twice. Writes honour an
+  `Idempotency-Key` header, storing the key in the same transaction as the write
+  it describes so the two cannot come apart. The same key with a *different* body
+  is refused with 409 rather than replayed — that is a client bug, and replaying
+  would hide it while silently dropping the second write. Keys are scoped per
+  token, so two integrations both counting from 1 do not replay each other.
+
+  Writes are attributed in the audit log to the token by name with **no user
+  id**: nobody signed in, and putting a person's name against something they did
+  not do is the one thing an audit trail must never do. Record-level security
+  applies to writes exactly as it does to reads — a token is not a person, so it
+  has the open tier only, and a write against a classified contract is refused
+  with 404 rather than 403.
+- **Signing a contract without leaving the building.** The air-gapped claim used
+  to hold for the whole lifecycle except the one step that makes a contract
+  binding: signature went to DocuSign's cloud. Selecting **Digital Signature
+  Certificate** as the e-signature provider signs the PDF here, in the form the
+  IT Act 2000 recognises, with no network at all. Two modes, because Indian
+  practice uses both: `server` signs with the organisation's own `.pfx`
+  certificate the moment a contract is sent, and `token` leaves signing to the
+  person holding the USB DSC — they download the contract, sign it with their own
+  DSC utility, and upload it, and the upload is refused unless it carries a valid
+  signature covering the whole document (the easy mistake is uploading the
+  original by accident).
+
+  The signature is a standard `adbe.pkcs7.detached` written as a PDF incremental
+  update, so the original bytes are preserved exactly and any reader — Acrobat,
+  Foxit, poppler's `pdfsig` — verifies it. The certificate is checked with its
+  passphrase when uploaded, and its expiry is shown in Settings, because an
+  expired certificate signs without complaint and produces a signature nobody
+  accepts. Two things are deliberately absent, both because they need a network:
+  a trusted timestamp, and embedded revocation data for long-term validation. A
+  site with an internal TSA can add the first without changing what is written.
+- **Extraction covers the whole validation form**, including `savings_amount`,
+  `phi_shared`, and the admin's own **custom fields** — those are defined at
+  runtime, so the prompt and the structured-output schema are built per call from
+  the active definitions, with a `select` constrained to its configured options.
+  Returned values are coerced to each field's type and anything that will not
+  coerce is dropped, because a value the form cannot render is worse than none.
 - **File-level duplicates**: identical SHA-256 → logged as `DUPLICATE` with a link
   to the original ingestion record; extraction skipped.
 - **Record-level duplicates** (on Save & Validate): fuzzy vendor match
@@ -178,6 +446,19 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Excel export honors the active filter), and audited on change. Tags are
   managed in Admin Settings (create/delete with in-use counts); deleting a tag
   detaches it from every contract.
+- **Branding**: a deployment can carry its own name and logo instead of ours.
+  Admin Settings → General takes a full name, a short name for the sidebar, and
+  a logo (PNG/JPEG/WebP/GIF up to 4 MB, transparency preserved); a square
+  favicon rendition is derived on upload. All three appear on the sign-in page,
+  in the sidebar and in the browser tab, and are served from a **public**
+  `/api/branding` — the sign-in page is read before anybody has a session.
+  Until a logo is set the interface draws a neutral placeholder mark, so the
+  slot is never empty and an administrator can see that a logo is something the
+  system accepts. A configured name is shown **verbatim in every language**: the
+  built-in name is translated, but an organisation's name is a name, not a
+  translation. Emails, calendar invites, the Word add-in manifest and the
+  authenticator-app issuer are deliberately **not** rebranded — the last two are
+  installed on people's machines and would need a redeploy or re-enrolment.
 - **Scheduled digest email**: an optional daily or weekly rollup emailed to
   admins/managers summarizing what needs attention — contracts awaiting
   validation, contracts expiring within 30 days, and documents that failed
@@ -285,6 +566,34 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   validation and reminders all apply. Each Drive file is imported once
   (tracked by its Drive file id); the Ingestion Log shows a Source column
   (Local / Google Drive), and admins can trigger an immediate poll.
+
+  **Setting it up** — in order, because each step depends on the one before:
+
+  1. In the Google Cloud Console, pick (or create) a project and **enable the
+     Google Drive API** for it. Without this every listing fails with a
+     permission error no amount of sharing will fix.
+  2. **IAM & Admin → Service Accounts → Create service account.** Then on that
+     account: **Keys → Add key → Create new key → JSON**. That downloaded file
+     is the credential. It is *not* the "OAuth client ID" JSON offered under
+     APIs & Services → Credentials — that file has no `client_email`, cannot be
+     shared with a folder, and is the usual reason Drive monitoring imports
+     nothing. A service-account key has `"type": "service_account"`.
+  3. Copy the account's address (`…@….iam.gserviceaccount.com`) and **share each
+     Drive folder with it** as Viewer, exactly as you would with a colleague.
+     Sharing the parent folder is enough; subfolders are followed.
+  4. In **Admin Settings → Google & AI → Google Drive**, paste the whole key
+     file, add one folder ID per line (the last segment of the folder's URL),
+     set monitoring to Enabled, and save. An unusable key is rejected at this
+     point with the reason.
+  5. Click **Poll Drive now**. The report names what it found per folder —
+     files listed, how many are importable, how many were imported — and any
+     access error names the folder and the account it was refused for.
+
+  A file is only imported if its extension is in *Supported extensions*; a
+  folder of `.txt` or Google Sheets lists fine and imports nothing, which the
+  poll report says in as many words. The Drive panel and the System status
+  table both show the last poll's outcome, so a poller that is failing every
+  cycle reads as Failing rather than Running.
 - **AI extraction provider (Claude / ChatGPT / Gemini)**: choose the document-
   processing engine in Admin Settings — Anthropic Claude, OpenAI (ChatGPT), or
   Google Gemini — each with its own API key and model. A provider-agnostic
@@ -333,6 +642,81 @@ Production deployment runbook (Ubuntu VM + nginx + Postgres + TLS):
   Word the artwork is a header part with page-anchored images, which is what
   makes it repeat on every page and reach the paper's edge.
 
+## Rehearsing a reminder change
+
+The one thing an administrator cannot undo here is an email. Change a reminder
+rule mapped to a department with four hundred contracts and the next nightly
+run tells four hundred counterparties something. Everything else — a custom
+field, a template, a page permission — is on screen and reversible by changing
+it back.
+
+So the reminder rules page can rehearse. **See the next run** lists the sends
+the engine would make tonight, with the addresses they would reach; inside the
+rule editor, **See what this would send** answers the same question for the
+rule as it stands on screen, saved or not, and says which sends would start,
+which would stop, and which addresses would hear from the system for the first
+time. Nothing is sent and nothing is saved, including the proposed rule.
+
+It shares the engine rather than describing it: `reminders.due_contracts`
+decides what fires, `run_daily_check` sends those, and the rehearsal displays
+them. A preview that reimplemented the selection would agree with the real run
+right up until somebody edited one of the two copies — and the only reason to
+show a rehearsal is so it can be trusted. A test runs both and fails if they
+disagree.
+
+This is deliberately not a second copy of the database. A parallel environment
+would double the storage on an air-gapped box, need its own migrations, and
+still not answer the question actually being asked, which is always some form
+of *what goes out tonight, and to whom*.
+
+## Word add-in
+
+A task pane inside Word that searches the clause library and drops approved
+language into the document, and can insert a draft from the register.
+[`docs/WORD_ADDIN.md`](docs/WORD_ADDIN.md) covers installing it — there is no
+Office Store here, so it is sideloaded from a trusted shared folder — and is
+explicit that the behaviour **inside Word is untested**, because there is no
+copy of Word in the environment this was built in.
+
+The pane cannot use the browser session: a webview does not share cookies. It
+is paired instead — the CMS shows a six-character code, the pane takes it, and
+gets a credential of its own that acts as that person, is listed per device
+under **My account**, and stops the moment it is revoked. Nobody types a
+password into a pane inside Word.
+
+Office.js is served by the CMS rather than Microsoft's CDN, which an
+air-gapped install cannot reach; `backend/scripts/fetch_office_js.py` fetches
+it at build time.
+
+## Localisation
+
+The interface reads in English or Hindi, switched from the sidebar and from the
+sign-in page — a reader who cannot read English cannot sign in to reach the
+sidebar. Adding a language is a JSON file and two lines, with no code change;
+[`docs/LOCALISATION.md`](docs/LOCALISATION.md) has the steps and the current
+coverage, which is the application shell rather than every screen.
+
+There is no i18n dependency. Plural forms come from `Intl.PluralRules` and
+dates, numbers and currency from `Intl` too, so a locale with six plural forms
+gets six, and an offline bundle carries one less vendored package.
+
+## Accessibility
+
+The application targets **WCAG 2.1 Level AA** and is *partially conformant*.
+[`docs/ACCESSIBILITY.md`](docs/ACCESSIBILITY.md) is the conformance statement:
+which criteria are met, how each is verified, and — the part worth reading —
+which are not.
+
+Enforcement is in three layers, because each catches what the others cannot.
+`eslint-plugin-jsx-a11y` runs as **errors**, so a label tied to no control or a
+click handler on a `<div>` fails the build. A hand-written
+`className="modal-backdrop"` is a lint error too: all 30 dialogs go through
+`components/Modal.jsx`, which carries Escape, the focus move, the focus trap
+and the focus restore — 28 of the 29 hand-rolled dialogs it replaced had none
+of them, not by decision but because each was copied from the last. And
+`frontend/e2e/accessibility.spec.js` runs axe in a real browser, where contrast
+ratios and duplicate ids are visible and static analysis is not.
+
 ## Tests
 
 ```bash
@@ -345,8 +729,41 @@ overlap), date derivation (parsing, tenure arithmetic), and reminder-offset
 calculations (explicit offsets, periodicity, post-expiry, plus an end-to-end
 run of the daily check against an in-memory DB).
 
+Frontend: `npx eslint .` (must be clean) and `npx vitest run`. The browser
+specs are dev/CI only and need a running application — see
+[`frontend/e2e/README.md`](frontend/e2e/README.md).
+
 ## API
 
 Interactive docs at `http://localhost:8000/docs` (OpenAPI). All endpoints are
 under `/api` and JWT-protected; role checks: Admin (configuration), Validator
 (queue + edits), Viewer (read-only).
+
+### Integration API (`/api/v1`)
+
+Authenticated by an API token in an `X-API-Key` header, issued under Admin
+Settings → API tokens. `GET /api/v1/scopes` tells a caller what its own token
+holds, so a refusal can be diagnosed without asking an administrator.
+
+| Endpoint | Scope |
+| --- | --- |
+| `GET /contracts`, `/contracts/{sr_no}`, `/obligations`, `/events/catalog` | `read` |
+| `POST /contract-requests` | `write:requests` |
+| `POST /contracts/{sr_no}/documents` (multipart) | `write:documents` |
+| `PATCH /obligations/{id}` | `write:obligations` |
+| `POST /contracts/{sr_no}/notes` | `write:notes` |
+
+Every token holds `read`; write scopes are granted explicitly and a token with
+none is read-only. JSON writes accept an `Idempotency-Key` header and replay the
+first response for a repeat of the same request:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/contract-requests \
+  -H "X-API-Key: cms_…" -H "Idempotency-Key: po-44817" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Radiology reporting SOW", "counterparty_name": "Acme", "priority": "high"}'
+```
+
+The document upload is deliberately not key-idempotent: a file is not a JSON
+body to fingerprint, and a document that arrives twice is visible in the
+attachment list and removable, unlike a state change that happened twice.

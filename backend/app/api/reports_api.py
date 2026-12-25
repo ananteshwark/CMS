@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..auth import require_viewer
 from ..database import get_db
+from ..services import record_access
 from ..models import Contract, ContractStatus, Department, User, Vendor
 from ..serializers import contract_out, vendor_out
 from ..services.excel_export import contracts_to_register_xlsx
@@ -23,8 +24,15 @@ def _xlsx_response(data: bytes, filename: str) -> Response:
     )
 
 
-def _base_query(db: Session):
-    return db.query(Contract).filter(Contract.deleted_at.is_(None))
+def _base_query(db: Session, user):
+    """Every report is built from here, so the visibility filter belongs here.
+
+    A report is a bulk read: without this, a user who cannot open a contract
+    could still read its value, vendor and dates out of the register report —
+    which is most of what the classification was protecting.
+    """
+    return record_access.apply_visibility(
+        db.query(Contract).filter(Contract.deleted_at.is_(None)), db, user)
 
 
 def _value_sum():
@@ -67,7 +75,7 @@ def _days(a, b) -> float | None:
 
 
 @router.get("/reports/cycle-time")
-def cycle_time(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def cycle_time(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Process analytics: turnaround and time-in-stage across the funnel, plus
     in-flight aging by draft stage (bottlenecks)."""
     from ..models import (
@@ -78,8 +86,8 @@ def cycle_time(db: Session = Depends(get_db), _: User = Depends(require_viewer))
 
     # 1. Validation turnaround: ingested/created → validated.
     validated = (
-        db.query(Contract)
-        .filter(Contract.deleted_at.is_(None), Contract.validated_at.isnot(None))
+        _base_query(db, user)
+        .filter(Contract.validated_at.isnot(None))
         .all()
     )
     validation = _stats([_days(c.created_at, c.validated_at) for c in validated])
@@ -157,16 +165,16 @@ def cycle_time(db: Session = Depends(get_db), _: User = Depends(require_viewer))
 
 
 @router.get("/reports/register")
-def register_export(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    contracts = _base_query(db).order_by(Contract.sr_no).all()
+def register_export(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    contracts = _base_query(db, user).order_by(Contract.sr_no).all()
     return _xlsx_response(contracts_to_register_xlsx(contracts), "contract_register.xlsx")
 
 
 @router.get("/reports/expiry")
-def expiry_report(days: int = 90, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def expiry_report(days: int = 90, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     today = date.today()
     contracts = (
-        _base_query(db)
+        _base_query(db, user)
         .filter(Contract.status == ContractStatus.VALIDATED)
         .filter(Contract.end_date.isnot(None))
         .filter(Contract.end_date <= today + timedelta(days=days))
@@ -180,18 +188,18 @@ def expiry_report(days: int = 90, db: Session = Depends(get_db), _: User = Depen
 
 
 @router.get("/reports/department/{dept_id}")
-def department_report(dept_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def department_report(dept_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     dept = db.get(Department, dept_id)
     if dept is None:
         raise HTTPException(404, "Department not found")
-    contracts = _base_query(db).filter(Contract.department_id == dept_id).order_by(Contract.sr_no).all()
+    contracts = _base_query(db, user).filter(Contract.department_id == dept_id).order_by(Contract.sr_no).all()
     return _xlsx_response(
         contracts_to_register_xlsx(contracts, title=dept.name), f"department_{dept_id}_report.xlsx"
     )
 
 
 @router.get("/reports/vendor-spend")
-def vendor_spend(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def vendor_spend(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     rows = (
         db.query(
             Vendor.id,
@@ -212,7 +220,7 @@ def vendor_spend(db: Session = Depends(get_db), _: User = Depends(require_viewer
 
 
 @router.get("/reports/value-analytics")
-def value_analytics(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def value_analytics(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Contract-value analytics over active (validated, non-deleted) contracts:
     totals, value by department and by type, top vendors, and the value of
     contracts expiring per month over the next 12 months."""
@@ -220,7 +228,7 @@ def value_analytics(db: Session = Depends(get_db), _: User = Depends(require_vie
     from ..models import LifecycleStatus
 
     active = (
-        _base_query(db)
+        _base_query(db, user)
         .filter(Contract.status == CS.VALIDATED)
         .filter(Contract.lifecycle_status.in_([LifecycleStatus.ACTIVE, LifecycleStatus.EXPIRED]))
     )
@@ -292,7 +300,7 @@ def value_analytics(db: Session = Depends(get_db), _: User = Depends(require_vie
 
 @router.get("/reports/vendor-concentration")
 def vendor_concentration(
-    threshold: float = 0.2, db: Session = Depends(get_db), _: User = Depends(require_viewer)
+    threshold: float = 0.2, db: Session = Depends(get_db), user: User = Depends(require_viewer)
 ):
     """Vendor spend concentration / dependency risk over active contracts:
     each vendor's share of total value, the Herfindahl-Hirschman Index (HHI),
@@ -346,7 +354,7 @@ def vendor_concentration(
 
 
 @router.get("/search")
-def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def global_search(q: str, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Global search across vendors, PO numbers, departments and contract services."""
     like = f"%{q}%"
     vendors = (
@@ -357,7 +365,7 @@ def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(requi
         .all()
     )
     contracts = (
-        _base_query(db)
+        _base_query(db, user)
         .outerjoin(Vendor, Contract.vendor_id == Vendor.id)
         .outerjoin(Department, Contract.department_id == Department.id)
         .filter(
@@ -373,7 +381,7 @@ def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(requi
     # Full-text matches in the extracted document body, with a snippet
     contract_ids = {c.sr_no for c in contracts}
     text_hits = (
-        _base_query(db)
+        _base_query(db, user)
         .filter(Contract.extracted_text.ilike(like))
         .filter(Contract.sr_no.notin_(contract_ids) if contract_ids else True)
         .limit(15)
@@ -409,6 +417,9 @@ def global_search(q: str, db: Session = Depends(get_db), _: User = Depends(requi
         db.query(ContractMilestone)
         .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
         .filter(ContractMilestone.deleted_at.is_(None), Contract.deleted_at.is_(None))
+        # An obligation names its contract's vendor and terms, so it inherits
+        # that contract's visibility rather than being readable on its own.
+        .filter(record_access.visible_filter(db, user))
         .filter(ContractMilestone.title.ilike(like))
         .order_by(ContractMilestone.due_date.is_(None), ContractMilestone.due_date)
         .limit(10)

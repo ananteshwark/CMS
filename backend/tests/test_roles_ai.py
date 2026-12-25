@@ -5,8 +5,8 @@ import uuid
 def _mk_user(client, admin_headers, role):
     email = f"{role.lower()}-{uuid.uuid4().hex[:6]}@example.com"
     client.post("/api/auth/users", headers=admin_headers,
-                json={"email": email, "name": role, "password": "password123", "role": role})
-    tok = client.post("/api/auth/login", json={"email": email, "password": "password123"}).json()["token"]
+                json={"email": email, "name": role, "password": "quillcaper7731", "role": role})
+    tok = client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"}).json()["token"]
     return {"Authorization": f"Bearer {tok}"}
 
 

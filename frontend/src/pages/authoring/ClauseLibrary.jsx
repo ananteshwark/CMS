@@ -2,19 +2,27 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { confirmDialog } from '../../confirm'
+import Modal from '../../components/Modal'
+import { useT } from '../../i18n'
+import { clauseTypeLabel } from '../../authoring/clauseTypes'
 
 const RISK = ['', 'VENDOR_FAVOURABLE', 'BALANCED', 'COMPANY_FAVOURABLE']
 const STATUS = ['', 'DRAFT', 'APPROVED', 'DEPRECATED']
 const TIERS = ['standard', 'fallback', 'walkaway']
-const TIER_LABEL = { standard: 'Standard', fallback: 'Fallback', walkaway: 'Walk-away' }
 const TIER_BADGE = { standard: 'VALIDATED', fallback: 'warn', walkaway: 'REJECTED' }
 
 function TierBadge({ tier }) {
+  const t = useT()
   if (!tier) return null
-  return <span className={`badge ${TIER_BADGE[tier] || ''}`} style={{ marginLeft: 4 }} title={`Playbook: ${TIER_LABEL[tier]}`}>{TIER_LABEL[tier]}</span>
+  const label = t(`tier.${tier}`)
+  return (
+    <span className={`badge ${TIER_BADGE[tier] || ''}`} style={{ marginLeft: 4 }}
+          title={t('clauses.tierTitle', { tier: label })}>{label}</span>
+  )
 }
 
 export default function ClauseLibrary() {
+  const t = useT()
   const { isAdmin, isLegal, canAuthor } = useAuth()
   const [ai, setAi] = useState(null)
   const [taxonomy, setTaxonomy] = useState([])
@@ -55,8 +63,8 @@ export default function ClauseLibrary() {
     if (status) p.set('status', status)
     if (q) p.set('q', q)
     if (mostUsed) p.set('most_used', 'true')
-    const t = setTimeout(() => api.get(`/clauses?${p}`).then(setRows).catch((e) => setError(e.message)), 200)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => api.get(`/clauses?${p}`).then(setRows).catch((e) => setError(e.message)), 200)
+    return () => clearTimeout(timer)
   }, [type, risk, status, q, mostUsed, curatedMode])
 
   function reload() {
@@ -76,7 +84,7 @@ export default function ClauseLibrary() {
   }
 
   async function act(fn) {
-    try { await fn(); setMessage('Updated'); loadStats(); reload(); if (selected) open(selected) }
+    try { await fn(); setMessage(t('clauses.updated')); loadStats(); reload(); if (selected) open(selected) }
     catch (e) { setError(e.message) }
   }
 
@@ -89,7 +97,7 @@ export default function ClauseLibrary() {
     } catch (e) { setError(e.message); setPlaybook(null) }
   }
   async function setTier(id, tier) {
-    try { await api.post(`/clauses/versions/${id}/playbook-tier`, { tier }); setMessage('Playbook updated'); loadStats(); reload(); if (selected && selected.id === id) open(selected) }
+    try { await api.post(`/clauses/versions/${id}/playbook-tier`, { tier }); setMessage(t('clauses.playbookUpdated')); loadStats(); reload(); if (selected && selected.id === id) open(selected) }
     catch (e) { setError(e.message) }
   }
 
@@ -102,76 +110,91 @@ export default function ClauseLibrary() {
     } catch (e) { setError(e.message); setClusters(null) }
   }
   async function mergeInto(keepId, mergeId) {
-    try { await api.post('/clauses/versions/merge', { keep_id: keepId, merge_id: mergeId }); setMessage('Merged'); loadStats(); reload(); findDuplicates() }
+    try { await api.post('/clauses/versions/merge', { keep_id: keepId, merge_id: mergeId }); setMessage(t('clauses.merged')); loadStats(); reload(); findDuplicates() }
     catch (e) { setError(e.message) }
   }
 
   async function curate() {
     setError(null)
-    setMessage(`Curating top 5 clause versions${type ? ` for ${type}` : ' across the library'}${ai && ai.enabled ? ` and polishing with ${ai.model}` : ' (deterministic polish)'}…`)
+    setMessage(type ? t('clauses.curatingType', { type }) : t('clauses.curatingAll'))
     try {
       const r = await api.post('/clauses/curate', { clause_type: type || null })
-      setMessage(`Kept top ${5} per clause: ${r.curated} curated, ${r.polished} polished, ${r.retired || 0} retired.`)
+      setMessage(t('clauses.curated', {
+        curated: r.curated, polished: r.polished, retired: r.retired || 0,
+      }))
       loadStats(); reload()
     } catch (e) { setError(e.message) }
   }
 
   async function runLearn(reset) {
     setError(null)
-    setMessage(`Learning clauses from existing contracts${ai && ai.enabled ? ` with ${ai.model}` : ''}…`)
+    setMessage(ai && ai.enabled ? t('clauses.learningWith', { model: ai.model }) : t('clauses.learning'))
     try {
       const r = await api.post(`/clauses/learn${reset ? '?reset=true' : ''}`)
-      const aiNote = r.ai ? ` (AI-segmented ${r.ai_used}/${r.processed})` : ' (rule-based)'
-      setMessage(`Learned ${r.clauses} clause(s) from ${r.processed} contract(s)${aiNote}.`)
+      setMessage(t('clauses.learned', {
+        clauses: r.clauses,
+        processed: r.processed,
+        note: r.ai
+          ? t('clauses.aiSegmented', { used: r.ai_used, processed: r.processed })
+          : t('clauses.ruleBased'),
+      }))
       loadStats()
     } catch (e) { setError(e.message) }
   }
 
   return (
     <div>
-      <h2>Clause Library</h2>
+      <h2>{t('clauses.title')}</h2>
       {error && <div className="error">{error}</div>}
       {message && <div className="success">{message}</div>}
 
       <div className="card">
         <div className="toolbar" style={{ margin: 0 }}>
-          <strong>Learned from validated + authored contracts</strong>
-          <span className="hint">{stats.reduce((a, s) => a + s.versions, 0)} versions across {stats.length} clause types</span>
-          {ai && <span className={`badge ${ai.enabled ? 'VALIDATED' : 'ARCHIVED'}`} title={`Provider: ${ai.provider} · model: ${ai.model || '—'}`}>AI {ai.enabled ? `on (${ai.model})` : 'off'}</span>}
-          {isLegal && <button className="secondary" onClick={() => setStatus(status === 'DRAFT' ? '' : 'DRAFT')} title="Clause versions awaiting Legal review">
-            {status === 'DRAFT' ? 'Show all' : 'Needs review (Legal)'}
+          <strong>{t('clauses.learnedFrom')}</strong>
+          <span className="hint">{t('clauses.stats', {
+            versions: stats.reduce((a, s) => a + s.versions, 0), types: stats.length,
+          })}</span>
+          {ai && (
+            <span className={`badge ${ai.enabled ? 'VALIDATED' : 'ARCHIVED'}`}
+                  title={t('clauses.aiProvider', { provider: ai.provider, model: ai.model || '—' })}>
+              {ai.enabled ? t('clauses.aiOn', { model: ai.model }) : t('clauses.aiOff')}
+            </span>
+          )}
+          {isLegal && <button className="secondary" onClick={() => setStatus(status === 'DRAFT' ? '' : 'DRAFT')} title={t('clauses.needsReviewTitle')}>
+            {status === 'DRAFT' ? t('clauses.showAll') : t('clauses.needsReview')}
           </button>}
           <button className={`secondary${curatedMode ? ' active' : ''}`} onClick={() => setCuratedMode((c) => !c)}
-                  title="Show the curated top-5 versions with AI-polished text">
-            {curatedMode ? 'Show all versions' : 'Curated top 5'}
+                  title={t('clauses.curatedTitle')}>
+            {curatedMode ? t('clauses.showAllVersions') : t('clauses.curatedTop5')}
           </button>
-          <button className="secondary" onClick={loadPlaybook}
-                  title="View the negotiation playbook: standard / fallback / walk-away positions per clause type">
-            Playbook{type ? ` · ${type}` : ''}
+          <button className="secondary" onClick={loadPlaybook} title={t('clauses.playbookTitle')}>
+            {t('clauses.playbook')}{type ? ` · ${type}` : ''}
           </button>
           <span className="spacer" />
-          {canAuthor && <button className="secondary" onClick={async () => { if (await confirmDialog('Keep only the 5 most-used versions per clause type and retire the rest? Retired versions are hidden but their history is preserved.')) curate() }}
-                                title="Keep the 5 most-used versions per clause type (retire the rest) and AI-polish them">
-            Compact to 5 &amp; polish{type ? ` ${type}` : ' all'}
+          {canAuthor && <button className="secondary" onClick={async () => { if (await confirmDialog(t('clauses.compactConfirm'))) curate() }}
+                                title={t('clauses.compactTitle')}>
+            {type ? t('clauses.compactType', { type }) : t('clauses.compactAll')}
           </button>}
           {canAuthor && <button className="secondary" onClick={findDuplicates}
-                                title="Find near-duplicate versions (embedding similarity) to merge">
-            Near-duplicates
+                                title={t('clauses.nearDupTitle')}>
+            {t('clauses.nearDup')}
           </button>}
-          {isAdmin && <button className="secondary" onClick={() => runLearn(false)}>Learn new</button>}
-          {isAdmin && <button className="secondary" onClick={() => runLearn(true)}>Re-learn all</button>}
+          {isAdmin && <button className="secondary" onClick={() => runLearn(false)}>{t('clauses.learnNew')}</button>}
+          {isAdmin && <button className="secondary" onClick={() => runLearn(true)}>{t('clauses.relearnAll')}</button>}
         </div>
       </div>
 
       {challenged.length > 0 && (
         <div className="card">
-          <h3>Most challenged clauses <span className="hint">— across all vendor negotiations</span></h3>
+          <h3>{t('clauses.mostChallenged')} <span className="hint">{t('clauses.mostChallengedHint')}</span></h3>
           <table className="grid">
-            <thead><tr><th>Clause type</th><th>Challenged</th><th>Accepted</th><th>Rejected</th></tr></thead>
+            <thead><tr><th>{t('clauses.colClauseType')}</th><th>{t('clauses.colChallenged')}</th>
+              <th>{t('clauses.colAccepted')}</th><th>{t('clauses.colRejected')}</th></tr></thead>
             <tbody>
               {challenged.map((c) => (
                 <tr key={c.clause_type}>
-                  <td><span style={{ cursor: 'pointer', color: '#14508a' }} onClick={() => setType(c.clause_type)}>{c.clause_type}</span></td>
+                  <td><button type="button" className="as-button" style={{ color: '#14508a' }}
+              onClick={() => setType(c.clause_type)}>{clauseTypeLabel(c.clause_type, t)}</button></td>
                   <td>{c.challenged}</td><td>{c.accepted}</td><td>{c.rejected}</td>
                 </tr>
               ))}
@@ -183,15 +206,21 @@ export default function ClauseLibrary() {
       <div className="split">
         <div className="pane" style={{ flex: '0 0 260px' }}>
           <div className="card">
-            <h3>Clause types</h3>
+            <h3>{t('clauses.clauseTypes')}</h3>
             <div style={{ maxHeight: '60vh', overflow: 'auto' }}>
-              <div className={`clause-type${type === '' ? ' active' : ''}`} onClick={() => setType('')}>All types</div>
-              {taxonomy.map((t) => {
-                const s = stats.find((x) => x.clause_type === t)
+              <button type="button" className={`as-button clause-type${type === '' ? ' active' : ''}`}
+                  aria-pressed={type === ''} onClick={() => setType('')}>{t('clauses.allTypes')}</button>
+              {/* The value filtered on is the taxonomy's own name, which is
+                  what setType sends and what the server matches; only the
+                  word on the button moves. A type an administrator added
+                  themselves shows as they typed it. */}
+              {taxonomy.map((kind) => {
+                const s = stats.find((x) => x.clause_type === kind)
                 return (
-                  <div key={t} className={`clause-type${type === t ? ' active' : ''}`} onClick={() => setType(t)}>
-                    {t} <span className="hint">{s ? `${s.versions}·${s.usage}` : '0'}</span>
-                  </div>
+                  <button key={kind} type="button" className={`as-button clause-type${type === kind ? ' active' : ''}`}
+                  aria-pressed={type === kind} onClick={() => setType(kind)}>
+                    {clauseTypeLabel(kind, t)} <span className="hint">{s ? `${s.versions}·${s.usage}` : '0'}</span>
+                  </button>
                 )
               })}
             </div>
@@ -200,29 +229,33 @@ export default function ClauseLibrary() {
 
         <div className="pane">
           <div className="toolbar">
-            <input placeholder="Search clause text…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <select value={risk} onChange={(e) => setRisk(e.target.value)}>
-              {RISK.map((r) => <option key={r} value={r}>{r || 'Any risk'}</option>)}
+            <input placeholder={t('clauses.searchPlaceholder')} aria-label={t('clauses.searchPlaceholder')}
+                   value={q} onChange={(e) => setQ(e.target.value)} />
+            {/* Both filters send the server's own enum and show a translated word. */}
+            <select aria-label={t('clauses.riskFilter')} value={risk} onChange={(e) => setRisk(e.target.value)}>
+              {RISK.map((r) => <option key={r} value={r}>{r ? t(`riskPosture.${r}`) : t('riskPosture.any')}</option>)}
             </select>
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              {STATUS.map((s) => <option key={s} value={s}>{s || 'Any status'}</option>)}
+            <select aria-label={t('clauses.statusFilter')} value={status} onChange={(e) => setStatus(e.target.value)}>
+              {STATUS.map((s) => <option key={s} value={s}>{s ? t(`clauseStatus.${s}`) : t('clauseStatus.any')}</option>)}
             </select>
             <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={mostUsed} onChange={(e) => setMostUsed(e.target.checked)} /> most used
+              <input type="checkbox" style={{ width: 'auto' }} checked={mostUsed} onChange={(e) => setMostUsed(e.target.checked)} /> {t('clauses.mostUsed')}
             </label>
           </div>
-          {curatedMode && <p className="hint">Showing the 5 most-used versions per clause type with AI-polished, editable wording. Open one to edit its polished text.</p>}
+          {curatedMode && <p className="hint">{t('clauses.curatedNote')}</p>}
           <table className="grid clause-list">
             <thead><tr>
               {curatedMode && <th style={{ width: 32 }}>#</th>}
-              <th>Type</th><th>Ver</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
+              <th>{t('clauses.colType')}</th><th>{t('clauses.colVersion')}</th><th>{t('clauses.colRisk')}</th>
+              <th>{t('clauses.colStatus')}</th><th>{t('clauses.colUsed')}</th><th /></tr></thead>
             <tbody>
               {rows.map((v) => (
                 <tr key={v.id}>
                   {curatedMode && <td><span className="badge">{v.curated_rank}</span></td>}
                   <td>
-                    {v.clause_type}
-                    {v.is_curated && !curatedMode && <span className="badge VALIDATED" style={{ marginLeft: 4 }} title={`Curated #${v.curated_rank}`}>curated</span>}
+                    {clauseTypeLabel(v.clause_type, t)}
+                    {v.is_curated && !curatedMode && <span className="badge VALIDATED" style={{ marginLeft: 4 }}
+                      title={t('clauses.curatedRank', { rank: v.curated_rank })}>{t('clauses.curatedBadge')}</span>}
                     <TierBadge tier={v.playbook_tier} />
                     <div className="hint clause-preview" title={v.text}>
                       {(curatedMode && v.polished_text ? v.polished_text : v.text || '').slice(0, 200)}
@@ -230,64 +263,66 @@ export default function ClauseLibrary() {
                     </div>
                   </td>
                   <td>{v.label}</td>
-                  <td><span className={`riskbadge ${v.risk_posture}`}>{v.risk_posture.replace('_', ' ').toLowerCase()}</span></td>
-                  <td><span className={`badge ${v.status === 'APPROVED' ? 'VALIDATED' : v.status === 'DEPRECATED' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>{v.status}</span></td>
+                  <td><span className={`riskbadge ${v.risk_posture}`}>{t(`riskPosture.${v.risk_posture}`)}</span></td>
+                  <td><span className={`badge ${v.status === 'APPROVED' ? 'VALIDATED' : v.status === 'DEPRECATED' ? 'REJECTED' : 'PENDING_VALIDATION'}`}>{t(`clauseStatus.${v.status}`)}</span></td>
                   <td>{v.usage_count}</td>
-                  <td><button className="secondary" onClick={() => open(v)}>View</button></td>
+                  <td><button className="secondary" onClick={() => open(v)}>{t('clauses.view')}</button></td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={curatedMode ? 7 : 6} className="hint">{curatedMode ? 'No curated versions yet — click “Curate & polish”.' : 'No clauses — run “Learn new”.'}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={curatedMode ? 7 : 6} className="hint">
+                {curatedMode ? t('clauses.noCurated') : t('clauses.noClauses')}</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
 
       {clusters !== null && (
-        <div className="modal-backdrop" onClick={() => setClusters(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Near-duplicate clause versions <span className="hint">— embedding similarity</span></h3>
-            {clusters.length === 0 && <p className="hint">No near-duplicate groups found{type ? ` in ${type}` : ''}.</p>}
+        <Modal onClose={() => setClusters(null)}>
+            <h3>{t('clauses.nearDupTitleModal')} <span className="hint">{t('clauses.nearDupHint')}</span></h3>
+            {clusters.length === 0 && (
+              <p className="hint">{type ? t('clauses.noNearDupType', { type }) : t('clauses.noNearDup')}</p>
+            )}
             {clusters.map((c, i) => (
               <div key={i} className="card" style={{ background: '#f7fafc' }}>
-                <strong>{c.clause_type}</strong> <span className="hint">— keep the most-used, merge the rest</span>
+                <strong>{clauseTypeLabel(c.clause_type, t)}</strong> <span className="hint">{t('clauses.keepMostUsed')}</span>
                 <table className="grid" style={{ marginTop: 6 }}>
                   <tbody>
                     {c.members.map((m) => (
                       <tr key={m.id}>
-                        <td>{m.id === c.representative_id ? <span className="badge VALIDATED">keep</span> : ''}</td>
-                        <td>{m.label} <span className="hint">used {m.usage_count}</span><div className="hint">{m.text}</div></td>
+                        <td>{m.id === c.representative_id ? <span className="badge VALIDATED">{t('clauses.keep')}</span> : ''}</td>
+                        <td>{m.label} <span className="hint">{t('clauses.usedTimes', { count: m.usage_count })}</span><div className="hint">{m.text}</div></td>
                         <td>{m.id !== c.representative_id && canAuthor &&
-                          <button className="secondary" onClick={() => mergeInto(c.representative_id, m.id)}>Merge into keep</button>}</td>
+                          <button className="secondary" onClick={() => mergeInto(c.representative_id, m.id)}>{t('clauses.mergeIntoKeep')}</button>}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             ))}
-            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setClusters(null)}>Close</button></div>
-          </div>
-        </div>
+            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setClusters(null)}>{t('action.close')}</button></div>
+        </Modal>
       )}
 
       {playbook !== null && (
-        <div className="modal-backdrop" onClick={() => setPlaybook(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 860 }}>
-            <h3>Negotiation playbook{type ? ` · ${type}` : ''}</h3>
-            <p className="hint">Legal's designated positions per clause type. Standard is the preferred wording; fall back in order; never go past walk-away. Set tiers by opening a clause version and choosing its playbook tier.</p>
-            {playbook.length === 0 && <p className="hint">No playbook tiers set yet{type ? ` for ${type}` : ''}. Open a clause version (Legal) and set its tier.</p>}
+        <Modal onClose={() => setPlaybook(null)} style={{ maxWidth: 860 }}>
+            <h3>{type ? t('clauses.playbookModalType', { type }) : t('clauses.playbookModal')}</h3>
+            <p className="hint">{t('clauses.playbookIntro')}</p>
+            {playbook.length === 0 && (
+              <p className="hint">{type ? t('clauses.noTiersType', { type }) : t('clauses.noTiers')}</p>
+            )}
             {playbook.map((g) => (
               <div key={g.clause_type} className="card" style={{ background: 'var(--surface-2, #f7fafc)' }}>
-                <strong>{g.clause_type}</strong>
-                {TIERS.map((t) => (
-                  g.tiers[t].length > 0 && (
-                    <div key={t} style={{ marginTop: 6 }}>
-                      <TierBadge tier={t} />
-                      {g.tiers[t].map((v) => (
-                        <div key={v.id} className="snippet" style={{ whiteSpace: 'pre-wrap', margin: '4px 0', fontSize: 13 }}>
+                <strong>{clauseTypeLabel(g.clause_type, t)}</strong>
+                {TIERS.map((tier) => (
+                  g.tiers[tier].length > 0 && (
+                    <div key={tier} style={{ marginTop: 6 }}>
+                      <TierBadge tier={tier} />
+                      {g.tiers[tier].map((v) => (
+                        <div key={v.id} className="snippet" style={{ whiteSpace: 'pre-wrap', margin: '4px 0', fontSize: '0.8125rem' }}>
                           <div className="toolbar" style={{ margin: 0 }}>
-                            <span className="hint">{v.label} · used {v.usage_count}×</span>
+                            <span className="hint">{t('clauses.usedTimesX', { label: v.label, count: v.usage_count })}</span>
                             <span className="spacer" />
-                            <button className="linklike" onClick={() => { setPlaybook(null); open(v) }}>Open</button>
+                            <button className="linklike" onClick={() => { setPlaybook(null); open(v) }}>{t('clauses.open')}</button>
                           </div>
                           {(v.polished_text || v.text || '').slice(0, 400)}
                         </div>
@@ -297,46 +332,47 @@ export default function ClauseLibrary() {
                 ))}
               </div>
             ))}
-            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setPlaybook(null)}>Close</button></div>
-          </div>
-        </div>
+            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setPlaybook(null)}>{t('action.close')}</button></div>
+        </Modal>
       )}
 
       {selected && (
-        <div className="modal-backdrop" onClick={() => setSelected(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>{selected.clause_type} · {selected.label}</h3>
+        <Modal onClose={() => setSelected(null)}>
+            <h3>{clauseTypeLabel(selected.clause_type, t)} · <span data-i18n="data">{selected.label}</span></h3>
             <div className="toolbar" style={{ margin: '0 0 8px' }}>
-              <span className={`riskbadge ${selected.risk_posture}`}>{selected.risk_posture.replace('_', ' ').toLowerCase()}</span>
-              <span className={`badge ${selected.status === 'APPROVED' ? 'VALIDATED' : 'PENDING_VALIDATION'}`}>{selected.status}</span>
-              <span className="hint">used {selected.usage_count}× · {selected.used_by_vendors} vendor(s) · {selected.used_by_departments} dept(s)</span>
+              <span className={`riskbadge ${selected.risk_posture}`}>{t(`riskPosture.${selected.risk_posture}`)}</span>
+              <span className={`badge ${selected.status === 'APPROVED' ? 'VALIDATED' : 'PENDING_VALIDATION'}`}>{t(`clauseStatus.${selected.status}`)}</span>
+              <span className="hint">{t('clauses.usedSummary', {
+                count: selected.usage_count, vendors: selected.used_by_vendors,
+                departments: selected.used_by_departments,
+              })}</span>
               <span className="spacer" />
-              <select defaultValue={selected.risk_posture} onChange={(e) => act(() => api.put(`/clauses/versions/${selected.id}`, { risk_posture: e.target.value }))}>
-                {RISK.slice(1).map((r) => <option key={r} value={r}>{r}</option>)}
+              <select aria-label={t('clauses.riskFilter')} defaultValue={selected.risk_posture} onChange={(e) => act(() => api.put(`/clauses/versions/${selected.id}`, { risk_posture: e.target.value }))}>
+                {RISK.slice(1).map((r) => <option key={r} value={r}>{t(`riskPosture.${r}`)}</option>)}
               </select>
-              <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/summarize`))}>Summarize (AI)</button>
-              {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/approve`))}>Approve</button>}
-              {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/deprecate`))}>Deprecate</button>}
+              <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/summarize`))}>{t('clauses.summarize')}</button>
+              {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/approve`))}>{t('clauses.approve')}</button>}
+              {isLegal && <button className="secondary" onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/deprecate`))}>{t('clauses.deprecate')}</button>}
             </div>
             <div className="toolbar" style={{ margin: '0 0 8px', alignItems: 'center' }}>
-              <span className="hint">Playbook tier:</span>
+              <span className="hint">{t('clauses.playbookTier')}</span>
               <TierBadge tier={selected.playbook_tier} />
               {isLegal ? (
-                <select value={selected.playbook_tier || ''} onChange={(e) => setTier(selected.id, e.target.value || null)}
-                        title="Designate this version's negotiation position">
-                  <option value="">— not in playbook —</option>
-                  {TIERS.map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}
+                <select aria-label={t('clauses.playbookTier')} value={selected.playbook_tier || ''} onChange={(e) => setTier(selected.id, e.target.value || null)}
+                        title={t('clauses.setTierTitle')}>
+                  <option value="">{t('clauses.notInPlaybook')}</option>
+                  {TIERS.map((tier) => <option key={tier} value={tier}>{t(`tier.${tier}`)}</option>)}
                 </select>
-              ) : (!selected.playbook_tier && <span className="hint">not set</span>)}
-              <span className="hint">Standard = preferred wording · Fallback = acceptable · Walk-away = last acceptable position.</span>
+              ) : (!selected.playbook_tier && <span className="hint">{t('clauses.notSet')}</span>)}
+              <span className="hint">{t('clauses.tierLegend')}</span>
             </div>
-            {selected.summary && <p className="hint">Difference summary: {selected.summary}</p>}
-            <h4 style={{ marginBottom: 4 }}>Clause text <span className="hint">— what gets inserted into a draft</span></h4>
+            {selected.summary && <p className="hint">{t('clauses.differenceSummary', { summary: selected.summary })}</p>}
+            <h4 style={{ marginBottom: 4 }}>{t('clauses.clauseText')} <span className="hint">{t('clauses.clauseTextHint')}</span></h4>
             <div className="snippet" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto' }}>{selected.text}</div>
             {selected.original_text && (
               <details style={{ marginTop: 6 }}>
                 <summary className="hint" style={{ cursor: 'pointer' }}>
-                  Wording before it was polished — kept so this can be undone
+                  {t('clauses.beforePolish')}
                 </summary>
                 <div className="snippet" style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto', marginTop: 4 }}>
                   {selected.original_text}
@@ -344,45 +380,47 @@ export default function ClauseLibrary() {
                 {canAuthor && (
                   <button className="secondary" style={{ marginTop: 6 }}
                     onClick={() => act(() => api.post(`/clauses/versions/${selected.id}/revert-polish`))}>
-                    Restore this wording
+                    {t('clauses.restoreWording')}
                   </button>
                 )}
               </details>
             )}
             <div className="toolbar" style={{ margin: '10px 0 4px' }}>
-              <h4 style={{ margin: 0 }}>Polished text <span className="hint">— AI-enhanced, editable</span></h4>
+              <h4 style={{ margin: 0 }}>{t('clauses.polishedText')} <span className="hint">{t('clauses.polishedHint')}</span></h4>
               <span className="spacer" />
               {canAuthor && <button className="secondary" onClick={async () => {
-                try { const d = await api.post(`/clauses/versions/${selected.id}/polish`); setSelected(d); setPolishDraft(d.polished_text || ''); setMessage('Polished') }
+                try { const d = await api.post(`/clauses/versions/${selected.id}/polish`); setSelected(d); setPolishDraft(d.polished_text || ''); setMessage(t('clauses.polished')) }
                 catch (e) { setError(e.message) }
-              }}>Polish (AI)</button>}
-              {canAuthor && <button onClick={() => act(() => api.put(`/clauses/versions/${selected.id}`, { polished_text: polishDraft }))} disabled={polishDraft === (selected.polished_text || '')}>Save polished</button>}
+              }}>{t('clauses.polish')}</button>}
+              {canAuthor && <button onClick={() => act(() => api.put(`/clauses/versions/${selected.id}`, { polished_text: polishDraft }))} disabled={polishDraft === (selected.polished_text || '')}>{t('clauses.savePolished')}</button>}
             </div>
             <p className="hint" style={{ margin: '0 0 4px' }}>
-              Saving replaces the clause text above — this wording is what the library serves from then on.
+              {t('clauses.polishNote')}
             </p>
             <textarea rows={6} value={polishDraft} onChange={(e) => setPolishDraft(e.target.value)}
-                      placeholder="No polished version yet — click “Polish (AI)” or type one." disabled={!canAuthor}
+                      aria-label={t('clauses.polishedText')}
+                      placeholder={t('clauses.polishPlaceholder')} disabled={!canAuthor}
                       style={{ fontFamily: 'inherit', width: '100%' }} />
             {selected.siblings && selected.siblings.length > 0 && (
               <>
-                <h4>Other versions</h4>
+                <h4>{t('clauses.otherVersions')}</h4>
                 <table className="grid">
-                  <thead><tr><th>Label</th><th>Risk</th><th>Status</th><th>Used</th><th /></tr></thead>
+                  <thead><tr><th>{t('clauses.colLabel')}</th><th>{t('clauses.colRisk')}</th>
+                    <th>{t('clauses.colStatus')}</th><th>{t('clauses.colUsed')}</th><th /></tr></thead>
                   <tbody>
                     {selected.siblings.map((s) => (
                       <tr key={s.id}>
-                        <td>{s.label}</td><td>{s.risk_posture}</td><td>{s.status}</td><td>{s.usage_count}</td>
-                        <td><button className="secondary" onClick={() => act(() => api.post('/clauses/versions/merge', { keep_id: selected.id, merge_id: s.id }))}>Merge into this</button></td>
+                        <td>{s.label}</td><td>{t(`riskPosture.${s.risk_posture}`)}</td>
+                        <td>{t(`clauseStatus.${s.status}`)}</td><td>{s.usage_count}</td>
+                        <td><button className="secondary" onClick={() => act(() => api.post('/clauses/versions/merge', { keep_id: selected.id, merge_id: s.id }))}>{t('clauses.mergeIntoThis')}</button></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </>
             )}
-            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setSelected(null)}>Close</button></div>
-          </div>
-        </div>
+            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setSelected(null)}>{t('action.close')}</button></div>
+        </Modal>
       )}
     </div>
   )

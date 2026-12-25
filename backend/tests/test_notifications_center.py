@@ -13,9 +13,9 @@ class TestNotificationCenter:
 
     def _validator(self, client, admin_headers, email):
         uid = client.post("/api/auth/users", headers=admin_headers,
-                          json={"email": email, "name": "Notif V", "password": "password123",
+                          json={"email": email, "name": "Notif V", "password": "quillcaper7731",
                                 "role": "VALIDATOR"}).json()["id"]
-        token = client.post("/api/auth/login", json={"email": email, "password": "password123"}).json()["token"]
+        token = client.post("/api/auth/login", json={"email": email, "password": "quillcaper7731"}).json()["token"]
         return uid, {"Authorization": f"Bearer {token}"}
 
     def test_assignment_creates_notification_for_assignee(self, client, admin_headers):

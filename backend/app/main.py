@@ -4,14 +4,15 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
 from .auth import require_admin, require_page
 
 from . import runtime
 from .config import settings
-from .database import Base, SessionLocal, engine
+from .database import SessionLocal, engine, get_db
 from .models import PromptTemplate
 from .api import (
     ai_governance_api,
@@ -25,7 +26,11 @@ from .api import (
     contracts_api,
     custom_fields_api,
     dashboard_api,
+    addin_api,
+    directory_api,
+    rehearsal_api,
     fx_api,
+    delegations_api,
     esign_api,
     internal_entities_api,
     departments_api,
@@ -36,6 +41,7 @@ from .api import (
     payments_api,
     portfolio_api,
     public_api,
+    redaction_api,
     report_builder_api,
     reports_api,
     repository_ai_api,
@@ -43,6 +49,7 @@ from .api import (
     requests_api,
     rules_api,
     saved_filters_api,
+    service_levels_api,
     settings_api,
     tasks_api,
     tags_api,
@@ -113,9 +120,10 @@ def ensure_super_admins() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    from .migrations import run_migrations
-    run_migrations()
+    # Creating the tables and migrating them is one locked operation: several
+    # workers booting together would otherwise race inside create_all.
+    from .migrations import prepare_schema
+    prepare_schema()
     ensure_default_prompt()
     ensure_internal_entities()
     ensure_super_admins()
@@ -135,10 +143,11 @@ async def lifespan(app: FastAPI):
         log.exception("Version sync failed (non-fatal)")
 
     background_enabled = os.environ.get("CMS_BACKGROUND_SERVICES", "true").lower() == "true"
-    scheduler = None
-    if background_enabled:
+
+    def start_background() -> None:
         from .services.extraction_worker import extraction_queue, start_worker
         from .services.gdrive import GoogleDriveWatcher
+        from .services.mailbox import MailboxWatcher
         from .services.scheduler import start_scheduler
         from .services.watcher import FolderWatcher
 
@@ -147,15 +156,38 @@ async def lifespan(app: FastAPI):
         runtime.watcher_instance.start()
         runtime.gdrive_watcher_instance = GoogleDriveWatcher(extraction_queue)
         runtime.gdrive_watcher_instance.start()
-        scheduler = start_scheduler()
+        runtime.mailbox_watcher_instance = MailboxWatcher(extraction_queue)
+        runtime.mailbox_watcher_instance.start()
+        runtime.scheduler_instance = start_scheduler()
+
+    def stop_background() -> None:
+        if runtime.watcher_instance is not None:
+            runtime.watcher_instance.stop()
+            runtime.watcher_instance = None
+        if runtime.gdrive_watcher_instance is not None:
+            runtime.gdrive_watcher_instance.stop()
+            runtime.gdrive_watcher_instance = None
+        if runtime.mailbox_watcher_instance is not None:
+            runtime.mailbox_watcher_instance.stop()
+            runtime.mailbox_watcher_instance = None
+        if runtime.scheduler_instance is not None:
+            from .services.scheduler import stop_scheduler
+            stop_scheduler()
+            runtime.scheduler_instance = None
+
+    if background_enabled:
+        # Exactly one worker runs these (R4). Every worker asks; the one that
+        # wins the lock runs them and the rest serve HTTP only, which is what
+        # makes `--workers N` safe — previously a second worker meant a second
+        # scheduler and the nightly reminders going out twice.
+        from .services.leader import BackgroundServices
+
+        runtime.background_services = BackgroundServices(engine, start_background, stop_background)
+        runtime.background_services.begin()
     yield
-    if runtime.watcher_instance is not None:
-        runtime.watcher_instance.stop()
-    if runtime.gdrive_watcher_instance is not None:
-        runtime.gdrive_watcher_instance.stop()
-    if scheduler is not None:
-        from .services.scheduler import stop_scheduler
-        stop_scheduler()
+    if runtime.background_services is not None:
+        runtime.background_services.end()
+        runtime.background_services = None
 
 
 app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
@@ -263,6 +295,9 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (contract_action_api.router, "contracts"),
     (vendor_api.router, "vendors"),
     (esign_api.router, "signatures"),
+    # No page guard: this is somebody arranging their own absence, and the
+    # person who most needs it is the one about to stop being here.
+    (delegations_api.router, None),
     (internal_entities_api.router, None),
     (requests_api.router, "requests"),
     (tasks_api.router, "tasks"),
@@ -273,11 +308,21 @@ ROUTER_PAGES: list[tuple[object, str | None]] = [
     (report_builder_api.router, "report_builder"),
     (public_api.router, None),
     (api_tokens_api.router, None),
+    (directory_api.router, None),
+    # No page key: the task pane is not a page in this application, and
+    # gating it behind one would make the add-in vanish for anybody whose
+    # role happens not to include it.
+    (addin_api.router, None),
+    # Admin-only and read-only; it hangs off the reminder-rules page.
+    (rehearsal_api.router, "rules"),
     (compliance_api.router, None),
     (fx_api.router, None),
     (approval_action_api.router, None),
     (ai_governance_api.router, "ai_governance"),
     (portfolio_api.router, "portfolio"),
+    (service_levels_api.router, None),
+    (redaction_api.router, "contracts"),
+    (service_levels_api.report_router, "leakage"),
 ]
 
 for router, page_key in ROUTER_PAGES:
@@ -300,6 +345,40 @@ def version():
     from .services.version import get_version
 
     return get_version()
+
+
+@app.get("/api/branding")
+def branding(db: Session = Depends(get_db)):
+    """The deployment's own name and whether it has a logo — public.
+
+    Public because the sign-in page is the first thing anybody sees, and a
+    brand that only appeared after authentication would be missing from the one
+    screen that most needs to say whose system this is. Nothing here is a
+    secret: it is the name and mark an organisation puts on its own front door.
+    """
+    from .services.branding import brand
+
+    return brand(db)
+
+
+@app.get("/api/branding/logo")
+def branding_logo(which: str = "logo", db: Session = Depends(get_db)):
+    """The logo, or its square favicon rendition — public, for the same reason.
+
+    Cached hard and busted by the ``v`` the caller appends from /api/branding:
+    the URL is otherwise identical across a replacement, and a logo that only
+    changes after a browser decides to re-check reads as the upload not having
+    worked.
+    """
+    from fastapi import Response
+
+    from .services.branding import image_bytes
+
+    data = image_bytes(db, "favicon" if which == "favicon" else "logo")
+    if not data:
+        raise HTTPException(404, "No logo is configured.")
+    return Response(content=data, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.get("/api/metrics")

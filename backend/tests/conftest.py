@@ -16,6 +16,11 @@ os.environ.setdefault("ENV", "development")
 os.environ.setdefault(
     "LETTERHEAD_DIR", str(pathlib.Path(tempfile.gettempdir()) / "cms_pytest_letterheads")
 )
+# The brand logo is written to disk for the same reason, and would otherwise
+# land in the source tree next to the app package.
+os.environ.setdefault(
+    "BRAND_DIR", str(pathlib.Path(tempfile.gettempdir()) / "cms_pytest_brand")
+)
 # The suite runs on SQLite by default and the product runs on Postgres, and
 # that gap is where the bugs live — JSON columns declared TEXT, pgvector
 # aborting a transaction, a missing enum label all passed here and failed in

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useI18n, useT } from '../i18n'
 
 // Phase I: what the AI produced, whether a human kept it, how the golden sets
 // score, and which prompt/model each feature runs on.
@@ -18,6 +19,7 @@ function Stat({ label, value, tone }) {
 }
 
 export default function AiGovernance() {
+  const { t, fmt } = useI18n()
   const { isAdmin } = useAuth()
   const [tab, setTab] = useState('runs')
   const [runs, setRuns] = useState([])
@@ -56,59 +58,57 @@ export default function AiGovernance() {
 
   return (
     <div>
-      <h2>AI governance</h2>
-      <p className="hint">
-        Every AI output is recorded with the model and prompt version that produced it.
-        Marking whether you kept it is what turns this into an audit trail — and it is the
-        only honest measure of whether the AI is helping.
-      </p>
+      <h2>{t('aiGov.title')}</h2>
+      <p className="hint">{t('aiGov.intro')}</p>
       {error && <div className="error">{error}</div>}
 
       {stats && (
         <div className="statgrid">
-          <Stat label="Runs recorded" value={stats.total_runs} />
-          <Stat label="Judged by a human" value={stats.judged} />
-          <Stat label="Acceptance rate"
+          <Stat label={t('aiGov.runsRecorded')} value={fmt.number(stats.total_runs)} />
+          <Stat label={t('aiGov.judged')} value={fmt.number(stats.judged)} />
+          <Stat label={t('aiGov.acceptanceRate')}
             value={stats.acceptance_rate != null ? `${Math.round(stats.acceptance_rate * 100)}%` : '—'}
             tone={stats.acceptance_rate != null && stats.acceptance_rate < 0.5 ? 'bad' : undefined} />
         </div>
       )}
 
       <div className="tabs" style={{ margin: '10px 0' }}>
-        <button className={`secondary${tab === 'runs' ? ' active' : ''}`} onClick={() => setTab('runs')}>Audit trail</button>
-        <button className={`secondary${tab === 'evals' ? ' active' : ''}`} onClick={() => setTab('evals')}>Evals</button>
-        {isAdmin && <button className={`secondary${tab === 'registry' ? ' active' : ''}`} onClick={() => setTab('registry')}>Prompts &amp; models</button>}
+        <button className={`secondary${tab === 'runs' ? ' active' : ''}`} onClick={() => setTab('runs')}>{t('aiGov.tabRuns')}</button>
+        <button className={`secondary${tab === 'evals' ? ' active' : ''}`} onClick={() => setTab('evals')}>{t('aiGov.tabEvals')}</button>
+        {isAdmin && <button className={`secondary${tab === 'registry' ? ' active' : ''}`} onClick={() => setTab('registry')}>{t('aiGov.tabRegistry')}</button>}
       </div>
 
       {tab === 'runs' && (
         <>
           <div className="card">
             <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-              <select value={feature} onChange={(e) => setFeature(e.target.value)}>
-                <option value="">All features</option>
+              {/* Feature names are the server's own keys and are sent back as
+                  typed; only the "all" option is a label. */}
+              <select aria-label={t('aiGov.featuresFilter')} value={feature} onChange={(e) => setFeature(e.target.value)}>
+                <option value="">{t('aiGov.allFeatures')}</option>
                 {features.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
               <label style={{ margin: 0, display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 400 }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={unjudged}
-                  onChange={(e) => setUnjudged(e.target.checked)} /> needs a verdict
+                  onChange={(e) => setUnjudged(e.target.checked)} /> {t('aiGov.needsVerdict')}
               </label>
             </div>
           </div>
           <table className="grid">
             <thead><tr>
-              <th>When</th><th>Feature</th><th>Source</th><th>Output</th>
-              <th>Model</th><th>Verdict</th>
+              <th>{t('aiGov.colWhen')}</th><th>{t('aiGov.colFeature')}</th><th>{t('aiGov.colSource')}</th>
+              <th>{t('aiGov.colOutput')}</th><th>{t('aiGov.colModel')}</th><th>{t('aiGov.colVerdict')}</th>
             </tr></thead>
             <tbody>
               {runs.map((r) => (
                 <tr key={r.id}>
                   <td className="hint" style={{ whiteSpace: 'nowrap' }}>
-                    {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}
+                    {r.created_at ? fmt.dateTime(r.created_at) : '—'}
                   </td>
                   <td>
                     {r.feature}
-                    {!r.ai_used && <span className="badge ARCHIVED" style={{ marginLeft: 4 }} title="Produced by the deterministic fallback, not a model">rule</span>}
-                    {r.verified === false && <span className="badge REJECTED" style={{ marginLeft: 4 }}>unverified</span>}
+                    {!r.ai_used && <span className="badge ARCHIVED" style={{ marginLeft: 4 }} title={t('aiGov.ruleTitle')}>{t('aiGov.rule')}</span>}
+                    {r.verified === false && <span className="badge REJECTED" style={{ marginLeft: 4 }}>{t('aiGov.unverified')}</span>}
                   </td>
                   <td>{r.entity_type === 'contract' && r.entity_id
                     ? <Link to={`/contracts/${r.entity_id}`}>#{r.entity_id}</Link>
@@ -127,18 +127,21 @@ export default function AiGovernance() {
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {r.outcome
-                      ? <span className={`badge ${OUTCOME_BADGE[r.outcome] || ''}`}>{r.outcome}</span>
+                      ? <span className={`badge ${OUTCOME_BADGE[r.outcome] || ''}`}>{t(`outcome.${r.outcome}`)}</span>
                       : (
                         <div className="toolbar" style={{ margin: 0 }}>
-                          <button className="secondary" onClick={() => judge(r.id, 'accepted')} title="Kept as-is">✓</button>
-                          <button className="secondary" onClick={() => judge(r.id, 'edited')} title="Kept but edited">✎</button>
-                          <button className="danger" onClick={() => judge(r.id, 'rejected')} title="Discarded">✗</button>
+                          <button className="secondary" onClick={() => judge(r.id, 'accepted')}
+                                  title={t('aiGov.keptAsIs')} aria-label={t('aiGov.keptAsIs')}>✓</button>
+                          <button className="secondary" onClick={() => judge(r.id, 'edited')}
+                                  title={t('aiGov.keptEdited')} aria-label={t('aiGov.keptEdited')}>✎</button>
+                          <button className="danger" onClick={() => judge(r.id, 'rejected')}
+                                  title={t('aiGov.discarded')} aria-label={t('aiGov.discarded')}>✗</button>
                         </div>
                       )}
                   </td>
                 </tr>
               ))}
-              {runs.length === 0 && <tr><td colSpan="6" className="hint">No AI runs recorded yet.</td></tr>}
+              {runs.length === 0 && <tr><td colSpan="6" className="hint">{t('aiGov.noRuns')}</td></tr>}
             </tbody>
           </table>
         </>
@@ -147,22 +150,23 @@ export default function AiGovernance() {
       {tab === 'evals' && (
         <div className="card">
           <div className="toolbar" style={{ marginTop: 0 }}>
-            <h3 style={{ margin: 0 }}>Golden sets</h3>
+            <h3 style={{ margin: 0 }}>{t('aiGov.goldenSets')}</h3>
             <span className="spacer" />
-            <button disabled={running} onClick={runEvals}>{running ? 'Running…' : 'Run evals'}</button>
+            <button disabled={running} onClick={runEvals}>{running ? t('aiGov.running') : t('aiGov.runEvals')}</button>
           </div>
-          <p className="hint">
-            Deterministic checks that need no model, so they can gate a release. The retrieval
-            suite guards the defect that motivated Phase&nbsp;G: a paraphrase must outscore
-            unrelated text.
-          </p>
+          <p className="hint">{t('aiGov.evalsIntro')}</p>
           {evals && (
             <>
               <div className={evals.ok ? 'success' : 'error'}>
-                {evals.ok ? '✓ All suites passing' : '✗ Regressions detected'} — {evals.passed}/{evals.total} checks ({Math.round(evals.score * 100)}%)
+                {evals.ok ? '✓ ' : '✗ '}
+                {t('aiGov.evalsSummary', {
+                  verdict: evals.ok ? t('aiGov.allPassing') : t('aiGov.regressions'),
+                  passed: evals.passed, total: evals.total, pct: Math.round(evals.score * 100),
+                })}
               </div>
               <table className="grid" style={{ marginTop: 10 }}>
-                <thead><tr><th>Suite</th><th>Passed</th><th>Score</th><th>Failures</th></tr></thead>
+                <thead><tr><th>{t('aiGov.colSuite')}</th><th>{t('aiGov.colPassed')}</th>
+                  <th>{t('aiGov.colScore')}</th><th>{t('aiGov.colFailures')}</th></tr></thead>
                 <tbody>
                   {evals.suites.map((s) => (
                     <tr key={s.name}>
@@ -189,32 +193,31 @@ export default function AiGovernance() {
         </div>
       )}
 
+      {tab === 'evals' && <RetrievalQuality />}
+
       {tab === 'registry' && registry && (
         <div className="card">
-          <h3>Prompts &amp; model routing</h3>
-          <p className="hint">
-            Each feature runs on its own prompt version and can be routed to its own model.
-            Overrides are set in Admin Settings as <code>prompt_&lt;feature&gt;</code> and
-            <code> model_&lt;feature&gt;</code>, and the effective version is stamped on every run above.
-          </p>
+          <h3>{t('aiGov.promptsModels')}</h3>
+          <p className="hint">{t('aiGov.registryIntro')}</p>
           <table className="grid">
-            <thead><tr><th>Feature</th><th>Version</th><th>Model</th><th>Prompt</th></tr></thead>
+            <thead><tr><th>{t('aiGov.colFeature')}</th><th>{t('aiGov.colVersion')}</th>
+              <th>{t('aiGov.colModel')}</th><th>{t('aiGov.colPrompt')}</th></tr></thead>
             <tbody>
               {registry.map((f) => (
                 <tr key={f.feature}>
                   <td>
                     {f.feature}
-                    {f.cheap_ok && <span className="badge" style={{ marginLeft: 4 }} title="A cheaper model is usually sufficient here">cheap ok</span>}
+                    {f.cheap_ok && <span className="badge" style={{ marginLeft: 4 }} title={t('aiGov.cheapOkTitle')}>{t('aiGov.cheapOk')}</span>}
                   </td>
                   <td>
                     {f.version}
-                    {f.customized && <span className="badge warn" style={{ marginLeft: 4 }}>custom</span>}
+                    {f.customized && <span className="badge warn" style={{ marginLeft: 4 }}>{t('aiGov.custom')}</span>}
                   </td>
-                  <td className="hint">{f.model || '—'}{f.model_override && <span className="badge warn" style={{ marginLeft: 4 }}>routed</span>}</td>
+                  <td className="hint">{f.model || '—'}{f.model_override && <span className="badge warn" style={{ marginLeft: 4 }}>{t('aiGov.routed')}</span>}</td>
                   <td className="hint" style={{ maxWidth: 420 }}>
                     <details>
                       <summary>{(f.prompt || '').slice(0, 70)}…</summary>
-                      <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{f.prompt}</pre>
+                      <pre style={{ whiteSpace: 'pre-wrap', fontSize: '0.75rem' }}>{f.prompt}</pre>
                     </details>
                   </td>
                 </tr>
@@ -222,6 +225,104 @@ export default function AiGovernance() {
             </tbody>
           </table>
         </div>
+      )}
+    </div>
+  )
+}
+
+function ProviderTable({ data }) {
+  const t = useT()
+  return (
+    <table className="grid" style={{ marginTop: 6 }}>
+      <thead>
+        <tr>
+          <th>{t('aiGov.colProvider')}</th>
+          {data.cutoffs.map((k) => <th key={k}>{t('aiGov.recallAt', { k })}</th>)}
+          <th>{t('aiGov.mrr')}</th><th>{t('aiGov.missed')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.results.map((r) => (
+          <tr key={r.provider}>
+            <td>
+              {r.provider}
+              {r.provider === data.active && <span className="hint"> {t('aiGov.inUse')}</span>}
+            </td>
+            {r.unavailable
+              ? <td colSpan={data.cutoffs.length + 2} className="hint">{r.unavailable}</td>
+              : (
+                <>
+                  {data.cutoffs.map((k) => <td key={k}>{r.recall[String(k)] ?? '—'}</td>)}
+                  <td>{r.mrr}</td>
+                  <td className="hint">{r.misses.length}</td>
+                </>
+              )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/**
+ * Whether search actually finds the right clause.
+ *
+ * The separability eval above can pass while the answer sits at rank forty, so
+ * this measures recall@k over a corpus instead. Both sets are shown because the
+ * gap between them is the finding: a hand-built synonym list lifts the
+ * questions it was written for and generalises to none of the others.
+ */
+function RetrievalQuality() {
+  const t = useT()
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/ai/retrieval-quality')
+      .then((d) => { if (!cancelled) setData(d) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  if (error) return <div className="card"><div className="error">{error}</div></div>
+  if (!data) return null
+
+  const held = data.held_out
+  const misses = (held.results.find((r) => r.provider === held.active) || {}).misses || []
+
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>{t('aiGov.retrievalTitle')}</h3>
+      <p className="hint">{t('aiGov.retrievalIntro', { count: held.corpus_size })}</p>
+
+      {/* The development row is the one people would otherwise quote, so each
+          set says plainly what its number means. */}
+      <h4 style={{ marginBottom: 2 }}>{t('aiGov.heldOut')}</h4>
+      <p className="hint" style={{ margin: 0 }}>{t('aiGov.heldOutBlurb')}</p>
+      <ProviderTable data={held} />
+
+      <h4 style={{ marginBottom: 2, marginTop: 16 }}>{t('aiGov.development')}</h4>
+      <p className="hint" style={{ margin: 0 }}>{t('aiGov.developmentBlurb')}</p>
+      <ProviderTable data={data.development} />
+
+      {misses.length > 0 && (
+        <>
+          <h4 style={{ marginBottom: 6, marginTop: 16 }}>{t('aiGov.missesTitle')}</h4>
+          <table className="grid">
+            <thead><tr><th>{t('aiGov.colQuestion')}</th><th>{t('aiGov.colWanted')}</th>
+              <th>{t('aiGov.colCameBack')}</th></tr></thead>
+            <tbody>
+              {misses.map((m) => (
+                <tr key={m.query}>
+                  <td>{m.query}</td>
+                  <td className="hint">{m.expected.join(', ')}</td>
+                  <td className="hint">{m.returned.join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   )

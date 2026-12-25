@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../../api'
+import { useI18n } from '../../i18n'
 import StartContractOptions from '../../components/StartContractOptions'
 
 export default function NewContract() {
+  const { t, fmt } = useI18n()
   const navigate = useNavigate()
   const [error, setError] = useState(null)
   const [deleted, setDeleted] = useState([])
@@ -18,8 +20,8 @@ export default function NewContract() {
 
   return (
     <div>
-      <h2>New contract</h2>
-      <p className="hint">Author a contract in-app. Pick a starting point — all four land in the same workspace.</p>
+      <h2>{t('newContract.title')}</h2>
+      <p className="hint">{t('newContract.intro')}</p>
       {error && <div className="error">{error}</div>}
 
       <StartContractOptions
@@ -29,13 +31,16 @@ export default function NewContract() {
 
       {deleted.length > 0 && (
         <div className="card">
-          <h3>Recently deleted drafts <span className="hint">— restore</span></h3>
+          <h3>{t('newContract.recentlyDeleted')} <span className="hint">{t('newContract.restoreHint')}</span></h3>
           <table className="grid">
             <tbody>
               {deleted.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.title || `Draft #${d.id}`} <span className="hint">{d.contract_type || ''} · deleted {d.deleted_at ? new Date(d.deleted_at).toLocaleDateString() : ''}</span></td>
-                  <td style={{ width: 90 }}><button className="secondary" onClick={() => restoreDraft(d.id)}>Restore</button></td>
+                  <td>{d.title || t('draftQueue.draftNumber', { id: d.id })} <span className="hint">
+                    {d.contract_type || ''} · {t('newContract.deletedOn', { date: fmt.date(d.deleted_at) })}</span></td>
+                  <td style={{ width: 90 }}>
+                    <button className="secondary" onClick={() => restoreDraft(d.id)}>{t('newContract.restore')}</button>
+                  </td>
                 </tr>
               ))}
             </tbody>

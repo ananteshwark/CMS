@@ -24,7 +24,8 @@ from .extraction_common import (
 log = logging.getLogger(__name__)
 
 
-def run_custom(prompt: str, model: str, api_key: str | None, base_url: str | None) -> dict:
+def run_custom(prompt: str, model: str, api_key: str | None, base_url: str | None,
+               schema: dict | None = None) -> dict:
     """Call a custom OpenAI-compatible endpoint; returns {"data", "confidence", "model"}."""
     try:
         import openai

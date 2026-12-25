@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 
 const EMPTY = { title: '', description: '', owner_id: '', due_date: '', priority: 'normal' }
 
@@ -11,6 +12,7 @@ function entityLink(t) {
 }
 
 export default function Tasks() {
+  const { t } = useI18n()
   const [tasks, setTasks] = useState([])
   const [users, setUsers] = useState([])
   const [statusFilter, setStatusFilter] = useState('open')
@@ -51,49 +53,58 @@ export default function Tasks() {
   return (
     <div>
       <div className="toolbar" style={{ alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>My Tasks</h2>
+        <h2 style={{ margin: 0 }}>{t('tasks.title')}</h2>
         <span className="spacer" />
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="open">Open</option>
-          <option value="done">Done</option>
-          <option value="">All</option>
+        <select aria-label={t('tasks.statusFilter')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="open">{t('tasks.open')}</option>
+          <option value="done">{t('tasks.done')}</option>
+          <option value="">{t('tasks.all')}</option>
         </select>
       </div>
       {error && <div className="error">{error}</div>}
 
       <div className="card">
         <div className="toolbar" style={{ margin: 0, flexWrap: 'wrap' }}>
-          <input placeholder="New task…" value={form.title} onChange={set('title')} style={{ flex: 2, minWidth: 200 }}
+          <input placeholder={t('tasks.newPlaceholder')} aria-label={t('tasks.newPlaceholder')}
+            value={form.title} onChange={set('title')} style={{ flex: 2, minWidth: 200 }}
             onKeyDown={(e) => { if (e.key === 'Enter') create() }} />
-          <select value={form.owner_id} onChange={set('owner_id')}>
-            <option value="">Assign to me</option>
+          <select aria-label={t('tasks.ownerLabel')} value={form.owner_id} onChange={set('owner_id')}>
+            <option value="">{t('tasks.assignToMe')}</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
-          <input type="date" value={form.due_date} onChange={set('due_date')} title="Due date" />
-          <select value={form.priority} onChange={set('priority')}>
-            <option value="low">low</option><option value="normal">normal</option><option value="high">high</option>
+          <input type="date" value={form.due_date} onChange={set('due_date')}
+            aria-label={t('tasks.dueDate')} title={t('tasks.dueDate')} />
+          <select aria-label={t('tasks.priorityLabel')} value={form.priority} onChange={set('priority')}>
+            <option value="low">{t('priority.low')}</option>
+            <option value="normal">{t('priority.normal')}</option>
+            <option value="high">{t('priority.high')}</option>
           </select>
-          <button disabled={!form.title.trim()} onClick={create}>Add task</button>
+          <button disabled={!form.title.trim()} onClick={create}>{t('tasks.add')}</button>
         </div>
       </div>
 
       <table className="grid">
-        <thead><tr><th></th><th>Task</th><th>Owner</th><th>Due</th><th>Priority</th><th>Linked</th><th></th></tr></thead>
+        <thead><tr><th></th><th>{t('tasks.colTask')}</th><th>{t('tasks.colOwner')}</th>
+          <th>{t('tasks.colDue')}</th><th>{t('tasks.colPriority')}</th><th>{t('tasks.colLinked')}</th><th></th></tr></thead>
         <tbody>
-          {tasks.map((t) => (
-            <tr key={t.id} style={t.status === 'done' ? { opacity: 0.6 } : undefined}>
-              <td><input type="checkbox" style={{ width: 'auto' }} checked={t.status === 'done'} onChange={() => toggle(t)} /></td>
-              <td style={t.status === 'done' ? { textDecoration: 'line-through' } : undefined}>
-                {t.title}{t.description && <div className="hint">{t.description}</div>}
+          {/* `row`, not `t` — `t` is the translator in this scope now. */}
+          {tasks.map((row) => (
+            <tr key={row.id} style={row.status === 'done' ? { opacity: 0.6 } : undefined}>
+              <td><input type="checkbox" style={{ width: 'auto' }} aria-label={t('tasks.markDone', { title: row.title })}
+                checked={row.status === 'done'} onChange={() => toggle(row)} /></td>
+              <td style={row.status === 'done' ? { textDecoration: 'line-through' } : undefined}>
+                {row.title}{row.description && <div className="hint">{row.description}</div>}
               </td>
-              <td>{t.owner_name || '—'}</td>
-              <td>{overdue(t) ? <span className="badge REJECTED">{t.due_date}</span> : (t.due_date || '—')}</td>
-              <td>{t.priority === 'high' ? <span className="badge warn">high</span> : t.priority}</td>
-              <td>{entityLink(t) ? <Link to={entityLink(t)}>{t.entity_type === 'contract' ? `#${t.entity_id}` : 'draft'}</Link> : '—'}</td>
-              <td><button className="danger" onClick={() => remove(t.id)}>×</button></td>
+              <td>{row.owner_name || '—'}</td>
+              <td>{overdue(row) ? <span className="badge REJECTED">{row.due_date}</span> : (row.due_date || '—')}</td>
+              <td>{row.priority === 'high'
+                ? <span className="badge warn">{t('priority.high')}</span>
+                : t(`priority.${row.priority}`)}</td>
+              <td>{entityLink(row) ? <Link to={entityLink(row)}>{row.entity_type === 'contract' ? `#${row.entity_id}` : t('tasks.draft')}</Link> : '—'}</td>
+              <td><button className="danger" aria-label={t('tasks.remove', { title: row.title })} onClick={() => remove(row.id)}>×</button></td>
             </tr>
           ))}
-          {tasks.length === 0 && <tr><td colSpan="7" className="hint">No tasks.</td></tr>}
+          {tasks.length === 0 && <tr><td colSpan="7" className="hint">{t('tasks.empty')}</td></tr>}
         </tbody>
       </table>
     </div>

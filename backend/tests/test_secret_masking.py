@@ -109,6 +109,25 @@ class TestWritingSecrets:
         assert stored == "sk-a-genuinely-new-value"
 
 
+#: Settings whose names contain a suspicious word but that hold no secret:
+#: these describe what a password must look like, they are not a password. They
+#: have to be readable, because the screens that set a password show the rules
+#: before anybody types, and a masked rule is no rule at all.
+#:
+#: Listed one by one rather than exempted by prefix. "password_" as a pattern
+#: would wave through a genuine `password_reset_secret` the day somebody adds
+#: one, and the point of the check above is that nobody has to remember.
+NOT_ACTUALLY_SECRET = frozenset({
+    "password_min_length",
+    "password_require_lower",
+    "password_require_upper",
+    "password_require_digit",
+    "password_require_symbol",
+    "password_block_common",
+    "password_block_reuse",
+})
+
+
 class TestTheMaskListStaysHonest:
     def test_every_secret_looking_default_is_declared_secret(self):
         """The failure mode this whole file exists for: a new key/password/token
@@ -120,7 +139,13 @@ class TestTheMaskListStaysHonest:
             if any(t in k for t in ("api_key", "password", "secret", "private_key",
                                     "credentials", "webhook_url"))
         }
-        missed = sorted(suspicious - set(SECRET_KEYS))
+        missed = sorted(suspicious - set(SECRET_KEYS) - NOT_ACTUALLY_SECRET)
         assert not missed, (
             f"these look like secrets but are not in SECRET_KEYS, so they are "
             f"returned in plain text: {missed}")
+
+    def test_the_exemptions_are_still_settings_that_exist(self):
+        """A stale exemption is a hole: the name it excuses could be reused."""
+        from app.services.settings_store import DEFAULTS
+        gone = sorted(NOT_ACTUALLY_SECRET - set(DEFAULTS))
+        assert not gone, f"exempted settings that no longer exist: {gone}"

@@ -64,6 +64,13 @@ class Settings:
     # Per-business-unit letterhead artwork (printed on every generated document)
     LETTERHEAD_DIR = _env("LETTERHEAD_DIR", str(BASE_DIR / "letterheads"))
 
+    # The deployment's own logo, shown in the interface (see services/branding).
+    BRAND_DIR = _env("BRAND_DIR", str(BASE_DIR / "brand"))
+    # Where an uploaded TLS certificate waits for the privileged step that
+    # installs it. Deliberately not /etc/nginx/ssl: the service runs as `cms`
+    # and must not be able to replace the host's certificate by itself.
+    TLS_STAGING_DIR = _env("TLS_STAGING_DIR", str(BASE_DIR / "tls_staging"))
+
     # Login brute-force protection
     LOGIN_MAX_ATTEMPTS = int(_env("LOGIN_MAX_ATTEMPTS", "5"))
     LOGIN_LOCKOUT_MINUTES = int(_env("LOGIN_LOCKOUT_MINUTES", "15"))

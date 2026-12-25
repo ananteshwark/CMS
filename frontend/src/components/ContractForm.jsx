@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api'
+import { useT } from '../i18n'
 import CustomFields from './CustomFields'
 
 // ---- Live date <-> tenure math (mirrors backend app/services/dates.py) ----
@@ -111,37 +112,52 @@ export function fieldClass(contract, field, threshold = 0.8, mandatory = []) {
 // The asterisk alone read as decoration; required fields now carry it in the
 // accent colour with a title, so what will block a save is visible at a glance.
 export function RequiredMark() {
-  return <span className="req-mark" title="Required before this contract can be validated"> *</span>
+  const t = useT()
+  return <span className="req-mark" title={t('contractForm.requiredMark')}> *</span>
 }
 
-function Field({ contract, field, label, children, threshold, mandatory = [] }) {
+// `label` is the field's own name, translated from `field.<name>` — the same
+// key the validation screen's suggestion tables use, so the two cannot drift
+// into two different words for one column.
+function Field({ contract, field, children, threshold, mandatory = [] }) {
+  const t = useT()
   const key = CONFIDENCE_KEY[field]
   const conf = contract.confidence?.[key]
   const derived = (contract.derived_fields || []).includes(field)
   const learned = (contract.learned_fields || []).includes(field)
   const required = mandatory.includes(field)
+  // The label used to sit beside the control with nothing tying the two
+  // together, so every field on this form — the whole validation screen and
+  // the new-contract form — was an unlabelled box to a screen reader. The
+  // linting did not see it: the label has text and the rule stops there. Axe
+  // in a browser did, which is the argument for running both.
+  const generated = useId()
+  const child = isValidElement(children) ? children : null
+  const controlId = child?.props?.id || generated
   return (
     <div className={fieldClass(contract, field, threshold, mandatory)}>
-      <label>
-        {label}{required && <RequiredMark />}
+      <label htmlFor={controlId}>
+        {t(`field.${field}`)}{required && <RequiredMark />}
         {typeof conf === 'number' && conf < threshold && (
-          <span className="hint warn"> · low confidence ({(conf * 100).toFixed(0)}%)</span>
+          <span className="hint warn"> {t('contractForm.lowConfidence', { pct: (conf * 100).toFixed(0) })}</span>
         )}
         {derived && (
-          <span className="hint derived">
-            {' · '}{field === 'start_date' || field === 'end_date' ? 'auto-derived from tenure' : 'auto-adjusted'} — please review
-          </span>
+          <span className="hint derived"> {t('contractForm.derivedNote', {
+            how: t(field === 'start_date' || field === 'end_date'
+              ? 'contractForm.autoDerived' : 'contractForm.autoAdjusted'),
+          })}</span>
         )}
-        {learned && (
-          <span className="hint derived"> · filled from vendor history — please review</span>
-        )}
+        {learned && <span className="hint derived"> {t('contractForm.learnedNote')}</span>}
       </label>
-      {children}
+      {child ? cloneElement(child, { id: controlId }) : children}
     </div>
   )
 }
 
-export function VendorPicker({ value, rawName, onPick, onCreate }) {
+// `id` lands on the search box rather than the wrapper, so the Field label
+// above points at the thing a person actually types into.
+export function VendorPicker({ id, value, rawName, onPick, onCreate }) {
+  const t = useT()
   const [query, setQuery] = useState(rawName || '')
   const [options, setOptions] = useState([])
   const [open, setOpen] = useState(false)
@@ -158,39 +174,44 @@ export function VendorPicker({ value, rawName, onPick, onCreate }) {
 
   useEffect(() => {
     if (!open) return
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       api.get(`/vendors?q=${encodeURIComponent(query)}`).then(setOptions).catch(() => {})
     }, 250)
-    return () => clearTimeout(t)
+    return () => clearTimeout(timer)
   }, [query, open])
 
   return (
     <div ref={box} style={{ position: 'relative' }}>
       <input
+        id={id}
         value={query}
-        placeholder="Search vendor master…"
+        placeholder={t('contractForm.vendorSearchPlaceholder')}
         onFocus={() => setOpen(true)}
         onChange={(e) => { setQuery(e.target.value); setPicked(null); setOpen(true) }}
         onBlur={() => setTimeout(() => setOpen(false), 200)}
       />
-      {picked && <div className="hint">Attached to vendor #{picked.id} ({picked.name})</div>}
-      {!picked && <div className="hint warn">Not attached — pick an existing vendor or create a new one</div>}
+      {picked && <div className="hint">{t('contractForm.attachedTo', { id: picked.id, name: picked.name })}</div>}
+      {!picked && <div className="hint warn">{t('contractForm.notAttached')}</div>}
       {open && (
         <div style={{
           position: 'absolute', zIndex: 20, background: '#fff', border: '1px solid #c6d0da',
           borderRadius: 6, width: '100%', maxHeight: 220, overflow: 'auto', boxShadow: '0 6px 18px rgba(0,0,0,.12)',
         }}>
           {options.map((v) => (
-            <div key={v.id} style={{ padding: '7px 10px', cursor: 'pointer' }}
-              onMouseDown={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}>
-              {v.name} <span className="hint">({v.contract_count ?? 0} contracts)</span>
-            </div>
+            <button key={v.id} type="button" className="as-button"
+              style={{ padding: '7px 10px', display: 'block', width: '100%' }}
+              onMouseDown={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}
+              onClick={() => { setPicked(v); setQuery(v.name); onPick(v); setOpen(false) }}>
+              {v.name} <span className="hint">({t('search.vendorContracts', { count: v.contract_count ?? 0 })})</span>
+            </button>
           ))}
           {query && (
-            <div style={{ padding: '7px 10px', cursor: 'pointer', borderTop: '1px solid #e6ebf0', color: '#1259a7' }}
-              onMouseDown={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}>
-              + Create new vendor “{query}”
-            </div>
+            <button type="button" className="as-button"
+              style={{ padding: '7px 10px', display: 'block', width: '100%', borderTop: '1px solid #e6ebf0', color: '#1259a7' }}
+              onMouseDown={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}
+              onClick={() => { onCreate(query); setPicked({ id: 'new', name: query }); setOpen(false) }}>
+              + {t('contractForm.createVendor', { name: query })}
+            </button>
           )}
         </div>
       )}
@@ -203,6 +224,7 @@ export default function ContractForm({
   signingEntities = [], currencies = [], businessUnits = [], onSuggestDepartment,
   mandatory = DEFAULT_MANDATORY,
 }) {
+  const t = useT()
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value === '' ? null : e.target.value })
   const [deptSuggesting, setDeptSuggesting] = useState(false)
   const [deptSuggestion, setDeptSuggestion] = useState(null)  // { department_name, confidence, basis } | 'none'
@@ -282,18 +304,19 @@ export default function ContractForm({
 
   return (
     <div>
-      <Field mandatory={mandatory} contract={contract} field="signing_entity" label="Signing Entity" threshold={threshold}>
-        <select value={form.signing_entity || ''} onChange={set('signing_entity')}>
-          <option value="">— Select internal entity —</option>
+      <Field mandatory={mandatory} contract={contract} field="signing_entity" threshold={threshold}>
+        {/* Entity names are the register's own values, not labels. */}
+        <select aria-label={t('field.signing_entity')} value={form.signing_entity || ''} onChange={set('signing_entity')}>
+          <option value="">{t('contractForm.selectEntity')}</option>
           {signingEntities.map((en) => <option key={en} value={en}>{en}</option>)}
           {form.signing_entity && !signingEntities.includes(form.signing_entity) && (
-            <option value={form.signing_entity}>{form.signing_entity} (not predefined — pick a valid entity)</option>
+            <option value={form.signing_entity}>{t('contractForm.notPredefined', { name: form.signing_entity })}</option>
           )}
         </select>
-        <span className="hint">Pick a predefined entity. To change an entity’s display name for every contract, rename it in Admin Settings → Internal entities (editing it here just re-points this contract to the chosen entity).</span>
+        <span className="hint">{t('contractForm.entityHint')}</span>
       </Field>
 
-      <Field mandatory={mandatory} contract={contract} field="vendor_name_raw" label="Counterparty" threshold={threshold}>
+      <Field mandatory={mandatory} contract={contract} field="vendor_name_raw" threshold={threshold}>
         <VendorPicker
           value={form.vendor_id}
           rawName={contract.vendor_name}
@@ -302,84 +325,89 @@ export default function ContractForm({
         />
       </Field>
 
-      <Field mandatory={mandatory} contract={contract} field="vendor_address" label="Vendor Address" threshold={threshold}>
+      <Field mandatory={mandatory} contract={contract} field="vendor_address" threshold={threshold}>
         <textarea rows={2} value={form.vendor_address || ''} onChange={set('vendor_address')} />
       </Field>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-        <Field mandatory={mandatory} contract={contract} field="start_date" label="Start Date" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="start_date" threshold={threshold}>
           <input type="date" value={form.start_date || ''} onChange={onStartChange} />
         </Field>
-        <Field mandatory={mandatory} contract={contract} field="end_date" label="End Date" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="end_date" threshold={threshold}>
           <input type="date" value={form.end_date || ''} onChange={onEndChange} />
         </Field>
-        <Field mandatory={mandatory} contract={contract} field="contract_tenure" label="Contract Tenure" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="contract_tenure" threshold={threshold}>
           <div className="toolbar" style={{ margin: 0 }}>
             <input type="number" min="0" step="1" style={{ maxWidth: 90 }} value={tenureNum}
-              onChange={(e) => setTenure(e.target.value, tenureUnit)} placeholder="e.g. 24" />
-            <select value={tenureUnit} onChange={(e) => setTenure(tenureNum || '', e.target.value)}>
-              <option>Months</option>
-              <option>Years</option>
+              onChange={(e) => setTenure(e.target.value, tenureUnit)} placeholder={t('contractForm.tenurePlaceholder')} />
+            {/* The unit is stored in the tenure string the server parses, so the
+                value stays English while the word shown moves. */}
+            <select aria-label={t('contractForm.tenureUnit')} value={tenureUnit}
+                    onChange={(e) => setTenure(tenureNum || '', e.target.value)}>
+              <option value="Months">{t('contractForm.months')}</option>
+              <option value="Years">{t('contractForm.years')}</option>
             </select>
           </div>
         </Field>
       </div>
-      <p className="hint">Dates and tenure update each other live: set start + end and the tenure fills in; set start + tenure and the end date fills in.</p>
+      <p className="hint">{t('contractForm.tenureHint')}</p>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div className={`${(contract.learned_fields || []).includes('department_id') ? 'field-derived' : ''}${mandatory.includes('department_id') ? ' field-mandatory' : ''}`}>
-          <label>Department{mandatory.includes('department_id') && <RequiredMark />}
+          <label htmlFor="contractform-department">{t('field.department_id')}{mandatory.includes('department_id') && <RequiredMark />}
             {(contract.learned_fields || []).includes('department_id') && (
-              <span className="hint derived"> · filled from vendor history — please review</span>
+              <span className="hint derived"> {t('contractForm.learnedNote')}</span>
             )}
           </label>
           <div className="toolbar" style={{ margin: 0 }}>
-            <select style={{ flex: 1 }} value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">— select —</option>
+            <select id="contractform-department" style={{ flex: 1 }} value={form.department_id || ''} onChange={(e) => setForm({ ...form, department_id: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">{t('common.select')}</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             {onSuggestDepartment && (
               <button type="button" className="secondary" disabled={deptSuggesting}
-                title="Suggest a department from validated contracts" onClick={suggestDepartment}>
-                {deptSuggesting ? '…' : '✨ Suggest'}
+                title={t('contractForm.suggestDeptTitle')} onClick={suggestDepartment}>
+                {deptSuggesting ? '…' : `✨ ${t('contractForm.suggest')}`}
               </button>
             )}
           </div>
-          {deptSuggestion === 'none' && <span className="hint">No confident suggestion yet — not enough similar validated contracts.</span>}
+          {deptSuggestion === 'none' && <span className="hint">{t('contractForm.noSuggestion')}</span>}
           {deptSuggestion && deptSuggestion !== 'none' && (
-            <span className="hint derived">
-              AI suggested <strong>{deptSuggestion.department_name}</strong> ({Math.round((deptSuggestion.confidence || 0) * 100)}% · {deptSuggestion.basis}) — review
-            </span>
+            <span className="hint derived">{t('contractForm.aiSuggested', {
+              department: deptSuggestion.department_name,
+              pct: Math.round((deptSuggestion.confidence || 0) * 100),
+              basis: deptSuggestion.basis,
+            })}</span>
           )}
         </div>
-        <Field mandatory={mandatory} contract={contract} field="po_number" label="PO Number" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="po_number" threshold={threshold}>
           <input value={form.po_number || ''} onChange={set('po_number')} />
         </Field>
       </div>
 
       <div className={(contract.learned_fields || []).includes('contract_type') ? 'field-derived' : ''}>
-        <label>Contract Type
+        <label htmlFor="contractform-contract-type">{t('field.contract_type')}
           {(contract.learned_fields || []).includes('contract_type')
-            ? <span className="hint derived"> · filled from vendor history — please review</span>
-            : <span className="hint"> (AI-suggested — review)</span>}
+            ? <span className="hint derived"> {t('contractForm.learnedNote')}</span>
+            : <span className="hint"> {t('contractForm.typeAiHint')}</span>}
         </label>
-        <input list="contract-type-options" value={form.contract_type || ''} onChange={set('contract_type')}
-          placeholder="e.g. NDA, MSA, SOW…" />
+        <input id="contractform-contract-type" list="contract-type-options" value={form.contract_type || ''}
+          onChange={set('contract_type')} placeholder={t('contractForm.typePlaceholder')} />
         <datalist id="contract-type-options">
-          {types.map((t) => <option key={t} value={t} />)}
+          {types.map((kind) => <option key={kind} value={kind} />)}
         </datalist>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
-        <Field mandatory={mandatory} contract={contract} field="contract_value" label="Contract Value" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="contract_value" threshold={threshold}>
           <input type="number" step="0.01" value={form.contract_value ?? ''} onChange={set('contract_value')} />
         </Field>
-        <label>Negotiated savings
+        <label>{t('field.savings_amount')}
           <input type="number" step="0.01" value={form.savings_amount ?? ''} onChange={set('savings_amount')}
-            placeholder="optional" />
+            placeholder={t('contractForm.optional')} />
         </label>
-        <Field mandatory={mandatory} contract={contract} field="currency" label="Currency" threshold={threshold}>
-          <select value={form.currency || 'INR'} onChange={set('currency')}>
+        <Field mandatory={mandatory} contract={contract} field="currency" threshold={threshold}>
+          <select aria-label={t('field.currency')} value={form.currency || 'INR'} onChange={set('currency')}>
             {!currencyOptions.includes('INR') && <option value="INR">INR</option>}
             {currencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -387,37 +415,37 @@ export default function ContractForm({
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <Field mandatory={mandatory} contract={contract} field="iks_signing_authority" label="IKS Signing Authority" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="iks_signing_authority" threshold={threshold}>
           <input value={form.iks_signing_authority || ''} onChange={set('iks_signing_authority')} />
         </Field>
-        <Field mandatory={mandatory} contract={contract} field="vendor_signing_authority" label="Vendor Signing Authority" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="vendor_signing_authority" threshold={threshold}>
           <input value={form.vendor_signing_authority || ''} onChange={set('vendor_signing_authority')} />
         </Field>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
-        <Field mandatory={mandatory} contract={contract} field="contract_service" label="Contract Service" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="contract_service" threshold={threshold}>
           <input value={form.contract_service || ''} onChange={set('contract_service')} />
         </Field>
-        <Field mandatory={mandatory} contract={contract} field="location" label="Business Unit (BU)" threshold={threshold}>
+        <Field mandatory={mandatory} contract={contract} field="location" threshold={threshold}>
           <input list="business-unit-options" value={form.location || ''} onChange={set('location')}
-            placeholder="Select or type a business unit…" autoComplete="off" />
+            placeholder={t('contractForm.buPlaceholder')} autoComplete="off" />
           <datalist id="business-unit-options">
             {businessUnits.map((b) => <option key={b} value={b} />)}
           </datalist>
         </Field>
       </div>
 
-      <Field mandatory={mandatory} contract={contract} field="service_summary" label="Service Summary" threshold={threshold}>
+      <Field mandatory={mandatory} contract={contract} field="service_summary" threshold={threshold}>
         <textarea rows={3} value={form.service_summary || ''} onChange={set('service_summary')} />
       </Field>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <Field mandatory={mandatory} contract={contract} field="payment_term" label="Payment Term" threshold={threshold}>
-          <input value={form.payment_term || ''} onChange={set('payment_term')} placeholder="e.g. Net 30" />
+        <Field mandatory={mandatory} contract={contract} field="payment_term" threshold={threshold}>
+          <input value={form.payment_term || ''} onChange={set('payment_term')} placeholder={t('contractForm.paymentPlaceholder')} />
         </Field>
-        <Field mandatory={mandatory} contract={contract} field="notice_period" label="Notice Period" threshold={threshold}>
-          <input value={form.notice_period || ''} onChange={set('notice_period')} placeholder="e.g. 30 days" />
+        <Field mandatory={mandatory} contract={contract} field="notice_period" threshold={threshold}>
+          <input value={form.notice_period || ''} onChange={set('notice_period')} placeholder={t('contractForm.noticePlaceholder')} />
         </Field>
       </div>
 
@@ -425,28 +453,33 @@ export default function ContractForm({
         onChange={(next) => setForm({ ...form, custom_fields: next })} />
 
       <div style={{ marginTop: 12 }}>
-        <label>Line items — unit rates</label>
         <table className="grid">
+          <caption className="field-label" style={{ textAlign: 'left' }}>
+            {t('contractForm.lineItems')}
+          </caption>
           <thead>
-            <tr><th>Item</th><th>Unit</th><th>Qty</th><th>Unit rate</th><th>Amount</th><th /></tr>
+            <tr><th>{t('contractForm.colItem')}</th><th>{t('contractForm.colUnit')}</th>
+              <th>{t('contractForm.colQty')}</th><th>{t('contractForm.colUnitRate')}</th>
+              <th>{t('contractForm.colAmount')}</th><th /></tr>
           </thead>
           <tbody>
             {lineItems.map((li, idx) => (
               <tr key={idx}>
                 <td><input value={li.item || ''} onChange={setLineItem(idx, 'item', false)} /></td>
-                <td><input value={li.unit || ''} onChange={setLineItem(idx, 'unit', false)} placeholder="per licence" /></td>
+                <td><input value={li.unit || ''} onChange={setLineItem(idx, 'unit', false)} placeholder={t('contractForm.unitPlaceholder')} /></td>
                 <td><input type="number" step="any" value={li.quantity ?? ''} onChange={setLineItem(idx, 'quantity', true)} /></td>
                 <td><input type="number" step="any" value={li.unit_rate ?? ''} onChange={setLineItem(idx, 'unit_rate', true)} /></td>
                 <td><input type="number" step="any" value={li.amount ?? ''} onChange={setLineItem(idx, 'amount', true)} /></td>
-                <td><button type="button" className="danger" onClick={() => removeLineItem(idx)}>×</button></td>
+                <td><button type="button" className="danger" aria-label={t('contractForm.removeLineItem')}
+                            onClick={() => removeLineItem(idx)}>×</button></td>
               </tr>
             ))}
             {lineItems.length === 0 && (
-              <tr><td colSpan={6} className="hint">No line items — add rows to record unit rates.</td></tr>
+              <tr><td colSpan={6} className="hint">{t('contractForm.noLineItems')}</td></tr>
             )}
           </tbody>
         </table>
-        <button type="button" className="secondary" style={{ marginTop: 6 }} onClick={addLineItem}>+ Add line item</button>
+        <button type="button" className="secondary" style={{ marginTop: 6 }} onClick={addLineItem}>+ {t('contractForm.addLineItem')}</button>
       </div>
     </div>
   )

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api'
+import { useI18n } from '../../i18n'
+import Modal from '../../components/Modal'
 
 const BADGE = {
   SENT: 'PENDING_VALIDATION', DELIVERED: 'PENDING_VALIDATION', VIEWED: 'DUPLICATE',
@@ -8,6 +10,7 @@ const BADGE = {
 }
 
 export default function SignatureTracking() {
+  const { t, fmt } = useI18n()
   const [rows, setRows] = useState([])
   const [error, setError] = useState(null)
   const [sel, setSel] = useState(null)
@@ -16,61 +19,65 @@ export default function SignatureTracking() {
   useEffect(load, [])
 
   async function voidEnv(e) {
-    const reason = prompt('Reason for voiding the envelope:')
+    const reason = prompt(t('signatures.voidReason'))
     if (!reason) return
     try { await api.post(`/esign/envelopes/${e.id}/void?reason=${encodeURIComponent(reason)}`); load() }
     catch (err) { setError(err.message) }
   }
   async function resend(e) {
-    try { await api.post(`/esign/envelopes/${e.id}/resend`); alert('Resent.') } catch (err) { setError(err.message) }
+    try { await api.post(`/esign/envelopes/${e.id}/resend`); alert(t('signatures.resent')) } catch (err) { setError(err.message) }
   }
 
   return (
     <div>
-      <h2>Signature Tracking</h2>
+      <h2>{t('signatures.title')}</h2>
       {error && <div className="error">{error}</div>}
       <table className="grid">
-        <thead><tr><th>Envelope</th><th>Draft</th><th>Provider</th><th>Status</th><th>Signers</th><th>Contract</th><th /></tr></thead>
+        <thead><tr><th>{t('signatures.colEnvelope')}</th><th>{t('signatures.colDraft')}</th>
+          <th>{t('signatures.colProvider')}</th><th>{t('signatures.colStatus')}</th>
+          <th>{t('signatures.colSigners')}</th><th>{t('signatures.colContract')}</th><th /></tr></thead>
         <tbody>
           {rows.map((e) => (
             <tr key={e.id}>
               <td className="hint">{e.external_id}</td>
               <td><Link to={`/authoring/drafts/${e.draft_id}`}>#{e.draft_id}</Link></td>
               <td>{e.provider}</td>
-              <td><span className={`badge ${BADGE[e.status]}`}>{e.status}</span></td>
+              <td><span className={`badge ${BADGE[e.status]}`}>{t(`esign.${e.status}`)}</span></td>
               <td>{(e.signers || []).map((s) => s.email).join(', ')}</td>
               <td>{e.contract_id ? <Link to={`/contracts/${e.contract_id}`}>#{e.contract_id}</Link> : '—'}</td>
               <td>
                 <div className="toolbar" style={{ margin: 0 }}>
-                  <button className="secondary" onClick={() => setSel(e)}>Trail</button>
+                  <button className="secondary" onClick={() => setSel(e)}>{t('signatures.trail')}</button>
                   {!['COMPLETED', 'VOIDED', 'DECLINED'].includes(e.status) && <>
-                    <button className="secondary" onClick={() => resend(e)}>Resend</button>
-                    <button className="danger" onClick={() => voidEnv(e)}>Void</button>
+                    <button className="secondary" onClick={() => resend(e)}>{t('signatures.resend')}</button>
+                    <button className="danger" onClick={() => voidEnv(e)}>{t('signatures.void')}</button>
                   </>}
                 </div>
               </td>
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan="7" className="hint">No envelopes yet.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan="7" className="hint">{t('signatures.noEnvelopes')}</td></tr>}
         </tbody>
       </table>
 
       {sel && (
-        <div className="modal-backdrop" onClick={() => setSel(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
-            <h3>Audit trail — {sel.external_id}</h3>
+        <Modal onClose={() => setSel(null)} style={{ maxWidth: 560 }}
+               label={t('signatures.auditTrail', { id: sel.external_id })}>
+            <h3>{t('signatures.auditTrail', { id: sel.external_id })}</h3>
             <table className="grid">
-              <thead><tr><th>Event</th><th>Recipient</th><th>Status</th><th>When</th></tr></thead>
+              <thead><tr><th>{t('signatures.colEvent')}</th><th>{t('signatures.colRecipient')}</th>
+                <th>{t('signatures.colStatus')}</th><th>{t('signatures.colWhen')}</th></tr></thead>
               <tbody>
                 {sel.events.map((ev, i) => (
                   <tr key={i}><td>{ev.event_type}</td><td>{ev.recipient || '—'}</td><td>{ev.status || '—'}</td>
-                    <td className="hint">{ev.occurred_at ? new Date(ev.occurred_at).toLocaleString() : ''}</td></tr>
+                    <td className="hint">{ev.occurred_at ? fmt.dateTime(ev.occurred_at) : ''}</td></tr>
                 ))}
               </tbody>
             </table>
-            <div className="toolbar" style={{ marginTop: 10 }}><button className="secondary" onClick={() => setSel(null)}>Close</button></div>
-          </div>
-        </div>
+            <div className="toolbar" style={{ marginTop: 10 }}>
+              <button className="secondary" onClick={() => setSel(null)}>{t('action.close')}</button>
+            </div>
+        </Modal>
       )}
     </div>
   )

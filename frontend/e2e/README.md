@@ -67,11 +67,32 @@ npx playwright test -c e2e/playwright.config.js
 `E2E_EMAIL` / `E2E_PASSWORD` override the seeded login; `E2E_CONTRACT_SR`
 overrides which contract the risk specs open (the seed prints it).
 
+**Re-seed between runs.** `validation.spec.js` validates the pending contract,
+which is what it is for — and that takes the contract out of the queue, so the
+same spec fails on the next run against the same database. The failure reads
+like a regression and is not one. Step 1 is safe to re-run and is the fix.
+
+## accessibility.spec.js
+
+Runs [axe-core](https://github.com/dequelabs/axe-core) over six working pages
+and the sign-in page at WCAG 2.1 AA, failing on `serious` and `critical`, and
+then checks three things axe has no opinion about: that a dialog closes on
+Escape and returns focus, that the skip link moves focus rather than only
+scrolling, and that navigating between pages puts focus in the new content and
+announces it. See [`docs/ACCESSIBILITY.md`](../../docs/ACCESSIBILITY.md) for
+what is covered and what is not.
+
+If you are changing this file, check that your new assertion can fail — break
+the thing it tests and watch it go red. Two of these could not when first
+written. In particular, Chromium focuses the target of a fragment link whether
+or not the target is focusable, so the skip-link test passes even with
+`tabIndex={-1}` stripped from `<main>`; the navigation test is the one that
+catches that.
+
 ## Notes on selectors
 
-The login form's `<label>`s are not associated with their inputs and the inputs
-have no placeholder, so neither `getByLabel` nor `getByPlaceholder` can find
-them — the original specs used `getByPlaceholder` and had never been run. The
-shared `login()` in `helpers.js` uses the input types instead. Associating the
-labels would be a genuine accessibility improvement and would let the specs use
-`getByLabel`.
+The specs address form fields by label, which doubles as the assertion: if
+`getByLabel` stops finding a field, a screen reader has stopped announcing it
+too. This used to be impossible — the login form's `<label>`s were tied to
+nothing, so the original specs reached for `getByPlaceholder` against inputs
+that had no placeholder, and could never have matched.

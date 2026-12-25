@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { useT } from '../i18n'
 import ContractForm, { useMandatoryFields } from '../components/ContractForm'
 
 // An empty "contract" so ContractForm's confidence/derived highlighting is inert
 const EMPTY_CONTRACT = { confidence: {}, derived_fields: [], vendor_name: null }
 
 export default function ManualContract() {
+  const t = useT()
   const navigate = useNavigate()
   const [form, setForm] = useState({ currency: 'INR' })
   const [departments, setDepartments] = useState([])
@@ -37,7 +39,7 @@ export default function ManualContract() {
         fd.append('file', file)
         await fetch(`/api/contracts/${created.sr_no}/upload`, {
           method: 'POST', headers: api.uploadHeaders(), credentials: 'same-origin', body: fd,
-        }).then((r) => { if (!r.ok) throw new Error('File upload failed') })
+        }).then((r) => { if (!r.ok) throw new Error(t('manual.uploadFailed')) })
       }
       navigate(goValidate ? `/validation/${created.sr_no}` : `/contracts/${created.sr_no}`)
     } catch (e) {
@@ -48,21 +50,18 @@ export default function ManualContract() {
 
   return (
     <div>
-      <h2>New contract (manual entry)</h2>
-      <p className="hint">
-        For contracts without an ingested file (e.g. paper contracts). Saved as
-        pending validation; mandatory fields are enforced when you validate.
-      </p>
+      <h2>{t('manual.title')}</h2>
+      <p className="hint">{t('manual.intro')}</p>
       {error && <div className="error">{error}</div>}
       <div className="card" style={{ maxWidth: 820 }}>
         <ContractForm mandatory={mandatory} contract={EMPTY_CONTRACT} form={form} setForm={setForm} departments={departments}
           signingEntities={signingEntities} currencies={currencies} businessUnits={businessUnits} />
-        <label style={{ marginTop: 12 }}>Attach document (optional)</label>
-        <input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files[0] || null)} />
+        <label style={{ marginTop: 12 }} htmlFor="manualcontract-attach-document-optional">{t('manual.attach')}</label>
+        <input id="manualcontract-attach-document-optional" type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files[0] || null)} />
         <div className="toolbar" style={{ marginTop: 16 }}>
-          <button disabled={busy} onClick={() => save(true)}>Save &amp; open validation</button>
-          <button disabled={busy} className="secondary" onClick={() => save(false)}>Save draft</button>
-          <button className="secondary" onClick={() => navigate('/contracts')}>Cancel</button>
+          <button disabled={busy} onClick={() => save(true)}>{t('manual.saveAndValidate')}</button>
+          <button disabled={busy} className="secondary" onClick={() => save(false)}>{t('validate.saveDraft')}</button>
+          <button className="secondary" onClick={() => navigate('/contracts')}>{t('action.cancel')}</button>
         </div>
       </div>
     </div>

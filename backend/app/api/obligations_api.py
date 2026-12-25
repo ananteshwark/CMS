@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
+from ..services import record_access
 from ..models import Contract, ContractMilestone, ContractStatus, MilestoneStatus, User
 
 router = APIRouter(prefix="/obligations", tags=["obligations"])
@@ -33,8 +34,16 @@ def _out(m: ContractMilestone) -> dict:
     }
 
 
-def _base_query(db: Session):
-    return (
+def _base_query(db: Session, user):
+    """Obligations on contracts this user may read.
+
+    An obligation carries its contract's vendor, terms and dates, so it is
+    exactly as sensitive as the contract it came from and inherits its
+    visibility rather than standing on its own.
+    """
+    # The join comes first: the visibility clause names contract columns, and
+    # filtering on a table before joining it invites a cartesian product.
+    query = (
         db.query(ContractMilestone)
         .join(Contract, Contract.sr_no == ContractMilestone.contract_id)
         .options(joinedload(ContractMilestone.contract), joinedload(ContractMilestone.owner_user))
@@ -42,6 +51,7 @@ def _base_query(db: Session):
         .filter(Contract.deleted_at.is_(None))
         .filter(Contract.status == ContractStatus.VALIDATED)
     )
+    return record_access.apply_visibility(query, db, user)
 
 
 @router.get("")
@@ -55,7 +65,7 @@ def list_obligations(
     limit: int = 500,
     db: Session = Depends(get_db), user: User = Depends(require_viewer),
 ):
-    q = _base_query(db)
+    q = _base_query(db, user)
     if owner == "me":
         q = q.filter(ContractMilestone.owner_user_id == user.id)
     if status:
@@ -95,10 +105,11 @@ def bulk_update(payload: BulkAction, db: Session = Depends(get_db),
     lists hundreds, and ticking them one at a time is the main complaint."""
     if not payload.ids:
         return {"updated": 0}
+    # Scoped like the listing: a bulk action must not reach an obligation the
+    # caller could not have seen to select in the first place.
     rows = (
-        db.query(ContractMilestone)
-        .filter(ContractMilestone.id.in_(payload.ids[:2000]),
-                ContractMilestone.deleted_at.is_(None))
+        _base_query(db, user)
+        .filter(ContractMilestone.id.in_(payload.ids[:2000]))
         .all()
     )
     action = (payload.action or "").strip().lower()
@@ -132,7 +143,7 @@ def bulk_update(payload: BulkAction, db: Session = Depends(get_db),
 def obligation_stats(db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     """Portfolio summary: open/done/overdue counts, a per-type breakdown, and how
     many are assigned to the caller."""
-    rows = _base_query(db).all()
+    rows = _base_query(db, user).all()
     today = date.today()
     total = len(rows)
     done = sum(1 for m in rows if m.status == MilestoneStatus.DONE)

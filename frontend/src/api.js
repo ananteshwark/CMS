@@ -74,8 +74,11 @@ export const api = {
   put: (path, body) => request(path, { method: 'PUT', body }),
   patch: (path, body) => request(path, { method: 'PATCH', body }),
   del: (path) => request(path, { method: 'DELETE' }),
-  async download(path, filename) {
-    const res = await request(path)
+  // `options` is for the downloads that are a POST — a report whose parameters
+  // are too big or too sensitive for a query string, such as the list of spans
+  // to redact. Called with two arguments it is the plain GET it always was.
+  async download(path, filename, options = {}) {
+    const res = await request(path, options)
     const blob = await res.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

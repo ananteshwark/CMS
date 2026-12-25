@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { useBrand } from '../branding'
+import BrandMark from '../components/BrandMark'
+import { useT } from '../i18n'
+import LocaleSwitcher from '../components/LocaleSwitcher'
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
 
@@ -24,7 +28,9 @@ function loadGsi() {
 }
 
 export default function Login() {
-  const { login, loginWithGoogle, adoptServerSession } = useAuth()
+  const t = useT()
+  const { name: brandName } = useBrand()
+  const { login, completeMfa, loginWithGoogle, adoptServerSession } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
@@ -32,6 +38,10 @@ export default function Login() {
   const [googleClientId, setGoogleClientId] = useState('')
   const [oidc, setOidc] = useState({ enabled: false, label: 'Sign in with SSO' })
   const [version, setVersion] = useState(null)
+  // Set once the password is accepted and a second factor is owed. Holding the
+  // challenge here rather than in a route keeps it out of history and the URL.
+  const [challenge, setChallenge] = useState(null)
+  const [code, setCode] = useState('')
   const btnRef = useRef(null)
 
   useEffect(() => {
@@ -93,7 +103,8 @@ export default function Login() {
     setBusy(true)
     setError(null)
     try {
-      await login(email, password)
+      const res = await login(email, password)
+      if (res?.mfaRequired) setChallenge(res.challenge)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -101,21 +112,78 @@ export default function Login() {
     }
   }
 
+  async function submitCode(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await completeMfa(challenge, code)
+    } catch (err) {
+      setError(err.message)
+      setCode('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // The password was right; only the code is outstanding. A separate form, so
+  // the browser's password manager does not try to save the code as a password.
+  if (challenge) {
+    return (
+      <div className="login-wrap">
+        <form className="login-card" onSubmit={submitCode}>
+          <h2>{t('login.mfaTitle')}</h2>
+          <p className="hint">{t('login.mfaHint')}</p>
+          <label htmlFor="mfa-code">{t('login.code')}</label>
+          <input
+            id="mfa-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            inputMode="text"
+            autoComplete="one-time-code"
+            // The second-factor step has one field and exists only to take it.
+            // WCAG 3.2.1 is about focus *changing context*, not about where
+            // focus starts; landing here saves a keystroke, and saves a screen
+            // reader user hunting for the only control on the page.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            required
+          />
+          {error && <div className="error">{error}</div>}
+          <div style={{ marginTop: 16 }}>
+            <button disabled={busy || !code.trim()} style={{ width: '100%' }}>{t('login.signIn')}</button>
+          </div>
+          <div style={{ marginTop: 12, textAlign: 'center' }}>
+            <button type="button" className="secondary"
+              onClick={() => { setChallenge(null); setCode(''); setError(null) }}>
+              {t('login.back')}
+            </button>
+          </div>
+        </form>
+      </div>
+    )
+  }
+
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <h2>Contract Management System</h2>
-        <label>Email</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
-        <label>Password</label>
-        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required />
+        <div className="login-brand">
+          <BrandMark size={52} maxWidth={220} title={t('app.name')} />
+        </div>
+        {/* The organisation's own name, shown as they typed it, in every
+            language — a brand is a name and not a translation. */}
+        <h2 data-i18n={brandName ? 'data' : undefined}>{brandName || t('app.name')}</h2>
+        <label htmlFor="login-email">{t('login.email')}</label>
+        <input id="login-email" value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
+        <label htmlFor="login-password">{t('login.password')}</label>
+        <input id="login-password" value={password} onChange={(e) => setPassword(e.target.value)} type="password" required />
         {error && <div className="error">{error}</div>}
         <div style={{ marginTop: 16 }}>
-          <button disabled={busy} style={{ width: '100%' }}>Sign in</button>
+          <button disabled={busy} style={{ width: '100%' }}>{t('login.signIn')}</button>
         </div>
         {(googleClientId || oidc.enabled) && (
-          <div style={{ textAlign: 'center', color: '#8a97a6', margin: '16px 0 12px', fontSize: 12 }}>
-            — or —
+          <div style={{ textAlign: 'center', color: 'var(--muted)', margin: '16px 0 12px', fontSize: '0.75rem' }}>
+            {t('login.or')}
           </div>
         )}
         {oidc.enabled && (
@@ -126,8 +194,9 @@ export default function Login() {
         {googleClientId && (
           <div ref={btnRef} style={{ display: 'flex', justifyContent: 'center' }} />
         )}
+        <div style={{ marginTop: 18 }}><LocaleSwitcher id="login-locale" /></div>
         {version && (
-          <div style={{ textAlign: 'center', color: '#8a97a6', marginTop: 18, fontSize: 12 }}>
+          <div style={{ textAlign: 'center', color: 'var(--muted)', marginTop: 18, fontSize: '0.75rem' }}>
             v{version}
           </div>
         )}

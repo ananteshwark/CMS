@@ -7,7 +7,7 @@ from app.models import Contract, ContractStatus, Department
 
 def test_create_user_with_multiple_roles(client, admin_headers):
     r = client.post("/api/auth/users", headers=admin_headers, json={
-        "email": "multi@example.com", "name": "Multi", "password": "password123",
+        "email": "multi@example.com", "name": "Multi", "password": "quillcaper7731",
         "roles": ["VIEWER", "VALIDATOR"],
     })
     assert r.status_code == 200, r.text
@@ -20,11 +20,11 @@ def test_extra_role_grants_access(client, admin_headers):
     # A primarily-VIEWER user with VALIDATOR as an extra role can hit a
     # validator-only endpoint (the bulk action).
     client.post("/api/auth/users", headers=admin_headers, json={
-        "email": "viewerval@example.com", "name": "VV", "password": "password123",
+        "email": "viewerval@example.com", "name": "VV", "password": "quillcaper7731",
         "roles": ["VIEWER", "VALIDATOR"],
     })
     tok = client.post("/api/auth/login", json={"email": "viewerval@example.com",
-                                               "password": "password123"}).json()["token"]
+                                               "password": "quillcaper7731"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}
     r = client.post("/api/contracts/bulk", headers=h, json={"sr_nos": [], "action": "validate"})
     assert r.status_code == 200  # allowed (would be 403 for a plain viewer)
@@ -32,11 +32,11 @@ def test_extra_role_grants_access(client, admin_headers):
 
 def test_plain_viewer_denied(client, admin_headers):
     client.post("/api/auth/users", headers=admin_headers, json={
-        "email": "plainviewer@example.com", "name": "PV", "password": "password123",
+        "email": "plainviewer@example.com", "name": "PV", "password": "quillcaper7731",
         "roles": ["VIEWER"],
     })
     tok = client.post("/api/auth/login", json={"email": "plainviewer@example.com",
-                                               "password": "password123"}).json()["token"]
+                                               "password": "quillcaper7731"}).json()["token"]
     h = {"Authorization": f"Bearer {tok}"}
     r = client.post("/api/contracts/bulk", headers=h, json={"sr_nos": [], "action": "validate"})
     assert r.status_code == 403

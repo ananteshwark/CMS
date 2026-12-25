@@ -39,12 +39,15 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=8)
     role: str = "VIEWER"
     roles: list[str] | None = None  # optional multi-role; first becomes primary
+    # Home department — drives which CONFIDENTIAL contracts this person can read.
+    department_id: int | None = None
 
 
 class UserUpdate(BaseModel):
     name: str | None = None
     role: str | None = None
     roles: list[str] | None = None  # optional multi-role; replaces the role set
+    department_id: int | None = None
     is_active: bool | None = None
 
 
@@ -144,6 +147,9 @@ class SnoozeRequest(BaseModel):
 class RetentionAction(BaseModel):
     entity_type: str  # contract | vendor | department
     id: int
+    # Step-up code for the purge, which is irreversible (R3). Ignored by the
+    # reversible actions on the same schema.
+    mfa_code: str | None = None
 
 
 class MilestoneIn(BaseModel):
@@ -325,3 +331,37 @@ class ChangeDecision(BaseModel):
 
 class OtpVerify(BaseModel):
     code: str
+
+
+class ConfidentialityIn(BaseModel):
+    """Set a contract's confidentiality class (R1)."""
+    level: str                       # STANDARD | CONFIDENTIAL | RESTRICTED
+    reason: str | None = None
+
+
+class AccessGrantIn(BaseModel):
+    """Give one named person access to one classified contract (R1)."""
+    user_id: int
+    reason: str | None = None
+
+
+class MfaVerify(BaseModel):
+    """Second half of a login: the challenge from /login plus the code."""
+    challenge: str
+    code: str
+
+
+class MfaCode(BaseModel):
+    code: str
+
+
+class MfaDisable(BaseModel):
+    """Turning MFA off needs both factors, or it is a way to remove the second
+    factor using only the first."""
+    password: str
+    code: str
+
+
+class ParentIn(BaseModel):
+    """Put a contract under a master agreement (R7)."""
+    parent_sr_no: int

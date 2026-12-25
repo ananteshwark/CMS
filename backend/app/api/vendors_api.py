@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..audit import log_action
 from ..auth import require_validator, require_viewer
 from ..database import get_db
+from ..services import record_access
 import uuid
 
 from ..models import AuditLog, Contract, User, Vendor, VendorAlias, VendorMergeLog, utcnow
@@ -352,9 +353,9 @@ def _line_item_rate_history(contracts) -> list[dict]:
     return history
 
 
-def _vendor_history(db: Session, vendor: Vendor) -> dict:
+def _vendor_history(db: Session, vendor: Vendor, user) -> dict:
     contracts = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.vendor_id == vendor.id, Contract.deleted_at.is_(None))
         .order_by(Contract.start_date.asc().nullslast(), Contract.sr_no.asc())
         .all()
@@ -417,20 +418,20 @@ def _vendor_history(db: Session, vendor: Vendor) -> dict:
 
 
 @router.get("/{vendor_id}/history")
-def vendor_history(vendor_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def vendor_history(vendor_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     vendor = db.get(Vendor, vendor_id)
     if vendor is None or vendor.deleted_at is not None:
         raise HTTPException(404, "Vendor not found")
-    return _vendor_history(db, vendor)
+    return _vendor_history(db, vendor, user)
 
 
 @router.get("/{vendor_id}/export")
-def vendor_export(vendor_id: int, db: Session = Depends(get_db), _: User = Depends(require_viewer)):
+def vendor_export(vendor_id: int, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
     vendor = db.get(Vendor, vendor_id)
     if vendor is None:
         raise HTTPException(404, "Vendor not found")
     contracts = (
-        db.query(Contract)
+        record_access.apply_visibility(db.query(Contract), db, user)
         .filter(Contract.vendor_id == vendor.id, Contract.deleted_at.is_(None))
         .order_by(Contract.sr_no)
         .all()
@@ -441,3 +442,32 @@ def vendor_export(vendor_id: int, db: Session = Depends(get_db), _: User = Depen
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="vendor_{vendor.id}_history.xlsx"'},
     )
+
+
+@router.get("/{vendor_id}/risk")
+def vendor_risk(vendor_id: int, db: Session = Depends(get_db),
+                user: User = Depends(require_viewer)):
+    """What the register knows about our dealings with this counterparty (R17).
+
+    Every point carries the sentence that earned it and the contracts behind it:
+    a score nobody can interrogate is either ignored or over-trusted, and both
+    are worse than no score.
+    """
+    from ..services import counterparty_risk
+
+    profile = counterparty_risk.profile(db, vendor_id, user)
+    if not profile:
+        raise HTTPException(404, "Vendor not found")
+    return profile
+
+
+@router.get("/risk/portfolio")
+def vendor_risk_portfolio(db: Session = Depends(get_db),
+                          user: User = Depends(require_viewer)):
+    """Every counterparty we hold a contract with, worst first."""
+    from ..services import counterparty_risk
+
+    return {"counterparties": counterparty_risk.portfolio(db, user),
+            "max_score": counterparty_risk.MAX_SCORE,
+            "factors": [{"factor": k, "label": v[0], "weight": v[1]}
+                        for k, v in counterparty_risk.FACTORS.items()]}

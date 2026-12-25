@@ -160,13 +160,29 @@ Type=simple
 User=cms
 Group=cms
 WorkingDirectory=/opt/cms/app/backend
-ExecStart=/opt/cms/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+ExecStart=/opt/cms/app/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+# On --workers: four is a starting point, not a magic number — roughly one per
+# core, bounded by the Postgres connection limit (each worker keeps its own
+# pool). Raise it if requests queue while CPU is idle.
+#
+# This used to have to be 1. The folder watcher, Drive poller, extraction worker
+# and scheduler all ran inside the web process, so a second worker meant a
+# second scheduler and the nightly reminders going out twice. They now sit
+# behind a Postgres advisory lock: every worker asks to run them, exactly one
+# wins, and the rest serve HTTP. If the leader is recycled or crashes, another
+# takes over within half a minute and picks up whatever was mid-flight — the
+# extraction worker re-queues on start and the folder watcher reconciles.
+#
+# Which worker holds them is visible in Admin Settings -> System status, as
+# "Background services". Only one worker reports itself the leader; that is
+# correct, and "leader on no worker" is the fault to look for.
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now cms-backend
@@ -264,9 +280,19 @@ RapidSSL/DigiCert `*.ikshealth.com` wildcard certificate. The
 install; copy it plus the three cert files to the box and run:
 
 ```bash
-# leaf cert, private key, and the intermediate CA (RapidSSL TLS RSA CA G1)
-sudo bash setup-https.sh star_ikshealth_com.crt ikspk.txt RapidSSLTLSRSACAG1.crt
+# leaf cert and private key; the intermediate is optional because the release
+# ships the current one in certs/ and setup-https.sh falls back to it.
+sudo bash setup-https.sh wildcard_ikshealth_com.crt wildcard_ikshealth_com.key
+
+# Pass one explicitly when the leaf was issued under a different intermediate:
+sudo bash setup-https.sh <leaf>.crt <key> <intermediate>.crt
 ```
+
+The release carries `certs/RapidSSL_G5_TLS_RSA4096_SHA384_2022_CA1.crt`, the
+intermediate that signs the current `*.ikshealth.com` wildcard. It is public and
+valid until 2032, and the box cannot download it, so it travels with the code.
+The **leaf and the key do not** — they expire every few months and the key must
+never be in a repository or a tarball. Copy those two to the box yourself.
 
 It decrypts the key (prompting for the passphrase — which never leaves the box),
 builds the full chain, verifies the key matches the certificate, writes the
@@ -278,6 +304,23 @@ Things that bit us and are worth knowing:
   serve `leaf + intermediate` (`ssl_certificate` must point at a **fullchain**),
   or non-browser clients (Java, curl, some mobiles) fail chain validation. The
   intermediate ships with the cert as a `*.ca-bundle`/second `.crt`.
+- **Use the intermediate that came with *this* leaf.** DigiCert has more than one
+  generation of the RapidSSL intermediate in circulation — `RapidSSL TLS RSA CA
+  G1` and `RapidSSL G5 TLS RSA4096 SHA384 2022 CA1` among them — and they look
+  alike. Only the one that signed your leaf completes the chain; a newer one
+  downloaded from the CA's site is for newer leaves. Check before installing:
+
+  ```bash
+  openssl x509 -in star_ikshealth_com.crt -noout -issuer   # must name the
+  openssl x509 -in <intermediate>.crt     -noout -subject  # same CA
+  openssl verify -partial_chain -CAfile <intermediate>.crt star_ikshealth_com.crt
+  ```
+
+  `setup-https.sh` runs that last check itself and now **refuses** to install a
+  mismatched pair, leaving the live certificate alone. It used to warn and carry
+  on, which put a chain some clients reject into production behind a single
+  scrolled-past line — `nginx -t` does not validate chains, so nothing else
+  caught it. Override with `FORCE_CHAIN=1` only if you know why.
 - **The key is passphrase-encrypted** (`BEGIN ENCRYPTED PRIVATE KEY`). Decrypt it
   once with the passphrase — nginx cannot load an encrypted key without a
   password file:
@@ -416,6 +459,172 @@ CRON
 Back the `/var/backups/cms` tree up **off this machine** as well. A backup that
 lives only on the box it protects does not survive the failure it exists for.
 
+### Pruning old backups
+
+`backup.sh` prunes as it goes, but only by age (`-mtime +$CMS_BACKUP_KEEP_DAYS`).
+Age-only retention has no floor: if nobody takes a backup for 31 days, the next
+run deletes **every** backup, because they are all older than 30 days. That
+happens at precisely the moment backups had stopped being taken.
+
+`prune-backups.sh` keeps a floor instead. The newest N survive whatever their
+age, and age only ever narrows what may go:
+
+```bash
+sudo bash /opt/cms/app/prune-backups.sh                        # report, delete nothing
+sudo bash /opt/cms/app/prune-backups.sh --keep 3 --delete      # keep the newest 3
+sudo bash /opt/cms/app/prune-backups.sh --keep 5 --older-than 30 --delete
+```
+
+It reports by default and needs `--delete` to remove anything. It refuses to
+delete at all if a backup it is *keeping* fails its check — "keep the newest
+three" is worthless if those three are truncated, and that is exactly when
+removing the older ones destroys the last restorable copy. Pass
+`--even-if-unverified` only after looking. Directories it cannot identify as
+backups (no manifest, no database file) are named and left alone rather than
+swept up by a glob, and symlinks are never followed.
+
+To use it from cron instead of `backup.sh`'s own pruning, set
+`CMS_BACKUP_KEEP_DAYS` high enough that `backup.sh` never prunes, and run this
+after the backup:
+
+```bash
+sudo tee /etc/cron.d/cms-backup >/dev/null <<'CRON'
+30 1 * * * root CMS_BACKUP_KEEP_DAYS=36500 bash /opt/cms/app/backup.sh /var/backups/cms >> /var/log/cms-backup.log 2>&1
+45 1 * * * root bash /opt/cms/app/prune-backups.sh /var/backups/cms --keep 7 --delete >> /var/log/cms-backup.log 2>&1
+CRON
+```
+
+### Uploading a certificate from the admin screen
+
+**Admin Settings → Certificates** shows what HTTPS is currently serving — the
+subject, the hostnames, the issuer, how many days are left, and whether the
+chain is complete or the leaf is being served alone — and accepts a replacement.
+
+It validates before storing anything: the key must match the certificate, the
+intermediate must be the one that issued it, and an expired certificate is
+refused. Those are the two mistakes this install has actually made, and they
+both produce a site that works in a browser and fails in Java, curl and older
+mobiles.
+
+**The upload does not install the certificate.** The service runs as `cms`: it
+cannot write to `/etc/nginx/ssl` and cannot reload nginx, and giving a web
+application the ability to replace its host's TLS certificate is not a trade
+worth making for the convenience. An upload is validated and staged under
+`TLS_STAGING_DIR` (default `backend/tls_staging`, mode 0700, the key 0600), and
+installing it is a privileged step somebody takes deliberately:
+
+```bash
+sudo bash /opt/cms/src/update-from-repo.sh --certs-only
+```
+
+That is the command the screen prints. The boundary being protected is "the web
+application must not install certificates", not "no script may" — and
+`update-from-repo.sh` already runs as root in order to restart the service, so
+**a regular update from the repository installs a staged certificate too**;
+`--certs-only` is that step on its own, deploying no code. `--skip-certs` is the
+opposite: deploy the code and leave the upload where it is.
+
+The install step reads `TLS_STAGING_DIR` out of the deployed `.env`, prints the
+subject and expiry before applying anything, and then hands the files to
+`setup-https.sh`, which still enforces everything it always has — the chain has
+to validate, the key has to match, nginx's config is backed up and restored if
+`nginx -t` fails. Four things it does around that:
+
+- **It names the certificate before applying it.** A certificate uploaded a
+  fortnight ago must not quietly replace what nginx is serving in the middle of
+  an unrelated code update.
+- **It does nothing when the staged certificate is already the live one** —
+  compared by SHA-256 fingerprint — and clears the upload instead of reloading
+  nginx for no change.
+- **It refuses an expired upload** and says so, without failing the code deploy
+  around it.
+- **It clears the staging directory on success, the key first**, so the next
+  update does not reinstall the same certificate and the key does not sit
+  indefinitely in a directory the application can read. A failed install leaves
+  the upload in place to retry.
+
+`deploy.sh` excludes `tls_staging/` from its `rsync --delete`, alongside the
+virtualenv, `.env`, the uploaded documents and the letterheads — without that,
+a deploy would delete an upload between the moment it was checked and the moment
+it was installed. `update-from-repo.sh` also copies the files to a root-only
+temporary directory before deploying, and removes that copy on the way out
+whatever happened, so the install does not depend on that exclude being right.
+
+To install from a shell without the checkout, the direct form still works; the
+screen reports the staged paths for it:
+
+```bash
+sudo bash setup-https.sh <staged leaf> <staged key> [<staged intermediate>]
+```
+
+The key is never returned by any endpoint, never logged, and never shown back.
+The audit log records that a certificate was uploaded, with its subject and
+expiry — not its key.
+
+### Updating the server from the repository
+
+When the box can reach the repository, a release does not have to travel as a
+tarball at all. On the server:
+
+```bash
+# first run: clone, because the script lives in the repository it deploys
+sudo git clone https://github.com/<owner>/<repo>.git /opt/cms/src
+sudo bash /opt/cms/src/update-from-repo.sh
+
+# every time after
+sudo bash /opt/cms/src/update-from-repo.sh
+```
+
+With no `--branch` it follows the checkout's current branch, and on a fresh
+clone the remote's default branch. It does **not** assume `main`: this
+repository's default branch is not main, and deploying main would roll the box
+back past everything released since — which reads as a successful deploy until
+somebody notices the features are gone. Pass `--branch <name>` to be explicit.
+
+It keeps a checkout at `/opt/cms/src`, separate from the running app, builds the
+release from it and hands that to `deploy.sh` — so the backup, the locked
+dependency install, the health wait through the migrations, the bundle check and
+the rollback are the ones already tested, not a second implementation of them.
+The wheelhouse is skipped by default, because a connected box installs from the
+lockfile directly; pass `--with-wheels` to produce a tarball that could also be
+deployed somewhere offline.
+
+It stops rather than guessing: it refuses to fast-forward over anything the
+checkout has that the branch does not, and when the box is already running the
+commit in question it builds nothing — the one thing it still finishes in that
+case is a certificate waiting to be installed, which is the reason somebody
+would run it twice in a row.
+
+It also installs a certificate uploaded from **Settings → Certificates** after
+the code deploy, which the section above describes in full. `--skip-certs`
+leaves such an upload alone; `--certs-only` installs it and deploys no code.
+
+### Releasing from the repository
+
+Where the box cannot reach the repository — or where releases are meant to go
+out from one place rather than be pulled on each server — a release travels from
+a machine that has both, your laptop or a jump host. (This box *can* reach the
+repository; the section above is the shorter route for it.)
+
+```bash
+bash release-to-server.sh --box root@iksdc-078            # add --jump <host> if needed
+bash release-to-server.sh --box root@iksdc-078 --dry-run  # build + copy, stop short of deploying
+```
+
+It fetches the branch (fast-forward only, so it refuses rather than discarding
+anything local), builds the tarball, copies it, and runs `deploy.sh` on the box
+after asking. Two checks a hand-run pipeline cannot make, both of them failures
+this project has had:
+
+- **It asks the box which Python it runs and compares it before building.** A
+  build machine whose `python3` moved from 3.11 to 3.13 produces a wheelhouse
+  the box cannot install and cannot replace, because it cannot reach an index.
+  `package-offline.sh` refuses to ship that, but only after several minutes of
+  downloading; this costs one SSH round trip.
+- **It checksums the tarball on both sides after the copy.** A truncated
+  transfer onto an air-gapped box otherwise surfaces as a deploy that fails
+  halfway.
+
 ### Restoring
 
 ```bash
@@ -429,7 +638,14 @@ unless `CMS_RESTORE_YES=1` — it destroys what is there now.
 ### The drill — do this before you need it
 
 A backup nobody has restored is a guess. Restore into a scratch database, which
-touches nothing live:
+touches nothing live.
+
+**Time it, and write the number down.** "We can restore" is not an answer to
+"how long will we be down" — and that second question is the one asked during
+an outage, by people who cannot act on the first. Run the drill with `time`,
+record the figure beside this runbook with the date and the database size, and
+re-measure after the register grows substantially; restore time scales with the
+documents, not with the row count.
 
 ```bash
 sudo -u postgres createdb cms_restore_drill

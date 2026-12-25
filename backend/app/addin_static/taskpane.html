@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contract Management System</title>
+  <!--
+    Office.js is served from this server, not from Microsoft's CDN. An
+    air-gapped install cannot reach appsforoffice.microsoft.com, and the
+    symptom of trying is a pane that loads and then does nothing, because
+    `Office.onReady` never fires and there is no error to see.
+    See docs/WORD_ADDIN.md for how it gets here.
+  -->
+  <script src="office.js"></script>
+  <link rel="stylesheet" href="taskpane.css">
+</head>
+<body>
+  <!--
+    A pane is about 320 pixels wide. Everything here is one column, and the
+    three states are separate sections rather than a router: loading, not
+    paired, paired.
+  -->
+  <main id="app">
+    <section id="loading" aria-live="polite">
+      <p class="muted">Starting…</p>
+    </section>
+
+    <section id="pairing" hidden>
+      <h1>Connect to the register</h1>
+      <ol class="steps">
+        <li>Open the CMS in your browser and sign in.</li>
+        <li>Go to <strong>My account → Word add-in</strong> and choose
+            <strong>Pair Word</strong>.</li>
+        <li>Type the six characters it shows you here.</li>
+      </ol>
+      <label for="code">Pairing code</label>
+      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+             maxlength="6" placeholder="ABC123">
+      <button id="pair-btn" type="button">Connect</button>
+      <p id="pair-error" class="error" role="alert" hidden></p>
+      <p class="muted small">
+        The code lasts ten minutes and can be used once. This computer is
+        remembered afterwards, and you can disconnect it from the same page.
+      </p>
+    </section>
+
+    <section id="paired" hidden>
+      <div class="whoami">
+        <span id="who"></span>
+        <button id="unpair-btn" type="button" class="link">Disconnect</button>
+      </div>
+
+      <h2>Clause library</h2>
+      <div class="row">
+        <label for="q" class="sr-only">Search clauses</label>
+        <input id="q" type="search" placeholder="Search clauses…" autocomplete="off">
+        <button id="search-btn" type="button">Search</button>
+      </div>
+      <p id="clause-status" class="muted small" aria-live="polite"></p>
+      <ul id="clauses" class="list"></ul>
+
+      <h2>Drafts</h2>
+      <p id="draft-status" class="muted small" aria-live="polite"></p>
+      <ul id="drafts" class="list"></ul>
+
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <script src="taskpane.js"></script>
+</body>
+</html>
