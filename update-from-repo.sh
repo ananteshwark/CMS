@@ -170,8 +170,8 @@ if [ "$DO_CERTS" = 1 ]; then
   if [ -f "$CERT_LEAF" ]; then
     command -v openssl >/dev/null || { echo "!! openssl not found — needed to read the staged certificate"; exit 1; }
     if [ ! -f "$CERT_KEY" ]; then
-      # stage() writes the key first, so a leaf without one means a half-written
-      # or hand-edited directory. Refuse rather than guess which key to use.
+      # A leaf without a key means a half-written or hand-edited directory.
+      # Refuse rather than guess which key to use.
       echo "!! $STAGING holds a certificate but no private key — not installing it."
       echo "   Upload the pair again from Settings → Certificates, or clear $STAGING."
       exit 1

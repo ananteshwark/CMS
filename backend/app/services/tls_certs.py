@@ -50,6 +50,10 @@ STAGING = Path(settings.TLS_STAGING_DIR)
 
 #: What nginx is actually serving, per setup-https.sh.
 LIVE_FULLCHAIN = Path("/etc/nginx/ssl/vendorcontracts.fullchain.crt")
+#: Where to ask nginx itself, when that file is not readable. DOMAIN in
+#: setup-https.sh.
+LIVE_ADDRESS = "127.0.0.1:443"
+LIVE_HOST = "vendorcontracts.ikshealth.com"
 
 #: The command the screen prints, and the whole of the privileged half.
 #:
@@ -279,24 +283,44 @@ def staged() -> dict | None:
     }
 
 
-def live() -> dict | None:
-    """What nginx is serving now, read from the fullchain setup-https.sh writes.
+def _served_chain() -> bytes:
+    """The certificates nginx presents, asked for over a local TLS handshake.
 
-    Null when the file is not there — which is the normal answer on a box
-    serving plain HTTP, and should not read as an error.
+    Only what any client of the site is sent, so it needs no privilege. Raises
+    CertificateError when nothing answers.
     """
-    if not LIVE_FULLCHAIN.exists():
-        return None
+    out = _openssl(["s_client", "-connect", LIVE_ADDRESS, "-servername", LIVE_HOST,
+                    "-showcerts"], stdin=b"")
+    return "\n".join(re.findall(
+        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", out, re.S)).encode()
+
+
+def live() -> dict | None:
+    """What nginx is serving now.
+
+    Null when there is no certificate — which is the normal answer on a box
+    serving plain HTTP, and should not read as an error.
+
+    The file is tried first, but on a real install this process cannot read it:
+    setup-https.sh keeps /etc/nginx/ssl 0700 root because the key is in there
+    too, and the service runs as `cms`. That used to escape as PermissionError
+    and fail the whole Certificates card on exactly the boxes that had a
+    certificate. Loosening the directory to suit a status line is the wrong
+    trade, so nginx is asked instead.
+    """
     try:
-        pem = LIVE_FULLCHAIN.read_bytes()
+        try:
+            pem = LIVE_FULLCHAIN.read_bytes()
+        except PermissionError:
+            pem = _served_chain()
         info = describe(pem)
-        info["chain_length"] = _count_certs(pem)
-        # One certificate means the leaf is being served alone: the failure that
-        # looks fine in a browser.
-        info["chain_complete"] = info["chain_length"] > 1
-        return info
     except (CertificateError, OSError):
         return None
+    info["chain_length"] = _count_certs(pem)
+    # One certificate means the leaf is being served alone: the failure that
+    # looks fine in a browser.
+    info["chain_complete"] = info["chain_length"] > 1
+    return info
 
 
 def discard() -> bool:

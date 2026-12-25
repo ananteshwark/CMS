@@ -9,7 +9,9 @@ in Java, curl and older mobiles.
 So these tests are mostly about the checks, and about the one thing the feature
 deliberately does not do — install anything.
 """
+import socket
 import subprocess
+import time
 
 import pytest
 
@@ -222,6 +224,40 @@ class TestWhatIsBeingServed:
     def test_no_certificate_installed_is_not_an_error(self, monkeypatch, tmp_path):
         """Plain HTTP is a normal state for a box, not a fault to report."""
         monkeypatch.setattr(tls_certs, "LIVE_FULLCHAIN", tmp_path / "absent.crt")
+        assert tls_certs.live() is None
+
+    class _RootOnly:
+        """/etc/nginx/ssl as the service user sees it. A chmod would not do:
+        the suite may run as root, which reads straight through it — and that
+        is how this went unnoticed."""
+        def exists(self):
+            raise PermissionError(13, "Permission denied")
+        read_bytes = exists
+
+    def test_a_root_only_certificate_is_read_from_nginx_instead(self, pki, monkeypatch):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            address = f"127.0.0.1:{s.getsockname()[1]}"
+        server = subprocess.Popen(
+            ["openssl", "s_server", "-accept", address, "-cert", str(pki / "good.crt"),
+             "-key", str(pki / "good.key"), "-cert_chain", str(pki / "g5.crt"), "-quiet"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            monkeypatch.setattr(tls_certs, "LIVE_FULLCHAIN", self._RootOnly())
+            monkeypatch.setattr(tls_certs, "LIVE_ADDRESS", address)
+            deadline = time.monotonic() + 10
+            while (info := tls_certs.live()) is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+        finally:
+            server.kill()
+            server.wait()
+        assert info["subject"] == tls_certs.describe(read(pki / "good.crt"))["subject"]
+        assert info["chain_length"] == 2
+        assert info["chain_complete"] is True
+
+    def test_root_only_and_nothing_answering_is_not_an_error(self, monkeypatch):
+        monkeypatch.setattr(tls_certs, "LIVE_FULLCHAIN", self._RootOnly())
+        monkeypatch.setattr(tls_certs, "LIVE_ADDRESS", "127.0.0.1:1")
         assert tls_certs.live() is None
 
 
