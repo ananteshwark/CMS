@@ -7,6 +7,7 @@ import { useI18n, useT } from '../i18n'
 import { StartContractModal } from '../components/StartContractOptions'
 import ContractAccess from '../components/ContractAccess'
 import ContractHierarchy from '../components/ContractHierarchy'
+import DocumentText from '../components/DocumentText'
 import RedactionPanel from '../components/RedactionPanel'
 import ServiceLevels from '../components/ServiceLevels'
 
@@ -73,6 +74,7 @@ function ContractDocument({ srNo, contractLink }) {
   const [data, setData] = useState(null)
   const [view, setView] = useState('risks')   // 'risks' | 'original'
   const [fileUrl, setFileUrl] = useState(null)
+  const [fileType, setFileType] = useState('')
   const [tip, setTip] = useState(null)         // { reasons, clause_type, x, y }
   const [activeRisk, setActiveRisk] = useState(null)
   // Set when our own PDF renderer cannot start. Risk shading is the
@@ -124,9 +126,10 @@ function ContractDocument({ srNo, contractLink }) {
     let objectUrl = null
     setFileError(null)
     api.blobUrl(`/contracts/${srNo}/file`)
-      .then(({ url }) => {
+      .then(({ url, contentType }) => {
         if (cancelled) { URL.revokeObjectURL(url); return }
         objectUrl = url
+        setFileType(contentType)
         setFileUrl(url)
       })
       // Swallowing this left "Loading original file…" on screen forever when
@@ -195,9 +198,10 @@ function ContractDocument({ srNo, contractLink }) {
         )
           : !fileUrl ? <p className="hint">{t('detail.loadingOriginal')}</p>
           // A PDF is rendered here rather than handed to the browser's viewer,
-          // which gives us no page to draw on. Anything else (a Word file, a
-          // scan) still goes to the viewer — the flags stay on the extracted
-          // text for those.
+          // which gives us no page to draw on. A scanned image still goes to
+          // the viewer. A Word file goes to neither: no browser renders one,
+          // so it used to be an empty frame, and gets its text instead. The
+          // flags stay on the extracted text for both.
           : isPdf && !pdfRenderFailed
             ? <>
                 {quotes.length > 0 && (
@@ -214,7 +218,9 @@ function ContractDocument({ srNo, contractLink }) {
                 <p className="hint" style={{ marginTop: 0 }}>
                   {t(pdfRenderFailed ? 'detail.viewerFallback' : 'detail.noShading')}
                 </p>
-                <iframe src={fileUrl} title={t('detail.originalDocument')} style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
+                {fileType.includes('pdf') || fileType.startsWith('image/')
+                  ? <iframe src={fileUrl} title={t('detail.originalDocument')} style={{ width: '100%', height: '70vh', border: '1px solid #dde3e9', borderRadius: 6 }} />
+                  : <DocumentText key={srNo} srNo={srNo} />}
               </>
       )}
 

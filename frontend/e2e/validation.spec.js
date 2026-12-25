@@ -92,4 +92,19 @@ test.describe('the document pane', () => {
       await expect(page.getByRole('button', { name: /Download original/i }))
         .toBeVisible({ timeout: 15_000 })
     })
+
+  test('the contract page shows a Word file the same way, not an empty frame',
+    async ({ page }) => {
+      await page.goto('/validation')
+      await waitForApi(page, '/contracts')
+      const href = await page.locator('tr', { hasText: WORD_VENDOR }).first()
+        .getByRole('link').first().getAttribute('href')
+      await page.goto(`/contracts/${href.match(/\d+/)[0]}`)
+      await page.getByRole('button', { name: 'Original file' }).click()
+
+      const region = page.getByRole('region', { name: 'Text of the contract document' })
+      await expect(region).toContainText('450,000', { timeout: 15_000 })
+      await expect(page.getByRole('button', { name: /Download original/i })).toBeVisible()
+      await expect(page.locator('iframe')).toHaveCount(0)
+    })
 })

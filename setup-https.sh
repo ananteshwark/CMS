@@ -186,10 +186,12 @@ server {
     ssl_session_timeout 1d;
     add_header Strict-Transport-Security "max-age=31536000" always;
 
-    # Security headers. The SPA is fully self-contained (offline), so a strict
-    # same-origin policy holds. 'unsafe-inline' for styles is required by the
-    # rich-text editor, which injects a <style> element at runtime.
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    # Security headers. Kept identical to CSP in frontend/vite.config.js, which
+    # the browser specs run under, and to the block in docs/DEPLOYMENT.md;
+    # tests/test_deploy_config.py fails when they differ. This copy once lacked
+    # blob:, so installing a certificate stopped every contract document from
+    # opening: the file is fetched with auth and shown from an object URL.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "no-referrer" always;
